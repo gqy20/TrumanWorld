@@ -5,12 +5,6 @@ import { type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef } fr
 import * as THREE from "three";
 
 import {
-  buildVoxelAgentInstanceParts,
-  type VoxelAgentGeometryKind,
-  type VoxelAgentInstancePart,
-  VOXEL_AGENT_GEOMETRY_KINDS,
-} from "./agent-instances";
-import {
   advanceVoxelLocomotion,
   buildVoxelMotionPath,
   calculateVoxelAvoidanceOffset,
@@ -27,6 +21,10 @@ import {
   type VoxelMotionPath,
 } from "./agent-motion";
 import type { VoxelMovementFormation, VoxelMoveTrail } from "./event-plan";
+import {
+  buildPixelSpriteSheet,
+  PIXEL_SPRITE_WALK_FRAME_DISTANCE,
+} from "./pixel-sprite";
 import type { VoxelAgentPlan } from "./types";
 
 export type AgentPoseMap = MutableRefObject<Map<string, THREE.Vector3>>;
@@ -52,14 +50,24 @@ type AgentRuntime = {
   basePosition: THREE.Vector3;
   bodyBob: number;
   completedMotionId: string | null;
-  gaitSwing: number;
   position: THREE.Vector3;
+  resting: boolean;
   rotationY: number;
 };
 
-type AgentPartBatch = {
-  geometry: VoxelAgentGeometryKind;
-  parts: VoxelAgentInstancePart[];
+type AgentSpriteAsset = {
+  height: number;
+  idle: THREE.DataTexture;
+  phase: number;
+  walk: THREE.DataTexture[];
+  width: number;
+};
+
+type AgentSpriteEntry = {
+  frameKey: string;
+  material: THREE.SpriteMaterial;
+  shadow: THREE.Mesh | null;
+  sprite: THREE.Sprite | null;
 };
 
 export function AgentLayer({
@@ -77,22 +85,25 @@ export function AgentLayer({
   prefersReducedMotion: boolean;
   onAgentClick?: (agentId: string) => void;
 }) {
-  const meshRefs = useRef<Partial<Record<VoxelAgentGeometryKind, THREE.InstancedMesh>>>({});
+  const entriesRef = useRef<Map<string, AgentSpriteEntry>>(new Map());
   const runtimesRef = useRef<Map<string, AgentRuntime>>(new Map());
+  const idleClockRef = useRef(0);
+  const lastIdleTickRef = useRef(0);
   const previousPausedRef = useRef(isPaused);
-  const transformRef = useRef({ root: new THREE.Object3D(), part: new THREE.Object3D() });
   const invalidate = useThree((state) => state.invalidate);
-  const parts = useMemo(() => buildVoxelAgentInstanceParts(agents), [agents]);
-  const batches = useMemo<AgentPartBatch[]>(
-    () =>
-      VOXEL_AGENT_GEOMETRY_KINDS.map((geometry) => ({
-        geometry,
-        parts: parts.filter((part) => part.geometry === geometry),
-      })).filter((batch) => batch.parts.length > 0),
-    [parts],
+  const spriteAssets = useMemo(
+    () => new Map(agents.map((agent) => [agent.id, buildAgentSpriteAsset(agent)])),
+    [agents],
   );
-  const material = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, roughness: 0.84 }),
+  const shadowGeometry = useMemo(() => new THREE.CircleGeometry(0.24, 12), []);
+  const shadowMaterial = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: 0x1c2a1a,
+        depthWrite: false,
+        opacity: 0.28,
+        transparent: true,
+      }),
     [],
   );
   const motionByAgentId = useMemo(() => {
@@ -126,29 +137,16 @@ export function AgentLayer({
       );
       publishAgentPose(poseMap, agent.id, runtime.position);
     }
-
-    for (const batch of batches) {
-      const mesh = meshRefs.current[batch.geometry];
-      if (!mesh) continue;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      batch.parts.forEach((part, index) => mesh.setColorAt(index, new THREE.Color(part.color)));
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      updateAgentInstanceMatrices(
-        mesh,
-        batch.parts,
-        runtimesRef.current,
-        transformRef.current,
-      );
-    }
+    updateAgentSprites(entriesRef.current, runtimesRef.current, spriteAssets, idleClockRef.current);
     invalidate();
   }, [
     agents,
-    batches,
     invalidate,
     isPaused,
     motionByAgentId,
     poseMap,
     prefersReducedMotion,
+    spriteAssets,
   ]);
 
   useEffect(
@@ -158,72 +156,172 @@ export function AgentLayer({
     [poseMap],
   );
 
-  useEffect(() => () => material.dispose(), [material]);
+  useEffect(
+    () => () => {
+      for (const asset of spriteAssets.values()) disposeAgentSpriteAsset(asset);
+    },
+    [spriteAssets],
+  );
+
+  useEffect(
+    () => () => {
+      shadowGeometry.dispose();
+      shadowMaterial.dispose();
+    },
+    [shadowGeometry, shadowMaterial],
+  );
 
   useFrame((_state, delta) => {
     if (isPaused) return;
+    idleClockRef.current += delta;
     const { changed, needsNextFrame } = advanceAgentAnimations(
       runtimesRef.current,
       poseMap,
       delta,
     );
-    if (changed) {
-      for (const batch of batches) {
-        const mesh = meshRefs.current[batch.geometry];
-        if (!mesh) continue;
-        updateAgentInstanceMatrices(
-          mesh,
-          batch.parts,
-          runtimesRef.current,
-          transformRef.current,
-        );
-      }
-    }
-    if (needsNextFrame) invalidate();
+    updateAgentSprites(
+      entriesRef.current,
+      runtimesRef.current,
+      spriteAssets,
+      idleClockRef.current,
+    );
+    // 闲置呼吸是 2Hz 离散跳动（像素风两帧待机），只在档位翻转时重绘
+    const idleTick = Math.floor(idleClockRef.current * 4);
+    const idleTickChanged = idleTick !== lastIdleTickRef.current;
+    lastIdleTickRef.current = idleTick;
+    if (changed || needsNextFrame || idleTickChanged) invalidate();
   });
 
-  const handleClick = (event: ThreeEvent<MouseEvent>, batchParts: VoxelAgentInstancePart[]) => {
-    const agentId =
-      event.instanceId === undefined ? undefined : batchParts[event.instanceId]?.agentId;
-    if (!agentId) return;
+  const handleAgentClick = (agentId: string) => (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
     onAgentClick?.(agentId);
   };
 
-  if (parts.length === 0) return null;
+  const bindEntry = (agentId: string, slot: "shadow" | "sprite") =>
+    (object: THREE.Sprite | THREE.Mesh | null) => {
+      const entries = entriesRef.current;
+      if (!object) {
+        entries.delete(agentId);
+        return;
+      }
+      const existing = entries.get(agentId);
+      const asset = spriteAssets.get(agentId);
+      if (!asset) return;
+      if (slot === "sprite" && object instanceof THREE.Sprite) {
+        const material = existing?.material ?? new THREE.SpriteMaterial({
+          alphaTest: 0.05,
+          map: asset.idle,
+        });
+        object.material = material;
+        object.center.set(0.5, 0);
+        object.scale.set(asset.width, asset.height, 1);
+        entries.set(agentId, {
+          frameKey: existing?.frameKey ?? "idle",
+          material,
+          shadow: existing?.shadow ?? null,
+          sprite: object,
+        });
+      }
+      if (slot === "shadow" && object instanceof THREE.Mesh) {
+        entries.set(agentId, {
+          frameKey: existing?.frameKey ?? "idle",
+          material: existing?.material ?? new THREE.SpriteMaterial({
+            alphaTest: 0.05,
+            map: asset.idle,
+          }),
+          shadow: object,
+          sprite: existing?.sprite ?? null,
+        });
+      }
+    };
+
+  if (agents.length === 0) return null;
   return (
     <group>
-      {batches.map((batch) => (
-        <instancedMesh
-          key={batch.geometry}
-          ref={(mesh) => {
-            if (mesh) meshRefs.current[batch.geometry] = mesh;
-            else delete meshRefs.current[batch.geometry];
-          }}
-          args={[undefined, undefined, batch.parts.length]}
-          material={material}
-          castShadow
-          receiveShadow
-          frustumCulled={false}
-          onClick={(event) => handleClick(event, batch.parts)}
-        >
-          <AgentPartGeometry kind={batch.geometry} />
-        </instancedMesh>
+      {agents.map((agent) => (
+        <group key={agent.id}>
+          <sprite
+            ref={bindEntry(agent.id, "sprite")}
+            frustumCulled={false}
+            onClick={handleAgentClick(agent.id)}
+          />
+          <mesh
+            ref={bindEntry(agent.id, "shadow")}
+            geometry={shadowGeometry}
+            material={shadowMaterial}
+            rotation-x={-Math.PI / 2}
+            scale={[1, 0.72, 1]}
+            renderOrder={2}
+          />
+        </group>
       ))}
     </group>
   );
 }
 
-function AgentPartGeometry({ kind }: { kind: VoxelAgentGeometryKind }) {
-  switch (kind) {
-    case "head":
-      return <icosahedronGeometry args={[0.5, 1]} />;
-    case "limb":
-      return <cylinderGeometry args={[0.5, 0.5, 1, 6]} />;
-    case "torso":
-      return <cylinderGeometry args={[0.42, 0.56, 1, 6]} />;
-    default:
-      return <boxGeometry args={[1, 1, 1]} />;
+function buildAgentSpriteAsset(agent: VoxelAgentPlan): AgentSpriteAsset {
+  const sheet = buildPixelSpriteSheet(agent.appearance);
+  const makeTexture = (data: Uint8Array) => {
+    const texture = new THREE.DataTexture(data, sheet.width, sheet.height);
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  const idle = makeTexture(sheet.idle);
+  const walk = sheet.walk.map((frame) => (frame === sheet.idle ? idle : makeTexture(frame)));
+  const height = 0.92 * agent.appearance.heightScale;
+  return {
+    height,
+    idle,
+    phase: stablePhase(agent.id),
+    walk,
+    width: height * (sheet.width / sheet.height),
+  };
+}
+
+function disposeAgentSpriteAsset(asset: AgentSpriteAsset): void {
+  asset.idle.dispose();
+  for (const texture of asset.walk) {
+    if (texture !== asset.idle) texture.dispose();
+  }
+}
+
+function updateAgentSprites(
+  entries: Map<string, AgentSpriteEntry>,
+  runtimes: Map<string, AgentRuntime>,
+  assets: Map<string, AgentSpriteAsset>,
+  elapsedSeconds: number,
+): void {
+  for (const [agentId, entry] of entries) {
+    const runtime = runtimes.get(agentId);
+    const asset = assets.get(agentId);
+    if (!runtime || !asset || !entry.sprite) continue;
+    const animation = runtime.animation;
+    const frameKey = animation
+      ? `walk:${Math.floor(animation.distance / PIXEL_SPRITE_WALK_FRAME_DISTANCE) % 4}`
+      : "idle";
+    if (frameKey !== entry.frameKey) {
+      entry.frameKey = frameKey;
+      entry.material.map = animation
+        ? asset.walk[Math.floor(animation.distance / PIXEL_SPRITE_WALK_FRAME_DISTANCE) % 4]
+        : asset.idle;
+    }
+    const bob = animation
+      ? runtime.bodyBob
+      : (Math.floor(elapsedSeconds + asset.phase) % 2) * 0.014;
+    const sitOffset = runtime.resting && !animation ? -0.12 : 0;
+    entry.sprite.position.set(
+      runtime.position.x,
+      runtime.position.y + bob + sitOffset,
+      runtime.position.z,
+    );
+    entry.shadow?.position.set(
+      runtime.position.x + 0.05,
+      runtime.position.y + 0.008,
+      runtime.position.z - 0.04,
+    );
   }
 }
 
@@ -309,7 +407,6 @@ function advanceAgentAnimations(
       animation.walkingSpeed,
     );
     runtime.bodyBob = Math.abs(Math.sin(gaitPhase)) * 0.025 * gaitStrength;
-    runtime.gaitSwing = Math.sin(gaitPhase) * 0.24 * gaitStrength;
     runtime.avoidanceWeight = calculateVoxelEndpointBlend(
       animation.distance,
       animation.path.totalLength,
@@ -374,12 +471,12 @@ function getOrCreateRuntime(
     ),
     bodyBob: 0,
     completedMotionId: null,
-    gaitSwing: 0,
     position: new THREE.Vector3(
       agent.anchor.position.x,
       agent.anchor.position.y,
       agent.anchor.position.z,
     ),
+    resting: agent.source.status === "resting",
     rotationY: agent.rotationY,
   };
   runtimes.set(agent.id, runtime);
@@ -394,6 +491,7 @@ function synchronizeAgentRuntime(
   prefersReducedMotion: boolean,
   wasPaused: boolean,
 ): void {
+  runtime.resting = agent.source.status === "resting";
   if (!motion) {
     runtime.animation = null;
     runtime.avoidanceOffset.set(0, 0, 0);
@@ -491,37 +589,6 @@ function synchronizeAgentRuntime(
   };
 }
 
-function updateAgentInstanceMatrices(
-  mesh: THREE.InstancedMesh,
-  parts: VoxelAgentInstancePart[],
-  runtimes: Map<string, AgentRuntime>,
-  transforms: { root: THREE.Object3D; part: THREE.Object3D },
-): void {
-  parts.forEach((part, index) => {
-    const runtime = runtimes.get(part.agentId);
-    if (!runtime) return;
-    transforms.root.position.copy(runtime.position);
-    transforms.root.rotation.set(0, runtime.rotationY, 0);
-    transforms.root.scale.set(1, 1, 1);
-    transforms.root.updateMatrix();
-    transforms.part.position.set(
-      part.position.x,
-      part.position.y + runtime.bodyBob,
-      part.position.z,
-    );
-    transforms.part.rotation.set(
-      part.rotation.x + runtime.gaitSwing * part.gaitDirection,
-      part.rotation.y,
-      part.rotation.z,
-    );
-    transforms.part.scale.set(part.size.x, part.size.y, part.size.z);
-    transforms.part.updateMatrix();
-    transforms.part.matrix.premultiply(transforms.root.matrix);
-    mesh.setMatrixAt(index, transforms.part.matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-}
-
 function setRuntimePosition(
   runtime: AgentRuntime,
   sample: ReturnType<typeof sampleVoxelMotionPath>,
@@ -540,7 +607,12 @@ function publishAgentPose(poseMap: AgentPoseMap, agentId: string, position: THRE
 
 function resetAgentGait(runtime: AgentRuntime): void {
   runtime.bodyBob = 0;
-  runtime.gaitSwing = 0;
+}
+
+function stablePhase(agentId: string): number {
+  let hash = 0;
+  for (const character of agentId) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return (hash % 628) / 100;
 }
 
 function dampAngle(current: number, target: number, smoothing: number, delta: number): number {
