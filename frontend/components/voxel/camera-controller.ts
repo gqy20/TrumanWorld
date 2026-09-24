@@ -30,7 +30,9 @@ export function calculateVoxelCameraFrame(
   const spanX = Math.max(1, bounds.maxX - bounds.minX);
   const spanZ = Math.max(1, bounds.maxZ - bounds.minZ);
   const aspect = viewport.width / Math.max(1, viewport.height);
-  const cameraDirection = normalize({ x: 1, y: resolveCameraElevation(aspect), z: 1 });
+  // 正南 3/4 俯视：世界横轴在屏幕上保持水平，竖轴按仰角压缩，
+  // 呈现星露谷式"横平竖直"的街区读感，而不是 45° 等距的菱形构图。
+  const cameraDirection = normalize({ x: 0, y: resolveCameraElevation(aspect), z: 1 });
   const cameraForward = scale(cameraDirection, -1);
   const cameraRight = normalize(cross(cameraForward, { x: 0, y: 1, z: 0 }));
   const cameraUp = normalize(cross(cameraRight, cameraForward));
@@ -146,9 +148,9 @@ function resolveFramePadding(viewport: { width: number; height: number }): {
 }
 
 function resolveCameraElevation(aspect: number): number {
-  if (aspect < 1.05) return 2.2;
+  if (aspect < 1.05) return 1.9;
   if (aspect < 1.4) return 1.35;
-  return 0.85;
+  return 1.0;
 }
 
 export function calculateVoxelCameraZoom(currentZoom: number, wheelDeltaY: number): number {

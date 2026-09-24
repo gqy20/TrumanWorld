@@ -25,7 +25,8 @@ describe("voxel camera controller", () => {
     expect(frame.aspect).toBeCloseTo(16 / 9);
     expect(frame.target.x).toBeCloseTo(0);
     expect(frame.target.z).toBeCloseTo(0);
-    expect(frame.position.x).toBeGreaterThan(frame.target.x);
+    // 正南 3/4 俯视：相机与目标同 x，位于南（+z）上方
+    expect(frame.position.x).toBeCloseTo(frame.target.x);
     expect(frame.position.y).toBeGreaterThan(frame.target.y);
     expect(frame.position.z).toBeGreaterThan(frame.target.z);
     expect(frame.viewHeight).toBeGreaterThan(0);
@@ -37,9 +38,9 @@ describe("voxel camera controller", () => {
 
     expect(portrait.viewHeight).toBeGreaterThan(landscape.viewHeight);
     const landscapeElevation = (landscape.position.y - landscape.target.y)
-      / (landscape.position.x - landscape.target.x);
+      / (landscape.position.z - landscape.target.z);
     const portraitElevation = (portrait.position.y - portrait.target.y)
-      / (portrait.position.x - portrait.target.x);
+      / (portrait.position.z - portrait.target.z);
     expect(portraitElevation).toBeGreaterThan(landscapeElevation);
   });
 
@@ -63,8 +64,9 @@ describe("voxel camera controller", () => {
     );
 
     expect(fitted.viewHeight).toBeLessThan(coarse.viewHeight);
-    expect(fitted.target.x).toBeCloseTo(fitted.target.z);
     expect(Math.abs(fitted.target.x)).toBeLessThan(0.5);
+    // 正南俯视下高塔顶部会向 -z 方向投影，取景目标允许沿 z 小幅偏移
+    expect(Math.abs(fitted.target.z)).toBeLessThan(1);
   });
 
   it("zooms monotonically and clamps extreme wheel input", () => {
