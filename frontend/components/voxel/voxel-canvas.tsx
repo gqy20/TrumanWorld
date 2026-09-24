@@ -38,6 +38,7 @@ import {
   VOXEL_MATERIAL_SPECS,
   type VoxelMaterialClass,
 } from "./materials";
+import { PixelLookEffects } from "./pixel-look-effects";
 import {
   sampleVoxelRendererMetrics,
   writeVoxelRendererMetrics,
@@ -147,6 +148,7 @@ export function VoxelCanvas({
   const [projectedBubbles, setProjectedBubbles] = useState<ProjectedBubble[]>([]);
   const [projectedActivities, setProjectedActivities] = useState<ProjectedActivity[]>([]);
   const [showStageEvents, setShowStageEvents] = useState(true);
+  const [pixelLookEnabled, setPixelLookEnabled] = useState(true);
   const prefersReducedMotion = usePrefersReducedMotion();
   const stageEventCount = eventPlan.bubbles.length + eventPlan.moveTrails.length;
   const publishRendererMetrics = useCallback((metrics: VoxelRendererMetrics) => {
@@ -173,7 +175,6 @@ export function VoxelCanvas({
         fallback={<StageFallback />}
       >
         <color attach="background" args={[lightingProfile.background]} />
-        <fog attach="fog" args={[lightingProfile.fog, 24, 52]} />
         <StageScene
           plan={plan}
           lightingProfile={lightingProfile}
@@ -191,6 +192,7 @@ export function VoxelCanvas({
           onLocationClick={onLocationClick}
         />
         <RendererDiagnostics onSample={publishRendererMetrics} />
+        {pixelLookEnabled ? <PixelLookEffects /> : null}
       </Canvas>
       <StageEventOverlay
         bubbles={showStageEvents ? eventPlan.bubbles : []}
@@ -213,17 +215,35 @@ export function VoxelCanvas({
           </span>
         </button>
       ) : null}
-      <button
-        type="button"
-        data-testid="voxel-camera-reset"
-        onClick={() => setCameraResetRevision((revision) => revision + 1)}
-        aria-label="重置镜头"
-        title="重置镜头；桌面端可滚轮缩放、拖拽平移"
-        className="absolute right-3 bottom-3 z-10 inline-flex h-9 items-center gap-2 rounded-xl bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[0_2px_8px_rgba(15,23,42,0.12)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
-      >
-        <ResetCameraIcon />
-        <span className="hidden sm:inline">重置镜头</span>
-      </button>
+      <div className="absolute right-3 bottom-3 z-10 flex items-center gap-2">
+        <button
+          type="button"
+          data-testid="voxel-pixel-look-toggle"
+          aria-pressed={pixelLookEnabled}
+          aria-label={pixelLookEnabled ? "关闭像素质感" : "开启像素质感"}
+          title={pixelLookEnabled ? "关闭像素质感" : "开启像素质感"}
+          onClick={() => setPixelLookEnabled((current) => !current)}
+          className={`inline-flex h-9 items-center gap-2 rounded-xl px-2.5 text-xs font-medium shadow-[0_2px_8px_rgba(15,23,42,0.12)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 ${
+            pixelLookEnabled
+              ? "bg-slate-900/90 text-emerald-200 hover:bg-slate-900"
+              : "bg-white/95 text-slate-600 hover:bg-white hover:text-slate-900"
+          }`}
+        >
+          <PixelLookIcon />
+          <span className="hidden sm:inline">像素质感</span>
+        </button>
+        <button
+          type="button"
+          data-testid="voxel-camera-reset"
+          onClick={() => setCameraResetRevision((revision) => revision + 1)}
+          aria-label="重置镜头"
+          title="重置镜头；桌面端可滚轮缩放、拖拽平移"
+          className="inline-flex h-9 items-center gap-2 rounded-xl bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[0_2px_8px_rgba(15,23,42,0.12)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
+        >
+          <ResetCameraIcon />
+          <span className="hidden sm:inline">重置镜头</span>
+        </button>
+      </div>
       <p className="sr-only">
         该舞台展示地点、道路和居民当前位置。桌面端可滚轮缩放、拖拽平移，也可切换到导演地图获取文字化地图交互。
       </p>
@@ -366,6 +386,7 @@ function StageScene({
           onLocationClick={onLocationClick}
         />
       ))}
+      <InfiniteGroundApron />
       <AgentLayer
         agents={plan.agents}
         moveTrails={eventPlan.moveTrails}
@@ -965,6 +986,20 @@ function CameraRig({
       ),
     [maxX, maxY, maxZ, minX, minY, minZ, subjects, viewportHeight, viewportWidth],
   );
+  // 平移边界：以世界整体范围为中心放大 1.75 倍，防止画布被拖出世界之外
+  const panBounds = useMemo(() => {
+    const factor = 1.75;
+    const centerX = (minX + maxX) / 2;
+    const centerZ = (minZ + maxZ) / 2;
+    const halfWidth = ((maxX - minX) / 2) * factor;
+    const halfDepth = ((maxZ - minZ) / 2) * factor;
+    return {
+      minX: centerX - halfWidth,
+      maxX: centerX + halfWidth,
+      minZ: centerZ - halfDepth,
+      maxZ: centerZ + halfDepth,
+    };
+  }, [maxX, maxZ, minX, minZ]);
   const focusAnchorX = focusRequest?.anchor.position.x;
   const focusAnchorZ = focusRequest?.anchor.position.z;
   const focusId = focusRequest?.id;
@@ -1107,7 +1142,11 @@ function CameraRig({
         startY: event.clientY,
         moved: false,
       };
-      canvas.setPointerCapture(event.pointerId);
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // 合成事件或非活跃指针没有捕获目标，忽略即可
+      }
       canvas.style.cursor = "grabbing";
     };
 
@@ -1123,6 +1162,22 @@ function CameraRig({
       const translation = drag.anchor.clone().sub(point);
       camera.position.add(translation);
       lookTargetRef.current.add(translation);
+      const clampedX = THREE.MathUtils.clamp(
+        lookTargetRef.current.x,
+        panBounds.minX,
+        panBounds.maxX,
+      );
+      const clampedZ = THREE.MathUtils.clamp(
+        lookTargetRef.current.z,
+        panBounds.minZ,
+        panBounds.maxZ,
+      );
+      const correctionX = clampedX - lookTargetRef.current.x;
+      const correctionZ = clampedZ - lookTargetRef.current.z;
+      lookTargetRef.current.x = clampedX;
+      lookTargetRef.current.z = clampedZ;
+      camera.position.x += correctionX;
+      camera.position.z += correctionZ;
       camera.lookAt(lookTargetRef.current);
       camera.updateMatrixWorld();
       invalidate();
@@ -1167,7 +1222,7 @@ function CameraRig({
       canvas.removeEventListener("click", suppressClickAfterDrag, { capture: true });
       canvas.removeEventListener("wheel", handleWheel);
     };
-  }, [getThreeState, invalidate]);
+  }, [getThreeState, invalidate, panBounds]);
 
   useFrame(() => {
     const camera = getThreeState().camera;
@@ -1270,6 +1325,19 @@ function InstancedBlockBatch({
         emissiveIntensity={material.emissiveIntensity ?? 0}
       />
     </instancedMesh>
+  );
+}
+
+/**
+ * 世界之外的无限草地衬底：消除平移时的虚空留白，让小镇像是坐落在
+ * 无边界的画布上。略高于地基底座、低于地面顶层，避免深度冲突。
+ */
+function InfiniteGroundApron() {
+  return (
+    <mesh rotation-x={-Math.PI / 2} position={[0, -0.015, 0]} receiveShadow>
+      <planeGeometry args={[240, 240]} />
+      <meshStandardMaterial color={VOXEL_MATERIAL_SPECS.grass.color} roughness={1} />
+    </mesh>
   );
 }
 
@@ -1388,6 +1456,20 @@ function resolveHitTarget(
   instanceId: number | undefined,
 ): VoxelHitTarget | undefined {
   return instanceId === undefined ? undefined : blocks[instanceId]?.hitTarget;
+}
+
+function PixelLookIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+      <path
+        d="M4 4h4v4H4V4Zm8 0h4v4h-4V4ZM4 12h4v4H4v-4Zm8 0h4v4h-4v-4Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M8 6h4M6 8v4M14 8v4M8 14h4" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
 }
 
 function ResetCameraIcon() {
