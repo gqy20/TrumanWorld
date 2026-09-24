@@ -1,6 +1,5 @@
 import type { SceneWorld } from "@/lib/world-scene-adapter";
 
-import { VOXEL_SCENE_SCALE } from "./scene-scale";
 import type { VoxelBlockWriter, VoxelPoint } from "./types";
 
 export type AmbientFrame = {
@@ -31,7 +30,6 @@ export function buildAmbientWorld(
     "groundBase",
     { castShadow: false, layer: "ambient" },
   );
-  addAmbientRoadExits(addBlock, frame);
 
   buildAmbientLots(frame, isSeaside).forEach((lot, index) => {
     buildAmbientBuilding(addBlock, lot, index, isCampus);
@@ -136,26 +134,6 @@ function buildAmbientBuilding(
       [0.2, 0.22, 0.04],
       "glass",
       { castShadow: false, layer, rotationY: lot.rotationY },
-    );
-  }
-}
-
-function addAmbientRoadExits(addBlock: VoxelBlockWriter, frame: AmbientFrame): void {
-  const layer = "ambient" as const;
-  for (const direction of [-1, 1] as const) {
-    addBlock(
-      "ambient-road-exit",
-      [frame.centerX + direction * frame.width * 0.61, 0.012, frame.centerZ],
-      [frame.width * 0.26, 0.024, VOXEL_SCENE_SCALE.roadSurfaceWidth],
-      "road",
-      { castShadow: false, layer },
-    );
-    addBlock(
-      "ambient-road-exit",
-      [frame.centerX, 0.012, frame.centerZ + direction * frame.depth * 0.61],
-      [VOXEL_SCENE_SCALE.roadSurfaceWidth, 0.024, frame.depth * 0.26],
-      "road",
-      { castShadow: false, layer },
     );
   }
 }

@@ -9,6 +9,12 @@ import {
 } from "./scene-scale";
 import { resolveVoxelLocationSpec } from "./voxel-kit";
 
+/**
+ * 地块布局吸附到 4 单位粗网格：让地块按街区网格排布，道路在地块之间
+ * 走出横平竖直的街道，而不是点到点的斜线连接。
+ */
+export const VOXEL_PLOT_GRID_CELL_SIZE = 4;
+
 export function buildVoxelPlots(
   locations: SceneLocation[],
   navigation?: SceneNavigation,
@@ -20,18 +26,16 @@ export function buildVoxelPlots(
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((location) => {
       const entranceNode = nodes.get(navigation?.locationEntrances[location.id] ?? "");
-      const fallback = resolveFallbackCenter(location, occupied);
-      const center = entranceNode
+      const desired = entranceNode
         ? { x: entranceNode.x, z: entranceNode.z - 1 }
-        : fallback;
+        : { x: location.x * 2, z: location.y * 2 };
+      const center = resolveGridCellCenter(desired, occupied);
       occupied.add(pointKey(center));
-      const entrance = entranceNode
-        ? { x: entranceNode.x, z: entranceNode.z }
-        : { x: center.x, z: center.z + 1 };
       const spec = resolveVoxelLocationSpec(
         location.locationType,
         location.visual.visualPreset,
       );
+      const entrance = { x: center.x, z: center.z + spec.size.depth / 2 + 0.2 };
       return {
         id: `plot-${location.id}`,
         locationId: location.id,
@@ -57,18 +61,34 @@ export function findPlotForLocation(plots: VoxelPlot[], locationId: string): Vox
   return plots.find((plotItem) => plotItem.locationId === locationId);
 }
 
-function resolveFallbackCenter(location: SceneLocation, occupied: Set<string>): VoxelPoint {
-  const origin = { x: location.x * 2, z: location.y * 2 };
-  if (!occupied.has(pointKey(origin))) return origin;
-  for (let radius = 1; radius <= occupied.size + 1; radius += 1) {
-    for (let z = origin.z - radius * 2; z <= origin.z + radius * 2; z += 2) {
-      for (let x = origin.x - radius * 2; x <= origin.x + radius * 2; x += 2) {
-        const candidate = { x, z };
-        if (!occupied.has(pointKey(candidate))) return candidate;
+/**
+ * 把期望位置吸附到最近的空闲网格单元中心。冲突时按切比雪夫距离
+ * 逐圈向外螺旋查找，保证确定性。
+ */
+function resolveGridCellCenter(desired: VoxelPoint, occupied: Set<string>): VoxelPoint {
+  // `+ 0` 把 Math.round 可能产生的 -0 规范化为 0，避免 pointKey 出现 "-0" 键
+  const originCellX = Math.round(desired.x / VOXEL_PLOT_GRID_CELL_SIZE) + 0;
+  const originCellZ = Math.round(desired.z / VOXEL_PLOT_GRID_CELL_SIZE) + 0;
+  for (let radius = 0; radius <= occupied.size + 1; radius += 1) {
+    const candidates: VoxelPoint[] = [];
+    for (let cellZ = originCellZ - radius; cellZ <= originCellZ + radius; cellZ += 1) {
+      for (let cellX = originCellX - radius; cellX <= originCellX + radius; cellX += 1) {
+        if (Math.max(Math.abs(cellX - originCellX), Math.abs(cellZ - originCellZ)) !== radius) {
+          continue;
+        }
+        candidates.push({
+          x: cellX * VOXEL_PLOT_GRID_CELL_SIZE,
+          z: cellZ * VOXEL_PLOT_GRID_CELL_SIZE,
+        });
       }
     }
+    const available = candidates.find((candidate) => !occupied.has(pointKey(candidate)));
+    if (available) return available;
   }
-  return origin;
+  return {
+    x: originCellX * VOXEL_PLOT_GRID_CELL_SIZE,
+    z: originCellZ * VOXEL_PLOT_GRID_CELL_SIZE,
+  };
 }
 
 function buildAgentAnchors(

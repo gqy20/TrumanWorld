@@ -143,11 +143,11 @@ describe("voxel scene plan", () => {
     expect(roadSurfaces.some((block) => block.id.startsWith("road-surface-segment"))).toBe(true);
   });
 
-  it("uses softened plot pads and gives static residents a meaningful facing", () => {
+  it("uses rectangular plot pads and gives static residents a meaningful facing", () => {
     const plan = buildVoxelScenePlan(makeSceneWorld());
     const plotPads = plan.blocks.filter((block) => block.material === "plot");
 
-    expect(plotPads.every((block) => block.geometry === "cylinder")).toBe(true);
+    expect(plotPads.every((block) => block.geometry === "box")).toBe(true);
     expect(plotPads.every((block) => block.size.y === 0.03)).toBe(true);
     expect(plan.agents[0].rotationY).not.toBe(0);
     expect(plan.agents[0].anchor.position.y).toBeGreaterThan(0.04);
@@ -165,7 +165,7 @@ describe("voxel scene plan", () => {
 
     expect(terraces).toHaveLength(4);
     expect(retainingEdges).toHaveLength(4);
-    expect(terraces.every((block) => block.geometry === "cylinder")).toBe(true);
+    expect(terraces.every((block) => block.geometry === "box")).toBe(true);
     expect(Math.max(...retainingEdges.map((block) => block.size.y)))
       .toBeGreaterThanOrEqual(0.12);
     expect(terraces.every((block) => block.size.y < 0.03)).toBe(true);

@@ -64,7 +64,7 @@ export function buildVoxelScenePlan(sceneWorld: SceneWorld): VoxelScenePlan {
       [plotItem.center.x, VOXEL_SCENE_SCALE.plotHeight / 2, plotItem.center.z],
       [plotItem.size.width, VOXEL_SCENE_SCALE.plotHeight, plotItem.size.depth],
       "plot",
-      { castShadow: false, geometry: "cylinder", hitTarget: target },
+      { castShadow: false, hitTarget: target },
     );
     const prefab = buildLocationPrefab(location, plotItem);
     const fallbackBlocks = prefab.blocks.map((block) =>
@@ -180,7 +180,7 @@ function buildGround(
       [x, height / 2, z],
       [frame.width * width, height, frame.depth * depth],
       height >= VOXEL_SCENE_SCALE.landscapeTerraceHeight ? "wallStone" : "groundBase",
-      { castShadow: false, geometry: "cylinder" },
+      { castShadow: false },
     );
     addBlock("terrain-terrace", [
       x,
@@ -188,7 +188,6 @@ function buildGround(
       z,
     ], [frame.width * width - 0.12, 0.024, frame.depth * depth - 0.12], "grassAlt", {
       castShadow: false,
-      geometry: "cylinder",
     });
   }
   addBlock("ground-base", [frame.centerX, -0.24, frame.centerZ], [frame.width + 0.4, 0.32, frame.depth + 0.4], "groundBase", {

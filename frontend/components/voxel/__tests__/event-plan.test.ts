@@ -13,7 +13,7 @@ describe("voxel event plan", () => {
   it("anchors speech to the speaker and maps movement onto the road graph", () => {
     const world = buildSceneWorld(makeWorldSnapshot());
     const scenePlan = buildVoxelScenePlan(world);
-    const centerRoad = scenePlan.roads.find((road) => road.x === 0 && road.z === 0);
+    const centerRoad = scenePlan.roads.find((road) => road.x === 2 && road.z === 1);
     if (centerRoad) centerRoad.connections.north = true;
     const eventPlan = buildVoxelEventPlan(world.bubbles, world.moveTrails, scenePlan);
 
@@ -49,11 +49,11 @@ describe("voxel event plan", () => {
     expect(trail.points.every((point) => point.y === 0)).toBe(true);
     expect(trail.points).toContainEqual({ ...snapRoadPoint(fromPlot!.entrance), y: 0 });
     expect(trail.points).toContainEqual({ ...snapRoadPoint(toPlot!.entrance), y: 0 });
-    expect(trail.points.slice(1, -1).map(({ x, z }) => ({ x, z }))).toEqual(
-      [4, 3, 2, 1, 0].map((x) => ({ x: x - 2, z: 0 })),
+    expect(trail.points.slice(2, -2).map(({ x, z }) => ({ x, z }))).toEqual(
+      [4, 3, 2, 1, 0].map((x) => ({ x, z: 1 })),
     );
     expect(trail.junctions).toEqual([
-      { id: "junction:0:0", position: { x: 0, y: 0, z: 0 } },
+      { id: "junction:2:1", position: { x: 2, y: 0, z: 1 } },
     ]);
   });
 
