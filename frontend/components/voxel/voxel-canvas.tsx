@@ -39,6 +39,7 @@ import {
   type VoxelMaterialClass,
 } from "./materials";
 import { PixelLookEffects } from "./pixel-look-effects";
+import { buildPixelBandData, buildPixelSpeckleData } from "./pixel-textures";
 import {
   sampleVoxelRendererMetrics,
   writeVoxelRendererMetrics,
@@ -46,6 +47,7 @@ import {
 } from "./renderer-metrics";
 import type { VoxelWorldRendererProps } from "./renderer-types";
 import { buildVoxelScenePlan } from "./scene-plan";
+import { ContactShadowLayer, NightLampGlowLayer, SeaGlintsLayer } from "./stage-effects";
 import type {
   VoxelBlock,
   VoxelAssetPlacement,
@@ -111,6 +113,37 @@ const SHARED_BLOCK_GEOMETRIES: Record<VoxelGeometryKind, THREE.BufferGeometry> =
 };
 
 const WORLD_ASSET_CACHE = new Map<string, Promise<THREE.Object3D>>();
+
+/** 屋面瓦片横纹 / 草地噪点纹理，模块级懒加载共享（极小贴图，随页面生命周期存在）。 */
+let roofBandTexture: THREE.DataTexture | null = null;
+let groundSpeckleTexture: THREE.DataTexture | null = null;
+
+function getRoofBandTexture(): THREE.DataTexture {
+  if (!roofBandTexture) {
+    const band = buildPixelBandData();
+    roofBandTexture = new THREE.DataTexture(band.data, band.size, band.size);
+    roofBandTexture.magFilter = THREE.NearestFilter;
+    roofBandTexture.minFilter = THREE.NearestFilter;
+    roofBandTexture.colorSpace = THREE.SRGBColorSpace;
+    roofBandTexture.needsUpdate = true;
+  }
+  return roofBandTexture;
+}
+
+function getGroundSpeckleTexture(): THREE.DataTexture {
+  if (!groundSpeckleTexture) {
+    const speckle = buildPixelSpeckleData();
+    groundSpeckleTexture = new THREE.DataTexture(speckle.data, speckle.size, speckle.size);
+    groundSpeckleTexture.magFilter = THREE.NearestFilter;
+    groundSpeckleTexture.minFilter = THREE.NearestFilter;
+    groundSpeckleTexture.wrapS = THREE.RepeatWrapping;
+    groundSpeckleTexture.wrapT = THREE.RepeatWrapping;
+    groundSpeckleTexture.colorSpace = THREE.SRGBColorSpace;
+    groundSpeckleTexture.repeat.set(140, 140);
+    groundSpeckleTexture.needsUpdate = true;
+  }
+  return groundSpeckleTexture;
+}
 
 export function VoxelCanvas({
   sceneWorld,
@@ -178,6 +211,7 @@ export function VoxelCanvas({
         <StageScene
           plan={plan}
           lightingProfile={lightingProfile}
+          nightGlow={sceneWorld.ambience.timeOfDay === "evening" || sceneWorld.ambience.timeOfDay === "night"}
           highlightedLocationId={highlightedLocationId}
           highlightedAgentId={highlightedAgentId}
           cameraFocusRequest={cameraFocusRequest}
@@ -206,7 +240,7 @@ export function VoxelCanvas({
           aria-label={showStageEvents ? "隐藏舞台事件" : "显示舞台事件"}
           title={showStageEvents ? "隐藏舞台事件" : "显示舞台事件"}
           onClick={() => setShowStageEvents((current) => !current)}
-          className="absolute bottom-3 left-3 z-20 inline-flex h-9 items-center gap-2 rounded-xl bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[0_2px_8px_rgba(15,23,42,0.12)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
+          className="absolute bottom-3 left-3 z-20 inline-flex h-9 items-center gap-2 rounded-sm border border-ink/15 bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[2px_2px_0_rgba(23,32,51,0.18)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
         >
           <StageEventsIcon />
           <span className="hidden sm:inline">{showStageEvents ? "隐藏事件" : "显示事件"}</span>
@@ -223,7 +257,7 @@ export function VoxelCanvas({
           aria-label={pixelLookEnabled ? "关闭像素质感" : "开启像素质感"}
           title={pixelLookEnabled ? "关闭像素质感" : "开启像素质感"}
           onClick={() => setPixelLookEnabled((current) => !current)}
-          className={`inline-flex h-9 items-center gap-2 rounded-xl px-2.5 text-xs font-medium shadow-[0_2px_8px_rgba(15,23,42,0.12)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 ${
+          className={`inline-flex h-9 items-center gap-2 rounded-sm border border-ink/15 px-2.5 text-xs font-medium shadow-[2px_2px_0_rgba(23,32,51,0.18)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 ${
             pixelLookEnabled
               ? "bg-slate-900/90 text-emerald-200 hover:bg-slate-900"
               : "bg-white/95 text-slate-600 hover:bg-white hover:text-slate-900"
@@ -238,7 +272,7 @@ export function VoxelCanvas({
           onClick={() => setCameraResetRevision((revision) => revision + 1)}
           aria-label="重置镜头"
           title="重置镜头；桌面端可滚轮缩放、拖拽平移"
-          className="inline-flex h-9 items-center gap-2 rounded-xl bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[0_2px_8px_rgba(15,23,42,0.12)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
+          className="inline-flex h-9 items-center gap-2 rounded-sm border border-ink/15 bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[2px_2px_0_rgba(23,32,51,0.18)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
         >
           <ResetCameraIcon />
           <span className="hidden sm:inline">重置镜头</span>
@@ -293,6 +327,7 @@ function StageFallback() {
 function StageScene({
   plan,
   lightingProfile,
+  nightGlow,
   highlightedLocationId,
   highlightedAgentId,
   cameraFocusRequest,
@@ -308,6 +343,7 @@ function StageScene({
 }: {
   plan: VoxelScenePlan;
   lightingProfile: WorldLightingProfile;
+  nightGlow: boolean;
   highlightedLocationId?: string | null;
   highlightedAgentId?: string | null;
   cameraFocusRequest?: VoxelCameraFocusRequest | null;
@@ -395,6 +431,9 @@ function StageScene({
         prefersReducedMotion={prefersReducedMotion}
         onAgentClick={onAgentClick}
       />
+      <ContactShadowLayer plots={plan.plots} />
+      <SeaGlintsLayer blocks={plan.blocks} />
+      <NightLampGlowLayer plots={plan.plots} visible={nightGlow} />
       <MoveTrailLayer trails={showStageEvents ? eventPlan.moveTrails : []} />
       <BubbleProjectionBridge
         bubbles={showStageEvents ? eventPlan.bubbles : []}
@@ -681,14 +720,14 @@ function StageEventOverlay({
           }`}
           style={{ left: projection.x, top: projection.y }}
         >
-          <div className="voxel-stage-event-bubble relative min-w-36 max-w-[210px] rounded-xl bg-white px-3 py-2 text-left shadow-[0_2px_8px_rgba(15,23,42,0.18)]">
+          <div className="voxel-stage-event-bubble relative min-w-36 max-w-[210px] rounded-sm border-2 border-ink bg-white px-3 py-2 text-left shadow-[3px_3px_0_rgba(23,32,51,0.28)]">
             <p className="truncate text-[10px] font-semibold text-moss">{bubble.speakerName}</p>
             <p className="mt-0.5 line-clamp-2 text-xs leading-[1.4] text-slate-700">
               {bubble.text}
             </p>
             <span
               aria-hidden="true"
-              className="absolute -bottom-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-white"
+              className="absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-ink bg-white"
             />
           </div>
         </div>
@@ -712,7 +751,7 @@ function ActivityStatusOverlay({
           <button
             key={activity.agentId}
             type="button"
-            className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full items-center gap-2 rounded-xl bg-slate-950/88 px-2.5 py-1.5 text-left text-white shadow-[0_2px_8px_rgba(15,23,42,0.2)] transition-colors hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full items-center gap-2 rounded-sm border-2 border-ink bg-slate-950/90 px-2.5 py-1.5 text-left text-white shadow-[3px_3px_0_rgba(23,32,51,0.32)] transition-colors hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             style={{ left: activity.x, top: activity.y }}
             onClick={() => onAgentClick?.(activity.agentId)}
             aria-label={`聚焦 ${activity.name}，当前${activity.label}`}
@@ -1319,6 +1358,7 @@ function InstancedBlockBatch({
       <BatchGeometry kind={batch.geometry} />
       <meshStandardMaterial
         color={material.color}
+        map={batch.geometry === "cone" ? getRoofBandTexture() : undefined}
         roughness={material.roughness}
         metalness={material.metalness ?? 0}
         emissive={material.emissive ?? 0x000000}
@@ -1336,7 +1376,11 @@ function InfiniteGroundApron() {
   return (
     <mesh rotation-x={-Math.PI / 2} position={[0, -0.015, 0]} receiveShadow>
       <planeGeometry args={[240, 240]} />
-      <meshStandardMaterial color={VOXEL_MATERIAL_SPECS.grass.color} roughness={1} />
+      <meshStandardMaterial
+        color={VOXEL_MATERIAL_SPECS.grass.color}
+        map={getGroundSpeckleTexture()}
+        roughness={1}
+      />
     </mesh>
   );
 }
