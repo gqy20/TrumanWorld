@@ -22,7 +22,7 @@
 当前状态：
 
 - 后端全量测试通过：`637 passed, 8 skipped`。
-- 前端全量测试最近通过：`19 suites / 99 tests passed`。
+- 前端全量测试最近通过：`57 suites / 280 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
 
 ## 2. Roadmap
@@ -149,6 +149,32 @@
 - 将上述 store 测试中的 async session fixture 改为 `pytest_asyncio.fixture`。
 - 将模型创建测试改为 async 测试并 `await db_session.commit()`。
 - 后端全量测试已无 coroutine `RuntimeWarning` summary。
+
+### Phase 6: 世界舞台像素化（观察表现层）
+
+状态：已完成首轮改造。
+
+背景：世界页原有的 R3F voxel 舞台观感偏向"没做完的 3D"。参考 A Short Hike（真低分辨率渲染 + 有序抖动）、HD-2D（像素素材 + 3D 空间）与 RimWorld / Townscaper（定向光塑造立体感）的做法，把舞台改造成像素风小镇观察台。
+
+已完成事项：
+
+- 像素化渲染管线：场景渲染进低分辨率 RenderTexture，最近邻放大，Bayer 4×4 有序抖动色阶量化 + 饱和度/暗角，舞台右下角可开关对比（`pixel-look-effects.tsx`）。
+- 相机从 45° 等距改为正南 3/4 俯视，世界横轴在屏幕上保持水平（`camera-controller.ts`）。
+- 布局街区网格化：地块吸附 4 单位粗网格、矩形地块/台地、道路统一曼哈顿 A* 横平竖直；authored 导航只决定地块期望位置（`plot-layout.ts` / `road-graph.ts`）。
+- 光照改为定向光主导：压低半球环境光、拉长投影，补偿正南视角下的立体感（`visual-system.ts`）。
+- 居民从程序化体素小人改为程序化像素精灵：16×22 手工像素稿、按居民稳定配色、idle/walk 帧动画、2Hz 离散呼吸、贴地阴影（`pixel-sprite.ts` / `agent-layer.tsx`）。
+- 材质纹理：屋面 cone 瓦片横纹（错缝双色带）、草地衬底噪点颗粒，确定性散列生成（`pixel-textures.ts`）。
+- 落地感与氛围：建筑/行道树径向接触阴影、海面波光漂纹（3Hz 离散步进）、傍晚/夜晚路灯暖晕（`stage-effects.tsx`）。
+- 舞台 HTML 覆盖层（对话气泡、活动标签、工具按钮）改为硬边框 + 硬投影的像素风容器。
+- 无限草地衬底 + 平移范围限制在世界边界 1.75 倍内；移除距离雾与错位装饰道路出口。
+
+后续候选（未排期）：
+
+- 像素精灵升级为 MMX 管线生成的手绘风帧（当前为程序稿），或补 4 方向精灵。
+- 建筑立面细节（招牌、窗台灯串）与更多街道家具密度。
+- 天气表现（雨、云影）与昼夜过渡的像素化氛围。
+- 像素硬边 UI 语言扩展到舞台以外的控制台页面。
+- Godot 3D 客户端线与像素舞台的关系收敛（保留 labs 实验或归档）。
 
 ## 3. 执行节奏
 
