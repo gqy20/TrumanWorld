@@ -45,6 +45,11 @@ class BundleWorldScenario(Scenario):
             if capabilities is not None and capabilities.subject_alert_tracking is not None
             else True
         )
+        self.mental_state_enabled = (
+            capabilities.mental_state
+            if capabilities is not None and capabilities.mental_state is not None
+            else True
+        )
         module_registry = get_bundle_world_module_registry()
         self.director_policy = module_registry.build_director_policy(
             self.module_ids["director_policy"] or "standard_director",
@@ -74,7 +79,8 @@ class BundleWorldScenario(Scenario):
                 session,
                 semantics=build_alert_state_semantics(scenario_id),
             )
-            if session is not None and self.subject_alert_tracking_enabled
+            if session is not None
+            and (self.subject_alert_tracking_enabled or self.mental_state_enabled)
             else None
         )
         self.seed_builder = (
@@ -158,9 +164,15 @@ class BundleWorldScenario(Scenario):
         await self.seed_builder.seed_demo_run(run)
 
     async def update_state_from_events(self, run_id: str, events: list[Event]) -> None:
-        if not self.subject_alert_tracking_enabled:
+        if not self.subject_alert_tracking_enabled and not self.mental_state_enabled:
             return
         if self.state_updater is None:
             msg = "BundleWorldScenario.update_state_from_events requires a database session"
             raise RuntimeError(msg)
-        await self.state_updater.apply_subject_alert(run_id, events)
+        if self.subject_alert_tracking_enabled:
+            await self.state_updater.apply_subject_alert(run_id, events)
+        # mental_state 目前只在标准 alert_tracking 更新器上实现；自定义 state_update_policy
+        # 模块可以不提供该能力，因此按能力探测调用。
+        apply_mental_state = getattr(self.state_updater, "apply_mental_state", None)
+        if self.mental_state_enabled and apply_mental_state is not None:
+            await apply_mental_state(run_id, events)

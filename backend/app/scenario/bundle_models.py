@@ -36,6 +36,7 @@ class ScenarioCapabilities(BaseModel):
     director: bool | None = None
     subject_alert_tracking: bool | None = None
     scene_guidance: bool | None = None
+    mental_state: bool | None = None
 
     @model_validator(mode="before")
     @classmethod

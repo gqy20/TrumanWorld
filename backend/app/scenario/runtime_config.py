@@ -11,6 +11,7 @@ class ScenarioRuntimeConfig:
     support_roles: list[str] = field(default_factory=lambda: ["cast"])
     alert_metric: str = "suspicion_score"
     subject_alert_tracking: bool = True
+    mental_state_enabled: bool = True
 
     def support_role_set(self) -> set[str]:
         return set(self.support_roles)
@@ -21,6 +22,7 @@ DEFAULT_NARRATIVE_WORLD_RUNTIME_CONFIG = ScenarioRuntimeConfig(
     support_roles=["cast"],
     alert_metric="suspicion_score",
     subject_alert_tracking=True,
+    mental_state_enabled=True,
 )
 
 RuntimeRoleSemantics = ScenarioRuntimeConfig
@@ -57,6 +59,16 @@ def build_scenario_runtime_config(scenario_id: str) -> ScenarioRuntimeConfig:
                 if default_capabilities is not None
                 and default_capabilities.subject_alert_tracking is not None
                 else DEFAULT_NARRATIVE_WORLD_RUNTIME_CONFIG.subject_alert_tracking
+            )
+        ),
+        mental_state_enabled=(
+            capabilities.mental_state
+            if capabilities is not None and capabilities.mental_state is not None
+            else (
+                default_capabilities.mental_state
+                if default_capabilities is not None
+                and default_capabilities.mental_state is not None
+                else DEFAULT_NARRATIVE_WORLD_RUNTIME_CONFIG.mental_state_enabled
             )
         ),
     )
