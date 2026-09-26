@@ -21,7 +21,7 @@
   - [x] 修复 Docker、hooks、CI 和 Railway 配置漂移
 
 - [ ] **心智模型 Phase 1.1：情感层（已立项）**
-  - [ ] M1: 状态与更新链 - `mental_state.emotions` + 两条 tick 路径挂载 + 回滚测试
+  - [x] M1: 状态与更新链 - `mental_state.emotions` + 两条 tick 路径挂载 + 回滚测试
   - [ ] M2: 决策上下文注入 - `self_mental_state` 派生摘要 + prompt 提示段 + 日界反思对账
   - [ ] M3: 可见与评估 - 前端心智卡 + run_quality 情绪指标
   - 设计：[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)

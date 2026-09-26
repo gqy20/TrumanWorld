@@ -22,6 +22,7 @@
 - `LlmCallWriter` 契约测试：telemetry 持久化失败不抛出异常，保持 best-effort 语义
 - Jev 决策后端与分层认知设计文档（`docs/product/FEATURE_JEV_COGNITION.md`，roadmap Phase 7 立项；后暂缓并记录重启条件）
 - 心智模型情感层落地设计文档（`docs/product/FEATURE_MENTAL_STATE.md`，roadmap Phase 8 立项：结构化 `mental_state.emotions`、tick 事务内事件驱动更新、决策上下文注入）
+- 心智状态情感层 M1：`Agent.status.mental_state.emotions`（4 基础情绪 + 唤醒度，valence 派生不存储）——tick 事务内事件驱动更新（先衰减后增量）、治理反馈/动作被拒/导演事件增量规则、`capabilities.mental_state` 门控（默认开启）、seed 基线初始化与 `initial.yml` 覆盖
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
