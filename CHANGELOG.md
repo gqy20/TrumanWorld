@@ -23,6 +23,7 @@
 - Jev 决策后端与分层认知设计文档（`docs/product/FEATURE_JEV_COGNITION.md`，roadmap Phase 7 立项；后暂缓并记录重启条件）
 - 心智模型情感层落地设计文档（`docs/product/FEATURE_MENTAL_STATE.md`，roadmap Phase 8 立项：结构化 `mental_state.emotions`、tick 事务内事件驱动更新、决策上下文注入）
 - 心智状态情感层 M1：`Agent.status.mental_state.emotions`（4 基础情绪 + 唤醒度，valence 派生不存储）——tick 事务内事件驱动更新（先衰减后增量）、治理反馈/动作被拒/导演事件增量规则、`capabilities.mental_state` 门控（默认开启）、seed 基线初始化与 `initial.yml` 覆盖
+- 心智状态情感层 M2：决策上下文注入——reactor / planner / reflector 上下文与决策 prompt 新增 `self_mental_state` 派生摘要（mood 标签对齐 reflector 词汇表），system.md 认知规则补充内部状态条款；日界反思 mood 对快层情绪对账回写（随反思事务提交）。纯函数收敛到 `app/sim/mental_state`
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed

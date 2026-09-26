@@ -6,11 +6,11 @@
 
 Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实测已完成，但成本/延迟尚未成为实际瓶颈，优先级后移。重启条件见 §2。
 
-当前焦点：**Phase 8 心智模型情感层**，进行中（M1 已完成），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)（模型设计源：[world_design/MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.1）。
+当前焦点：**Phase 8 心智模型情感层**，进行中（M1、M2 已完成），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)（模型设计源：[world_design/MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.1）。
 
 当前基线：
 
-- 后端全量测试通过：`799 passed, 6 skipped`。
+- 后端全量测试通过：`815 passed, 6 skipped`。
 - 前端全量测试最近通过：`57 suites / 280 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
 
@@ -46,7 +46,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 阶段（M1–M3 详见特性文档）：
 
 - M1：状态与更新链——数据结构、`apply/persist_mental_state`、两条 tick 路径挂载、衰减、回滚测试。（已完成，`feat(sim): add mental state emotions update chain`）
-- M2：上下文注入——`self_mental_state` 派生摘要、prompt 提示段、system.md 认知规则、日界对账。
+- M2：上下文注入——`self_mental_state` 派生摘要、prompt 提示段、system.md 认知规则、日界对账。（已完成，纯函数收敛到 `app/sim/mental_state` 叶子模块以避免 sim ↔ scenario 循环导入）
 - M3：可见与评估——前端心智卡、memory emotional_valence 透出、run_quality 情绪指标、基线对照。
 
 准入与约束：
