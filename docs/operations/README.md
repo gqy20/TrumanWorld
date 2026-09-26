@@ -15,3 +15,4 @@
 - [OBSERVABILITY.md](OBSERVABILITY.md) - 日志字段、隐私边界、指标与排障流程
 - [RUN_QUALITY.md](RUN_QUALITY.md)
 - [REACTOR_POOL_BENCHMARK.md](REACTOR_POOL_BENCHMARK.md)
+- [JEV_LOCAL_DEPLOYMENT.md](JEV_LOCAL_DEPLOYMENT.md) - 本地 laya `/v1/systemone` 决策端点部署与实测数据
