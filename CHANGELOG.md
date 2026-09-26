@@ -9,7 +9,20 @@
 ## [Unreleased]
 
 ### Added
-- 世界舞台新增可切换的"像素质感"渲染：低分辨率渲染目标 + 最近邻放大（A Short Hike 式真像素化）+ Bayer 有序抖动色阶量化 + 暗角，默认开启，舞台右下角可一键对比
+- 世界舞台新增可切换的"像素质感"渲染：低分辨率渲染目标 + 最近邻放大（A Short Hike 式真像素化）+ Bayer 4×4 有序抖动色阶量化 + 暗角，默认开启，舞台右下角可一键对比
+- 可读取现有 run 或推进 tick 的运行质量评估 CLI，输出动作、导演、主体告警、记忆与性能指标
+- 数据库 readiness 探针 `/api/ready`，供部署切流前检查关键依赖
+- Voxel plot / parcel 布局模型、入口、角色锚点和标准场景无重叠测试
+- PostgreSQL integration tests 进入 GitHub Actions
+- `TickPersistenceCoordinator`：tick 核心写入（agent location、run tick、event writer）收敛到同一写入事务，失败整体回滚，不留半写入数据
+- day boundary 写入事务语义锁定：morning planning 失败不半更新 `agent.current_plan`；evening reflection 与 memory promotion 合并到同一事务
+- scenario updater 拆分 `apply_*()` no-commit 入口与 `persist_*()` 独立提交入口；bundle / open world seed 补失败回滚测试，锁定不留下半初始化数据
+- 事务友好的 repository `add*` / `set*` / `*_no_commit` 方法，支持上层事务组合
+- 测试造数收敛：`make_run_with_location_agents` 等 factory 与 isolated service / scheduler / orchestrator / bundle fixture 辅助进入 `backend/tests/`
+- `LlmCallWriter` 契约测试：telemetry 持久化失败不抛出异常，保持 best-effort 语义
+- Jev 决策后端与分层认知设计文档（`docs/product/FEATURE_JEV_COGNITION.md`，roadmap Phase 7 立项；后暂缓并记录重启条件）
+- 心智模型情感层落地设计文档（`docs/product/FEATURE_MENTAL_STATE.md`，roadmap Phase 8 立项：结构化 `mental_state.emotions`、tick 事务内事件驱动更新、决策上下文注入）
+- 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
 - 世界舞台居民从程序化体素小人改为程序化像素精灵（16×22 手工像素稿 + 按居民稳定配色，idle/walk 帧动画 + 2Hz 离散呼吸 + 贴地阴影），正面视角与正南相机匹配
@@ -19,14 +32,21 @@
 - 世界舞台新增无限草地衬底，平移镜头时不再出现世界边界外的虚空留白；平移范围被限制在世界整体边界的 1.75 倍以内，拖到边界即停
 - 世界舞台补充程序化像素纹理：屋面 cone 获得瓦片横纹（错缝双色带）、草地衬底获得稀疏噪点颗粒，均为确定性散列生成的乘法贴图
 - 世界舞台新增落地感与氛围效果：建筑/行道树径向接触阴影、海面波光漂纹（3Hz 离散步进）、傍晚/夜晚路灯暖晕；对话气泡、活动标签与舞台按钮改为硬边框像素风容器
+- `SimulationService.run_tick` 回归 orchestration 角色，写入细节下沉到 `TickPersistenceCoordinator` 与 memory / relationship / governance / economic persistence 专门模块，原 `sim/persistence.py` 职责过密问题完成拆分
+- 大型测试文件按行为主题拆分：`test_scenarios.py`（约 1285 → 950 行）、`test_service_runtime.py`（约 1368 → 756 行）、`test_service_isolated.py`（约 1155 → 322 行），并拆出 open world / relationship / conversation / prepare_intents 等主题文件
+- 前端长组件拆分：`town-map.tsx` 拆出小地图、viewport hook 与工具模块；Phaser `world-scene` 拆出 style、geometry、sync、interactions、textures、stage 等 helper
+- store 层测试改为 async fixture 风格，后端全量测试不再出现 coroutine `RuntimeWarning` summary
+- 前端补充页面级用户流测试：首页运行列表、世界页快照与视图切换、Timeline 事件回放，以及后端不可达错误态；app 级测试 helper 抽出复用
+- 工程 roadmap 重构为只保留进行中与规划中的工作，已完成阶段整理进本 CHANGELOG
+- Director 单次预算提高到 `$0.20`，并禁用不需要的 Claude SDK 工具上下文以降低调用成本
+- 非开发环境必须设置 `TRUMANWORLD_DEMO_ADMIN_PASSWORD`
+- Railway 使用仓库根目录构建、pre-deploy 迁移和数据库 readiness healthcheck
+- 世界页改进窄屏滚动与侧栏覆盖行为
 
 ### Removed
 - 移除世界舞台的距离雾，避免清晨等时段画面大面积发白影响观察
 - 移除世界舞台四条不与街道对齐的装饰性道路出口（网格化后它们会浮空或扎进海里）
-- 可读取现有 run 或推进 tick 的运行质量评估 CLI，输出动作、导演、主体告警、记忆与性能指标
-- 数据库 readiness 探针 `/api/ready`，供部署切流前检查关键依赖
-- Voxel plot / parcel 布局模型、入口、角色锚点和标准场景无重叠测试
-- PostgreSQL integration tests 进入 GitHub Actions
+- 移除未完成的自由动作 consequence / state delta 链：运行时动作收敛为 `move` / `talk` / `work` / `rest`，后续业务动作以确定性用例重新设计
 
 ### Fixed
 - 运行质量评估禁止与自动调度并发推进 tick，并将 agent 记忆快照合并为单次批量查询
@@ -35,12 +55,6 @@
 - Demo 权限状态请求失败时改为只读 fail-closed
 - Docker 开发链路统一使用 `uv --group dev` 和 pnpm
 - Git hooks 安装入口、CI path filters 与 Railway config-as-code 漂移
-
-### Changed
-- Director 单次预算提高到 `$0.20`，并禁用不需要的 Claude SDK 工具上下文以降低调用成本
-- 非开发环境必须设置 `TRUMANWORLD_DEMO_ADMIN_PASSWORD`
-- Railway 使用仓库根目录构建、pre-deploy 迁移和数据库 readiness healthcheck
-- 世界页改进窄屏滚动与侧栏覆盖行为
 
 ---
 

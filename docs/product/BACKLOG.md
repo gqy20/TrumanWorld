@@ -4,7 +4,7 @@
 
 - 类型： `product`
 - 版本： `v0.1.0`
-- 最后更新： `2026-07-31`
+- 最后更新： `2026-09-25`
 
 ## In Progress
 
@@ -20,15 +20,19 @@
   - [x] 增加数据库 readiness，生产环境强制写操作密码
   - [x] 修复 Docker、hooks、CI 和 Railway 配置漂移
 
+- [ ] **心智模型 Phase 1.1：情感层（已立项）**
+  - [ ] M1: 状态与更新链 - `mental_state.emotions` + 两条 tick 路径挂载 + 回滚测试
+  - [ ] M2: 决策上下文注入 - `self_mental_state` 派生摘要 + prompt 提示段 + 日界反思对账
+  - [ ] M3: 可见与评估 - 前端心智卡 + run_quality 情绪指标
+  - 设计：[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)
+
 ## Todo (P1)
 
 <!-- 高优先级 -->
 
-- [ ] **P1: 结构化心智模型尚未正式落地**
-  - [ ] **P1: `mental_state` 尚未进入 Agent 主上下文** - 当前只有 `mood`、`emotional_valence`、`governance_attention_score` 等零散信号，还没有统一的 `mental_state`
-  - [ ] **P1: 情感层未结构化** - 尚无 `EmotionalState`、dominant emotion、自然衰减和事件驱动更新
-  - [ ] **P2: 需求层未实现** - 尚无 `NeedState`、需求衰减与行为优先级映射
-  - [ ] **P3: 认知层未实现** - 尚无 `CognitionState`、议题态度和信息暴露更新
+- [ ] **P1: 结构化心智模型（Phase 1.1 情感层进行中，见 In Progress 与 [FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)）**
+  - [ ] **P2: 需求层未实现** - 尚无 `NeedState`、需求衰减与行为优先级映射（模型设计见 [MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) Phase 1.2）
+  - [ ] **P3: 认知层未实现** - 尚无 `CognitionState`、议题态度和信息暴露更新（含楚门怀疑信念化，模型设计 Phase 2）
 
 - [ ] **P1: 记忆系统仍需继续收敛**
   - [x] **importance 基础计算已落地** - 事件 importance、主观 importance、`memory_category` 与基础 consolidation 已有实现
@@ -49,3 +53,11 @@
   - [ ] **P1: director cases / restrictions 缺少稳定运营视图**
   - [ ] **P2: agent economic summary 尚未进入 agent 详情页**
   - [ ] **P2: 治理与经济反馈缺少统一前端信息架构**
+
+- [ ] **P2: Jev 决策后端（分层认知）— 2026-09-26 暂缓**
+  - 状态：设计文档（[FEATURE_JEV_COGNITION.md](FEATURE_JEV_COGNITION.md)）与本地 laya 端点实测已完成，随时可按 M1–M4 重启
+  - 重启条件：reactor 成本/延迟成为实际瓶颈、获得 GPU 资源自托管 kev/JevK5、或需要数据不出域
+  - [ ] M1: cognition/jev client 与 registry / settings 接线 - 无行为变化，fake transport 单测
+  - [ ] M2: 导演观察者 Jev 评估试点 - env 开关 + 规则版回落，验证决策质量
+  - [ ] M3: reactor 动作决策走 Jev - A/B 对照 run_quality 与 LlmCall 成本
+  - [ ] M4: 置信度路由与居民分片错峰

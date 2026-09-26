@@ -28,7 +28,9 @@
 3. 看 [product/FEATURE_WORLD_2D_SCENE.md](product/FEATURE_WORLD_2D_SCENE.md)
 4. 看 [product/FEATURE_VOXEL_2_5D_WORLD_STAGE.md](product/FEATURE_VOXEL_2_5D_WORLD_STAGE.md)
 5. 看 [product/FEATURE_3D_STAGE_V2.md](product/FEATURE_3D_STAGE_V2.md)
-6. 如需历史基线，补看 [references/PRD.md](references/PRD.md)
+6. 看 [product/FEATURE_JEV_COGNITION.md](product/FEATURE_JEV_COGNITION.md) - Jev 决策后端与分层认知设计
+7. 看 [product/FEATURE_MENTAL_STATE.md](product/FEATURE_MENTAL_STATE.md) - 心智模型情感层落地设计
+8. 如需历史基线，补看 [references/PRD.md](references/PRD.md)
 
 ### 我想准备比赛或面试介绍
 
@@ -56,7 +58,8 @@
 1. 看 [operations/OBSERVABILITY.md](operations/OBSERVABILITY.md)
 2. 看 [operations/RAILWAY_DEPLOYMENT.md](operations/RAILWAY_DEPLOYMENT.md)
 3. 看 [operations/RUN_QUALITY.md](operations/RUN_QUALITY.md)
-4. 如需性能背景，补看 [operations/REACTOR_POOL_BENCHMARK.md](operations/REACTOR_POOL_BENCHMARK.md)
+4. 如需本地 Jev 决策端点，看 [operations/JEV_LOCAL_DEPLOYMENT.md](operations/JEV_LOCAL_DEPLOYMENT.md)
+5. 如需性能背景，补看 [operations/REACTOR_POOL_BENCHMARK.md](operations/REACTOR_POOL_BENCHMARK.md)
 
 ## 3. 文档约定
 

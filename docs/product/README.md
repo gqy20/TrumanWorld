@@ -18,3 +18,5 @@
 - [FEATURE_WORLD_2D_SCENE.md](FEATURE_WORLD_2D_SCENE.md)
 - [FEATURE_VOXEL_2_5D_WORLD_STAGE.md](FEATURE_VOXEL_2_5D_WORLD_STAGE.md)
 - [FEATURE_3D_STAGE_V2.md](FEATURE_3D_STAGE_V2.md) - 已批准的低多边形微缩小镇方向与 Golden Slice 交付标准
+- [FEATURE_JEV_COGNITION.md](FEATURE_JEV_COGNITION.md) - Jev 决策后端与分层认知（System One 层）设计稿
+- [FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md) - 结构化心智状态情感层（Mental State Phase 1.1）落地设计

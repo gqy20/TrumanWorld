@@ -1,7 +1,7 @@
 # Mental State Model
 
 - 类型：`engineering`
-- 状态：`draft`
+- 状态：`已采纳（Phase 1.1 情感层已立项，落地设计见 [product/FEATURE_MENTAL_STATE.md](../../product/FEATURE_MENTAL_STATE.md)）`
 - 负责人：`repo`
 - 基线日期：`2026-03-21`
 
