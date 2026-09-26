@@ -23,6 +23,12 @@ from app.infra.logging import get_logger
 from app.infra.settings import get_settings
 from app.sim.llm_call_collector import LlmCallCollector
 from app.sim.llm_call_writer import LlmCallWriter
+from app.sim.mental_state import (
+    MENTAL_STATE_KEY,
+    derive_mental_state_summary,
+    read_emotions,
+    reconcile_emotions_with_mood,
+)
 from app.sim.memory_constants import MemoryCategory, should_consolidate_memory
 from app.store.models import Agent, Event, Memory
 from app.store.repositories import AgentRepository, MemoryRepository
@@ -349,11 +355,14 @@ async def run_morning_planning(
         config_id = (agent.profile or {}).get("agent_config_id") or agent.id
         yesterday_execution = yesterday_execution_by_agent.get(agent.id, "")
 
-        # 构建扩展的 world_context，包含昨日计划执行情况
+        # 构建扩展的 world_context，包含昨日计划执行情况与心理状态摘要
         extended_ctx = {
             **world_ctx,
             "personality": agent.personality or {},
         }
+        mental_state_summary = derive_mental_state_summary(agent.status)
+        if mental_state_summary is not None:
+            extended_ctx["self_mental_state"] = mental_state_summary
         if yesterday_execution:
             extended_ctx["yesterday_plan_execution"] = yesterday_execution
 
@@ -493,10 +502,14 @@ async def run_evening_reflection(
 
     async def reflect_one(agent: Agent) -> tuple[str, str, dict | None]:
         config_id = (agent.profile or {}).get("agent_config_id") or agent.id
+        world_context = {**world_ctx, "personality": agent.personality or {}}
+        mental_state_summary = derive_mental_state_summary(agent.status)
+        if mental_state_summary is not None:
+            world_context["self_mental_state"] = mental_state_summary
         result = await agent_runtime.run_reflector(
             agent_id=config_id,
             agent_name=agent.name,
-            world_context={**world_ctx, "personality": agent.personality or {}},
+            world_context=world_context,
             daily_events=events_by_agent.get(agent.id),
             runtime_ctx=RuntimeContext(
                 db_engine=engine,
@@ -584,6 +597,11 @@ async def run_evening_reflection(
                 f"[day_boundary] Reflection for {agent_name}: mood={mood}, key={key_person}"
             )
 
+            # 日界对账：把快层情绪向反思 mood 的映射锚点收拢（随反思自己的事务提交）
+            agent_row = await write_session.get(Agent, agent_id)
+            if agent_row is not None:
+                _anchor_agent_mental_state(agent_row, mood)
+
         if memories_to_create:
             await memory_repo.add_many(memories_to_create)
         await _promote_memories_after_reflection(
@@ -611,6 +629,23 @@ def _mood_to_valence(mood: str) -> float:
         "anxious": -0.5,
         "lonely": -0.6,
     }.get(mood, 0.0)
+
+
+def _anchor_agent_mental_state(agent: Agent, mood: str) -> None:
+    """反思 mood 对快层情绪的对账回写，只改已有 mental_state 的居民。"""
+    status = dict(agent.status or {})
+    mental = status.get(MENTAL_STATE_KEY)
+    if not isinstance(mental, dict):
+        return
+    emotions = read_emotions(mental)
+    anchored = reconcile_emotions_with_mood(emotions, mood)
+    if anchored == emotions:
+        return
+    status[MENTAL_STATE_KEY] = {
+        "emotions": anchored,
+        "last_change": mental.get("last_change"),
+    }
+    agent.status = status
 
 
 async def _promote_memories_after_reflection(

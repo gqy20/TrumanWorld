@@ -111,6 +111,31 @@ class PromptLoader:
             return []
 
         lines: list[str] = []
+        mental_state = world.get("self_mental_state")
+        if isinstance(mental_state, dict):
+            lines.extend(
+                [
+                    "# 当前心理状态",
+                    "你的内部情绪状态影响行为倾向，参考它做选择，但不要在回复文本中播报数值。",
+                ]
+            )
+            lines.append(f"- 心情倾向: {mental_state.get('mood_label', 'neutral')}")
+            dominant = mental_state.get("dominant_emotion")
+            if isinstance(dominant, str) and dominant:
+                lines.append(f"- 主导情绪: {dominant}")
+            valence = mental_state.get("valence")
+            if isinstance(valence, int | float):
+                lines.append(f"- 情绪效价: {valence}")
+            arousal = mental_state.get("arousal")
+            if isinstance(arousal, int | float):
+                lines.append(f"- 唤醒度: {arousal}")
+            last_change = mental_state.get("last_change")
+            if isinstance(last_change, dict) and last_change.get("reason"):
+                lines.append(
+                    f"- 最近情绪变化: tick {last_change.get('tick', '?')} 的 {last_change['reason']}"
+                )
+            lines.append("")
+
         pending_reply = world.get("pending_reply")
         if isinstance(pending_reply, dict):
             lines.extend(

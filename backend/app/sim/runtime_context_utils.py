@@ -4,6 +4,7 @@ import re
 from typing import TYPE_CHECKING
 
 from app.scenario.runtime_config import ScenarioRuntimeConfig
+from app.sim.mental_state import derive_mental_state_summary
 from app.scenario.types import ScenarioGuidance, get_world_role
 from app.sim.types import AgentDecisionSnapshot, RuntimeWorldContext
 from app.sim.world_queries import get_agent, get_location, get_location_occupants
@@ -108,6 +109,9 @@ def build_agent_world_context(
         "self_status": current_status or {},
         **world.time_context(),
     }
+    mental_state_summary = derive_mental_state_summary(current_status)
+    if mental_state_summary is not None:
+        context["self_mental_state"] = mental_state_summary
     encounter_opportunity = extract_encounter_opportunity(
         recent_events=recent_events or [],
         self_agent_id=agent_id,

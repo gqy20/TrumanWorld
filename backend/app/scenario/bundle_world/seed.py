@@ -11,7 +11,7 @@ from app.scenario.bundle_registry import resolve_agents_root_for_scenario
 from app.scenario.bundle_world.types import build_agent_profile
 from app.scenario.runtime.world_config import load_world_config
 from app.scenario.runtime_config import build_runtime_role_semantics
-from app.scenario.bundle_world.state import MENTAL_STATE_KEY, build_seed_mental_state
+from app.sim.mental_state import MENTAL_STATE_KEY, build_seed_mental_state
 from app.sim.context import DEFAULT_WORLD_START_TIME
 from app.store.models import Agent, Location, Relationship
 

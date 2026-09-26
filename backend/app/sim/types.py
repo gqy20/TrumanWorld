@@ -39,6 +39,7 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     nearby_agent: NearbyAgentContext
     nearby_relationship: dict[str, Any]
     self_status: dict[str, Any]
+    self_mental_state: dict[str, Any]
     subject_alert_score: float
     world_role: str
     tick_no: int
