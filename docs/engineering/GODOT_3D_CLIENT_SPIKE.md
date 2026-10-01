@@ -1,6 +1,6 @@
 # Godot 3D 客户端技术验证计划
 
-状态：基础 Web/Bridge、地图内容管线与权威时间/活动垂直切片已执行，20～50 Agent 性能验证尚未执行。
+状态：基础 Web/Bridge、地图内容管线与权威时间/活动垂直切片已执行，20～50 Agent 性能验证尚未执行。**2026-09-27 收敛决策：Godot 线保留为 labs 隔离实验并冻结**——像素 voxel 舞台（`frontend/components/voxel/`）是当前主观察面；具身方向重启时从本文与 [GODOT_WORLD_IMPLEMENTATION.md](GODOT_WORLD_IMPLEMENTATION.md) 续接，日常不再投入开发。
 
 后继正式实施规格见 [GODOT_WORLD_IMPLEMENTATION.md](GODOT_WORLD_IMPLEMENTATION.md)。本文只保留
 隔离技术验证范围和决策门槛，不作为完整迁移方案。

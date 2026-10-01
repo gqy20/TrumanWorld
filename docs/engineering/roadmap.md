@@ -8,6 +8,8 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 当前焦点：**Phase 8 心智模型情感层**，首轮完成（M1–M3 已落地；剩基线对照 run 需 LLM 后端实跑），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)（模型设计源：[world_design/MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.1）。
 
+2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
+
 当前基线：
 
 - 后端全量测试通过：`819 passed, 6 skipped`。
@@ -89,7 +91,6 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 - 建筑立面细节（招牌、窗台灯串）与更多街道家具密度。
 - 天气表现（雨、云影）与昼夜过渡的像素化氛围。
 - 像素硬边 UI 语言扩展到舞台以外的控制台页面。
-- Godot 3D 客户端线与像素舞台的关系收敛（保留 labs 实验或归档）。
 
 ## 3. 执行节奏
 
@@ -118,9 +119,8 @@ P0:
 
 P1:
 
-- 推进 Phase 8 M1：`mental_state` 情感层状态与更新链，先写失败测试再实现（设计见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)）。
-- 收敛 Phase 6 遗留决策：Godot 3D 客户端线与像素舞台的关系（保留 labs 或归档），避免双线分散。
-- 更新 `CURRENT_ARCHITECTURE.md` 中 persistence / tick 写入边界说明，并补充 cognition 包拆分后的实际结构。
+- 执行 Phase 8 基线对照 run：同 seed 双 run 对照 `mental_state` 开/关的行为分布与 LLM 成本（claude CLI 与密钥已就绪，会消耗 API 额度；run_quality 情绪指标已备好）。
+- 评审心智模型 Phase 1.2 需求层的落地范围（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2）。
 - 继续观察 day boundary 是否需要独立重试任务。
 
 P2:

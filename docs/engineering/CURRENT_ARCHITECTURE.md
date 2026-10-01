@@ -3,7 +3,7 @@
 - 类型：`engineering`
 - 状态：`active`
 - 负责人：`repo`
-- 基线日期：`2026-05-16`
+- 基线日期：`2026-09-27`
 
 ## 1. 系统定位
 
@@ -23,11 +23,13 @@
 ```text
 backend/app/
 ├── api/           # HTTP 路由、查询、控制接口
-├── sim/           # tick 编排、world state、调度与持久化主流程
-├── agent/         # Agent runtime、prompt、provider、连接池
+├── sim/           # tick 编排、world state、调度与持久化主流程、mental_state 纯函数
+├── cognition/     # 认知后端抽象：claude_sdk / langgraph / heuristic，registry 按 env 选择
+├── agent/         # Agent runtime、prompt 拼装、记忆缓存与工作记忆
 ├── store/         # SQLAlchemy models、repository、持久化
 ├── scenario/      # 题材抽象层（bundle_world / open_world）
 ├── director/      # 观察、策略、计划、干预记忆
+├── evaluation/    # run quality 报告与 API 采集
 ├── infra/         # settings、logging、db
 └── protocol/      # 协议定义
 ```
@@ -35,9 +37,10 @@ backend/app/
 核心关系：
 
 - `sim` 负责仿真主流程与 tick 编排
-- `agent` 负责认知调用与 prompt/runtime 拼装
+- `cognition` 负责认知后端的选择与调用（原 `agent` 内的 provider 层已拆出）
+- `agent` 负责认知编排：runtime 门面、prompt 渲染、记忆缓存与工作记忆
 - `director` 负责观察、计划、干预策略
-- `scenario` 负责题材特定规则和上下文注入
+- `scenario` 负责题材特定规则和上下文注入（含 subject_alert 与 mental_state 的 state updater）
 - `store` 负责状态持久化
 
 ## 3. 当前前端定位
@@ -45,12 +48,13 @@ backend/app/
 当前前端已经不只是简单的 run 控制页，而是一个导演控制台：
 
 - run 列表与控制
-- 世界地图 / 世界快照
+- 世界舞台：像素风 voxel 舞台（`frontend/components/voxel/`，低分辨率渲染 + 有序抖动 + 像素精灵）是**主观察面**；SVG TownMap 为次级视图
 - 时间线与故事流查看
-- agent 详情、关系、记忆查看
+- agent 详情、关系、记忆查看（含心智状态卡）
 - director interventions 查看与注入
 - 世界健康度、活动分布、统计信息面板
 - 已具备部分治理运营入口，但 cases / restrictions / economic summary 的前端整合仍未完成
+- Godot 具身客户端（`/labs/godot-world`）已冻结为 labs 隔离实验，不在主路径（见 [GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）
 
 ## 4. 当前已落地的关键能力
 
@@ -67,6 +71,8 @@ backend/app/
 - LLM token 与成本统计
 - scenario_type 持久化与按题材运行
 - 事件增量查询（since_tick 参数，节省 99% 带宽）
+- 结构化心智状态情感层：`Agent.status.mental_state.emotions`（4 基础情绪 + 唤醒度）tick 事务内事件驱动更新、衰减与日界反思对账，派生摘要注入 reactor / planner / reflector 决策上下文（[product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)）
+- run quality 评估：动作多样性、导演有效性、主体告警、记忆与情绪轨迹指标（CLI + `agents/mental-states` 批量端点）
 
 ## 5. 后端运行与持久化边界
 
@@ -85,7 +91,7 @@ SimulationService.run_tick
 │       ├── PersistenceManager.persist_tick_memories
 │       ├── PersistenceManager.persist_tick_relationships
 │       └── Scenario.update_state_from_events
-└── day boundary reflector（tick 写入后，独立外围任务）
+└── day boundary reflector（tick 写入后，独立外围任务；反思 mood 对快层情绪对账）
 ```
 
 ### 5.1 Tick 写入事务
@@ -99,7 +105,7 @@ tick 核心写入由 `TickPersistenceCoordinator` 持有事务边界。
 - event 写入
 - event-derived memory 写入
 - relationship 写入
-- scenario state update
+- scenario state update（subject_alert 与 mental_state 情绪更新都在这条链上，flush 不 commit）
 
 失败语义：
 
@@ -133,9 +139,10 @@ scenario state updater 默认不拥有 commit。
 
 当前 `bundle_world` 约定：
 
-- `BundleWorldStateUpdater.apply_subject_alert()` 只 flush，不 commit。
-- `BundleWorldStateUpdater.persist_subject_alert()` 是独立提交入口。
+- `BundleWorldStateUpdater.apply_subject_alert()` / `apply_mental_state()` 只 flush，不 commit。
+- `BundleWorldStateUpdater.persist_subject_alert()` / `persist_mental_state()` 是独立提交入口。
 - `BundleWorldScenario.update_state_from_events()` 使用 no-commit 入口，由 tick writer / coordinator 控制事务。
+- mental_state 的事件增量规则、衰减与派生摘要是 `app/sim/mental_state` 的纯函数，scenario 更新链与 sim 上下文注入共用。
 
 seed 是独立入口，可以在成功结束时 commit；当前已有测试覆盖 bundle seed / open world seed 在最终 commit 失败时不会留下半初始化数据。
 
@@ -147,7 +154,8 @@ seed 是独立入口，可以在成功结束时 commit；当前已有测试覆�
 - 文档里宣称的 `Redis` / `pgvector` 能力目前更多是预留而非主链路依赖
 - API 和前端暴露了不少内部运行与观测细节
 - 测试主链路仍以 SQLite 为主，和生产 PostgreSQL 有差距
-- 心智模型仍停留在 `mood` / `emotional_valence` / attention 等铺垫信号，尚未形成结构化 `mental_state`
+- 心智模型情感层（Phase 1.1）已落地；需求层与认知层（含楚门怀疑信念化）尚未实现（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2 / Phase 2）
+- 情感层增量规则表为保守初值，基线对照 run 尚未执行，参数未标定
 - 后端治理/经济能力比前端运营视图走得更快，产品闭环仍需补齐
 - day boundary 当前仍是 inline 外围任务；如果后续需要更强可恢复性，可以演进为独立可重试任务
 

@@ -1,7 +1,7 @@
 # Godot 具身世界完整实施方案
 
 - 类型：`engineering`
-- 状态：`in_progress`（Phase 0～4 与正式世界页受控接入已实现）
+- 状态：`frozen`（Phase 0～4 与正式世界页受控接入已实现；2026-09-27 起冻结为 labs 隔离实验——像素 voxel 舞台为主观察面，具身方向重启时从本文续接）
 - 目标版本：Godot `4.7.1-stable` Standard / GDScript
 - 适用范围：浏览器端 3D 世界、地图内容生产、具身活动展示
 - 不改变：FastAPI 权威状态、LangGraph 认知、Director 控制平面、数据库事实来源
