@@ -1376,3 +1376,54 @@ def test_simulation_runner_tracks_directional_interaction_edge_state_across_turn
     assert bob_to_alice.last_outgoing_message == "好啊，中午在咖啡馆见。"
     assert bob_to_alice.last_incoming_act == "question"
     assert bob_to_alice.last_outgoing_act == "coordination"
+
+
+def test_listener_talk_rejection_resolves_short_target_agent_id():
+    """listener 被拒的 talk 事件不得把 LLM 返回的短 id 写进 target_agent_id。
+
+    回归：listener 拒绝路径曾直接透传 intent.target_agent_id（如 "alice"），
+    PostgreSQL 上触发 events_target_agent_id_fkey 外键违规并导致连续 tick
+    失败自动熔断（SQLite 测试不强制外键所以未暴露）。
+    """
+    world = WorldState(
+        current_time=datetime(2026, 3, 7, 8, 0, 0),
+        tick_minutes=5,
+        locations={
+            "plaza": LocationState(
+                id="plaza",
+                name="Plaza",
+                capacity=4,
+                occupants={"run-lr-alice", "run-lr-bob"},
+            )
+        },
+        agents={
+            "run-lr-alice": AgentState(
+                id="run-lr-alice", name="Alice", location_id="plaza", status={}
+            ),
+            "run-lr-bob": AgentState(id="run-lr-bob", name="Bob", location_id="plaza", status={}),
+        },
+    )
+    runner = SimulationRunner(world)
+
+    result = runner.tick(
+        [
+            ActionIntent(
+                agent_id="run-lr-alice",
+                action_type="talk",
+                target_agent_id="run-lr-bob",
+                payload={"message": "Hi Bob!"},
+            ),
+            ActionIntent(
+                agent_id="run-lr-bob",
+                action_type="talk",
+                target_agent_id="alice",
+                payload={"message": "Reply!"},
+            ),
+        ]
+    )
+
+    rejected_talk = next(item for item in result.rejected if item.action_type == "talk")
+    assert rejected_talk.reason == "conversation_turn_taken"
+    target_agent_id = rejected_talk.event_payload.get("target_agent_id")
+    assert target_agent_id != "alice"
+    assert target_agent_id in {None, "run-lr-alice"}

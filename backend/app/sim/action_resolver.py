@@ -197,6 +197,7 @@ class ActionResolver:
                 intent,
                 rule_evaluation,
                 governance_execution,
+                world,
             )
 
         return self._resolve_standard(
@@ -239,13 +240,22 @@ class ActionResolver:
 
         if self._conversation_roles.get(intent.agent_id) == "listener":
             if intent.action_type == "talk":
+                # LLM 可能返回短 id（如 "alice"），事件 payload 的 target_agent_id
+                # 必须是可落库的完整 id，否则触发外键违规。
+                listener_target = (
+                    self._resolve_target_agent(world, intent.target_agent_id)
+                    if intent.target_agent_id
+                    else None
+                )
                 event_payload = {
                     "agent_id": intent.agent_id,
                     "location_id": world.get_agent(intent.agent_id).location_id
                     if world.get_agent(intent.agent_id)
                     else None,
-                    "target_agent_id": intent.target_agent_id,
+                    "target_agent_id": listener_target.id if listener_target else None,
                 }
+                if listener_target is None and intent.target_agent_id:
+                    event_payload["requested_target_agent_id"] = intent.target_agent_id
                 self._append_conversation_metadata(intent.agent_id, event_payload)
                 return self._build_result(
                     False,
@@ -811,6 +821,7 @@ class ActionResolver:
         intent: ActionIntent,
         rule_evaluation: RuleEvaluationResult | None,
         governance_execution: GovernanceExecutionResult | None,
+        world: WorldState,
     ) -> ActionResult:
         event_payload = {
             "agent_id": intent.agent_id,
@@ -820,7 +831,14 @@ class ActionResolver:
         if intent.target_location_id is not None:
             event_payload["to_location_id"] = intent.target_location_id
         if intent.target_agent_id is not None:
-            event_payload["target_agent_id"] = intent.target_agent_id
+            # 事件 payload 的 target_agent_id 必须是完整可落库 id（外键约束），
+            # 解析失败时保留原始值到 requested_target_agent_id 供上下文参考。
+            rejection_target = self._resolve_target_agent(world, intent.target_agent_id)
+            if rejection_target is not None:
+                event_payload["target_agent_id"] = rejection_target.id
+            else:
+                event_payload["target_agent_id"] = None
+                event_payload["requested_target_agent_id"] = intent.target_agent_id
         return self._build_result(
             accepted=False,
             action_type=intent.action_type,
