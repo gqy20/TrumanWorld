@@ -135,7 +135,9 @@ class IsolatedTickRunner:
                 directive_repo = DirectorDirectiveRepository(write_session)
                 await directive_repo.apply_results(run_id, result.tick_no, directive_results)
                 await directive_repo.expire_stale(run_id, result.tick_no)
-                await write_session.commit()
+            # 无条件提交：update_state_from_events（subject_alert / mental_state）只 flush，
+            # 普通 tick 没有导演计划/指令结果时也必须提交，否则状态更新被静默回滚。
+            await write_session.commit()
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=persist_tick duration_ms=%s "
             "persisted_event_count=%s llm_call_count=%s",

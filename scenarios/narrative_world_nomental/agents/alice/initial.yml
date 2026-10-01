@@ -1,0 +1,10 @@
+# Alice 的初始状态配置
+status:
+  energy: 0.8
+plan:
+  morning: work
+  daytime: work
+  evening: rest
+spawn:
+  goal: work
+  location: workplace

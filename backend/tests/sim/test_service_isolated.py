@@ -411,3 +411,46 @@ async def test_run_tick_isolated_reuses_conversation_id_across_adjacent_ticks(tm
             assert speeches[1].payload["conversation_id"] == conversation_id
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_run_tick_isolated_persists_scenario_state_without_director_activity(tmp_path):
+    """无导演计划/指令结果的 tick，scenario state update（mental_state）也必须提交。
+
+    回归：isolated 写入块曾只在导演分支 commit，普通 tick 的
+    update_state_from_events flush 后被静默回滚（subject_alert 同样受影响）。
+    """
+    engine = await create_isolated_sqlite_engine()
+    run_id = "run-isolated-mental-commit"
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        run = make_run(run_id, name="isolated-mental")
+        home = make_location(
+            "loc-home-mental-commit", run_id=run_id, name="Home", location_type="home"
+        )
+        alice = make_agent(
+            "alice-mental-commit",
+            run_id=run_id,
+            location_id="loc-home-mental-commit",
+            name="Alice",
+        )
+        session.add_all([run, home, alice])
+        await session.commit()
+
+    write_agent_config(tmp_path, "agent", name="Test", occupation="test")
+    service = build_scheduler_service(tmp_path)
+
+    result = await service.run_tick_isolated(
+        run_id,
+        engine,
+        [ActionIntent(agent_id="alice-mental-commit", action_type="rest")],
+    )
+    assert result.tick_no == 1
+    assert len(result.accepted) == 1
+
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        agent = await session.get(Agent, "alice-mental-commit")
+        mental_state = (agent.status or {}).get("mental_state")
+        assert mental_state is not None
+        assert mental_state["last_change"] == {"tick": 1, "reason": "rest"}
+
+    await engine.dispose()

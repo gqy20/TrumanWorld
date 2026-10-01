@@ -393,3 +393,84 @@ async def test_seed_honors_initial_status_mental_state_override(
         "anger": 0.0,
         "arousal": 0.55,
     }
+
+
+@pytest.mark.asyncio
+async def test_mental_state_treats_allow_governance_payload_as_action_type(db_session):
+    """live 事件的 payload 常态携带 governance allow / rule allowed，应按动作类型归类。"""
+    run = make_run("run-mental-allow-payload")
+    truman = make_agent(
+        "truman-mental-allow",
+        run_id=run.id,
+        location_id=None,
+        name="Truman",
+        profile={"world_role": "truman", "agent_config_id": "truman"},
+        status={},
+    )
+    db_session.add_all([run, truman])
+    await db_session.commit()
+
+    event = make_event(
+        "evt-mental-allow-payload",
+        run_id=run.id,
+        event_type="work",
+        tick_no=2,
+        actor_agent_id=truman.id,
+        payload={
+            "agent_id": truman.id,
+            "governance_execution": {"decision": "allow", "reason": "allowed"},
+            "rule_evaluation": {"decision": "allowed"},
+        },
+    )
+
+    await BundleWorldScenario(db_session).update_state_from_events(run.id, [event])
+    await db_session.refresh(truman)
+
+    # work 增量：joy +0.01, arousal -0.01（而非 governance_notice 的 fear +0.02）
+    assert truman.status["mental_state"]["emotions"] == {
+        "joy": 0.01,
+        "sadness": 0.0,
+        "fear": 0.0,
+        "anger": 0.0,
+        "arousal": 0.29,
+    }
+    assert truman.status["mental_state"]["last_change"]["reason"] == "work"
+
+
+@pytest.mark.asyncio
+async def test_mental_state_rule_violation_counts_as_governance_notice(db_session):
+    run = make_run("run-mental-rule-risk")
+    truman = make_agent(
+        "truman-mental-rule-risk",
+        run_id=run.id,
+        location_id=None,
+        name="Truman",
+        profile={"world_role": "truman", "agent_config_id": "truman"},
+        status={},
+    )
+    db_session.add_all([run, truman])
+    await db_session.commit()
+
+    event = make_event(
+        "evt-mental-rule-risk",
+        run_id=run.id,
+        event_type="move",
+        tick_no=3,
+        actor_agent_id=truman.id,
+        payload={
+            "agent_id": truman.id,
+            "rule_evaluation": {"decision": "soft_risk", "reason": "restricted zone"},
+        },
+    )
+
+    await BundleWorldScenario(db_session).update_state_from_events(run.id, [event])
+    await db_session.refresh(truman)
+
+    # soft_risk → governance_notice：fear +0.02, arousal +0.01
+    assert truman.status["mental_state"]["emotions"] == {
+        "joy": 0.0,
+        "sadness": 0.0,
+        "fear": 0.02,
+        "anger": 0.0,
+        "arousal": 0.31,
+    }

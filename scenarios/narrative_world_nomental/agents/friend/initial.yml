@@ -1,0 +1,10 @@
+# Marlon 的初始状态配置
+status:
+  energy: 0.74
+plan:
+  morning: work
+  daytime: work
+  evening: socialize
+spawn:
+  goal: commute
+  location: home

@@ -36,7 +36,8 @@ BASELINE_EMOTIONS: dict[str, float] = {
 }
 
 # 事件 -> 情绪增量。单事件只归入一个触发类别，优先级：
-# 治理反馈 > 动作被拒 > 导演事件 > 社交 > 工作/休息/移动。
+# 治理警告/拦截 > 动作被拒 > 治理观察 > 导演事件 > 社交 > 工作/休息/移动；
+# governance "allow" / rule "allowed" 无治理后果，按动作类型归类。
 MENTAL_STATE_DELTA_RULES: dict[str, dict[str, float]] = {
     "social": {"joy": 0.05, "sadness": -0.03, "fear": -0.02, "anger": -0.02, "arousal": 0.02},
     "rejected": {"joy": -0.04, "sadness": 0.06, "fear": 0.01, "anger": 0.05, "arousal": 0.04},
@@ -68,18 +69,27 @@ MOOD_EMOTION_ANCHORS: dict[str, dict[str, float]] = {
 
 
 def classify_mental_state_trigger(event: Event) -> str | None:
-    """把单个事件归类到情绪增量规则的一个触发类别。"""
+    """把单个事件归类到情绪增量规则的一个触发类别。
+
+    优先级：治理警告/拦截 > 动作被拒 > 治理观察（record_only / 规则风险）>
+    导演事件 > 社交 > 工作/休息/移动。governance_execution.decision == "allow"
+    与 rule_evaluation.decision == "allowed" 表示无治理后果，不参与归类，
+    继续按动作类型分类（live 事件 payload 常态携带这两个键）。
+    """
     payload = event.payload or {}
     governance_execution = payload.get("governance_execution")
     if isinstance(governance_execution, dict):
         decision = governance_execution.get("decision")
         if decision in {"warn", "block"}:
             return "governance_warn"
-        return "governance_notice"
-    if isinstance(payload.get("rule_evaluation"), dict):
-        return "governance_notice"
+        if decision == "record_only":
+            return "governance_notice"
     if event.event_type.endswith("_rejected"):
         return "rejected"
+    rule_evaluation = payload.get("rule_evaluation")
+    if isinstance(rule_evaluation, dict):
+        if rule_evaluation.get("decision") in {"violates_rule", "soft_risk"}:
+            return "governance_notice"
     if event.event_type.startswith(DIRECTOR_EVENT_PREFIX):
         return "director"
     if event.event_type in {EVENT_TALK, EVENT_SPEECH, EVENT_LISTEN}:

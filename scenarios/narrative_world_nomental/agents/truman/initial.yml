@@ -1,0 +1,11 @@
+# Truman 的初始状态配置
+status:
+  energy: 0.85
+  alert_score: 0.0
+plan:
+  morning: commute
+  daytime: work
+  evening: socialize
+spawn:
+  goal: work
+  location: home

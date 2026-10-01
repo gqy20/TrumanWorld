@@ -1,0 +1,51 @@
+location_detail:
+  max_events_display: 50
+intelligence_stream:
+  max_events_load: 500
+  poll_interval_ms: 3000
+director_panel:
+  max_memories_load: 100
+stage:
+  renderer: voxel
+  theme: seaside_night
+  ground_preset: boardwalk
+  palette:
+    background_color: "#0f172a"
+    header_color: "#172554"
+    header_alpha: 0.42
+    vignette_color: "#0f172a"
+    vignette_alpha: 0.16
+    label_color: "#e2e8f0"
+  agents:
+    statuses:
+      idle:
+        visual_preset: resident
+        marker: .
+      moving:
+        visual_preset: resident
+        marker: ">"
+      talking:
+        visual_preset: resident
+        marker: "~"
+      working:
+        visual_preset: resident
+        marker: "+"
+      resting:
+        visual_preset: resident
+        marker: z
+  location_types:
+    home:
+      visual_preset: house
+      glyph: H
+    cafe:
+      visual_preset: shop
+      glyph: C
+    plaza:
+      visual_preset: square
+      glyph: P
+    park:
+      visual_preset: grove
+      glyph: G
+    office:
+      visual_preset: tower
+      glyph: O

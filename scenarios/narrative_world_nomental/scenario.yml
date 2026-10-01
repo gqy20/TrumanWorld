@@ -1,0 +1,12 @@
+id: narrative_world_nomental
+name: Truman's Seaside Town (no mental state)
+version: 1
+adapter: bundle_world
+semantics:
+  subject_role: truman
+  support_roles:
+    - cast
+  alert_metric: suspicion_score
+capabilities:
+  subject_alert_tracking: true
+  mental_state: false
