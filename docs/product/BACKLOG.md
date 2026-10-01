@@ -20,10 +20,11 @@
   - [x] 增加数据库 readiness，生产环境强制写操作密码
   - [x] 修复 Docker、hooks、CI 和 Railway 配置漂移
 
-- [ ] **心智模型 Phase 1.1：情感层（已立项）**
+- [x] **心智模型 Phase 1.1：情感层（已完成首轮）**
   - [x] M1: 状态与更新链 - `mental_state.emotions` + 两条 tick 路径挂载 + 回滚测试
   - [x] M2: 决策上下文注入 - `self_mental_state` 派生摘要 + prompt 提示段 + 日界反思对账
-  - [ ] M3: 可见与评估 - 前端心智卡 + run_quality 情绪指标
+  - [x] M3: 可见与评估 - 前端心智卡 + run_quality 情绪指标 + memory emotional_valence 透出
+  - [ ] 基线对照 run - 需 LLM 后端实跑，验证情绪对行为分布的影响（run_quality 指标已就绪）
   - 设计：[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)
 
 ## Todo (P1)

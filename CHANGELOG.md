@@ -24,6 +24,7 @@
 - 心智模型情感层落地设计文档（`docs/product/FEATURE_MENTAL_STATE.md`，roadmap Phase 8 立项：结构化 `mental_state.emotions`、tick 事务内事件驱动更新、决策上下文注入）
 - 心智状态情感层 M1：`Agent.status.mental_state.emotions`（4 基础情绪 + 唤醒度，valence 派生不存储）——tick 事务内事件驱动更新（先衰减后增量）、治理反馈/动作被拒/导演事件增量规则、`capabilities.mental_state` 门控（默认开启）、seed 基线初始化与 `initial.yml` 覆盖
 - 心智状态情感层 M2：决策上下文注入——reactor / planner / reflector 上下文与决策 prompt 新增 `self_mental_state` 派生摘要（mood 标签对齐 reflector 词汇表），system.md 认知规则补充内部状态条款；日界反思 mood 对快层情绪对账回写（随反思事务提交）。纯函数收敛到 `app/sim/mental_state`
+- 心智状态情感层 M3：可见与评估——新增 `GET /runs/{run_id}/agents/mental-states` 批量端点、`AgentMemoryResponse.emotional_valence` 透出、run_quality `mental_state` 指标（valence 起止均值、主导情绪分布、变化密度）；前端 agent 信号面板新增心智状态卡与记忆情绪徽标
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
