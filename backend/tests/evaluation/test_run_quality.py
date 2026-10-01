@@ -227,3 +227,101 @@ def test_director_rate_uses_run_ticks_including_ticks_without_events() -> None:
 
     assert report["window"]["distinct_ticks"] == 2
     assert report["director"]["events_per_tick"] == 0.2
+
+
+def test_mental_state_metrics_are_deterministic() -> None:
+    snapshots = [
+        {
+            "tick_no": 1,
+            "agents": [
+                {
+                    "agent_id": "alice",
+                    "mental_state": {
+                        "emotions": {
+                            "joy": 0.1,
+                            "sadness": 0.0,
+                            "fear": 0.0,
+                            "anger": 0.0,
+                            "arousal": 0.3,
+                        },
+                        "last_change": None,
+                    },
+                },
+                {
+                    "agent_id": "bob",
+                    "mental_state": {
+                        "emotions": {
+                            "joy": 0.0,
+                            "sadness": 0.2,
+                            "fear": 0.4,
+                            "anger": 0.0,
+                            "arousal": 0.6,
+                        },
+                        "last_change": {"tick": 1, "reason": "talk"},
+                    },
+                },
+            ],
+        },
+        {
+            "tick_no": 5,
+            "agents": [
+                {
+                    "agent_id": "alice",
+                    "mental_state": {
+                        "emotions": {
+                            "joy": 0.3,
+                            "sadness": 0.0,
+                            "fear": 0.0,
+                            "anger": 0.0,
+                            "arousal": 0.3,
+                        },
+                        "last_change": {"tick": 4, "reason": "talk"},
+                    },
+                },
+                {
+                    "agent_id": "bob",
+                    "mental_state": {
+                        "emotions": {
+                            "joy": 0.0,
+                            "sadness": 0.2,
+                            "fear": 0.4,
+                            "anger": 0.0,
+                            "arousal": 0.6,
+                        },
+                        "last_change": {"tick": 1, "reason": "talk"},
+                    },
+                },
+            ],
+        },
+    ]
+
+    report = build_run_quality_report(
+        run={"id": "run-mental", "current_tick": 5},
+        timeline_events=[],
+        mental_state_snapshots=snapshots,
+    )
+
+    metrics = report["mental_state"]
+    assert metrics["snapshot_count"] == 2
+    assert metrics["agent_count"] == 2
+    assert metrics["valence_start_mean"] == -0.05
+    assert metrics["valence_end_mean"] == 0.05
+    assert metrics["dominant_emotion_distribution"] == {"fear": 1, "joy": 1}
+    assert metrics["changed_agent_count"] == 2
+    assert metrics["change_density"] == 0.5
+
+
+def test_mental_state_metrics_handle_empty_snapshots() -> None:
+    report = build_run_quality_report(
+        run={"id": "run-mental", "current_tick": 0}, timeline_events=[]
+    )
+
+    assert report["mental_state"] == {
+        "snapshot_count": 0,
+        "agent_count": 0,
+        "valence_start_mean": None,
+        "valence_end_mean": None,
+        "dominant_emotion_distribution": {},
+        "changed_agent_count": 0,
+        "change_density": None,
+    }

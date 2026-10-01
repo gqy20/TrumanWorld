@@ -7,6 +7,8 @@ import {
   formatAgentScore,
   formatMemoryCategory,
   memoryCategoryBadgeClass,
+  parseMentalState,
+  type AgentMentalState,
 } from "@/lib/agent-utils";
 import { describeAgentEvent } from "@/lib/event-utils";
 import { tickToSimDayTime } from "@/lib/world-utils";
@@ -107,6 +109,67 @@ function applyMemoryFilters(memories: AgentMemory[], filter: LocalFilterState) {
   });
 }
 
+type MentalEmotionRow = {
+  key: keyof AgentMentalState["emotions"];
+  label: string;
+  barClass: string;
+};
+
+const MENTAL_EMOTION_ROWS: MentalEmotionRow[] = [
+  { key: "joy", label: "快乐", barClass: "bg-emerald-400" },
+  { key: "sadness", label: "悲伤", barClass: "bg-sky-400" },
+  { key: "fear", label: "恐惧", barClass: "bg-violet-400" },
+  { key: "anger", label: "愤怒", barClass: "bg-rose-400" },
+  { key: "arousal", label: "唤醒", barClass: "bg-amber-400" },
+];
+
+function MentalStateCard({ mentalState }: { mentalState: AgentMentalState | null }) {
+  if (!mentalState) return null;
+  const valence =
+    mentalState.emotions.joy -
+    (mentalState.emotions.sadness +
+      mentalState.emotions.anger +
+      mentalState.emotions.fear) /
+      3;
+
+  return (
+    <section
+      data-testid="mental-state-card"
+      className="rounded-2xl border border-slate-200 bg-white shadow-xs"
+    >
+      <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+        <span className="h-3.5 w-0.5 rounded-full bg-violet-400" />
+        <span className="text-sm font-semibold text-slate-700">心智状态</span>
+        <span className="ml-auto text-xs text-slate-500" data-testid="mental-state-valence">
+          效价 {valence.toFixed(2)}
+        </span>
+      </div>
+      <div className="space-y-1.5 px-4 py-3">
+        {MENTAL_EMOTION_ROWS.map(({ key, label, barClass }) => (
+          <div key={key} className="flex items-center gap-2">
+            <span className="w-10 shrink-0 text-[11px] text-slate-500">{label}</span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className={`h-full rounded-full ${barClass}`}
+                style={{ width: `${Math.round(mentalState.emotions[key] * 100)}%` }}
+                data-testid={`mental-state-bar-${key}`}
+              />
+            </div>
+            <span className="w-8 shrink-0 text-right text-[11px] tabular-nums text-slate-400">
+              {mentalState.emotions[key].toFixed(2)}
+            </span>
+          </div>
+        ))}
+        {mentalState.lastChange && (
+          <p className="pt-1 text-[11px] text-slate-400" data-testid="mental-state-last-change">
+            最近情绪变化：tick {mentalState.lastChange.tick} 的 {mentalState.lastChange.reason}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function AgentSignalsPanel({
   agent,
   world,
@@ -146,9 +209,11 @@ export function AgentSignalsPanel({
   const hasEventFilter = !!(filter.eventType || filter.eventQuery || filter.hideRoutineEvents);
   const hasMemFilter = !!(filter.memoryCategory || filter.memoryQuery || filter.minMemoryImportance);
   const showWorldRulesSummary = hasWorldRulesSummary(agent);
+  const mentalState = parseMentalState(agent.status);
 
   return (
     <div className="space-y-4">
+      <MentalStateCard mentalState={mentalState} />
       {showWorldRulesSummary && agent.world_rules_summary && (
         <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
           <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
@@ -465,6 +530,20 @@ export function AgentSignalsPanel({
                       <span className={`rounded-full border px-1.5 py-0.5 text-[10px] ${memoryCategoryBadgeClass(memory.memory_category)}`}>
                         {formatMemoryCategory(memory.memory_category)}
                       </span>
+                      {memory.emotional_valence != null && (
+                        <span
+                          className={`rounded-full border px-1.5 py-0.5 text-[10px] ${
+                            memory.emotional_valence > 0.15
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+                              : memory.emotional_valence < -0.15
+                                ? "border-violet-200 bg-violet-50 text-violet-600"
+                                : "border-slate-200 bg-white text-slate-400"
+                          }`}
+                          data-testid="memory-emotional-valence"
+                        >
+                          情绪 {memory.emotional_valence.toFixed(1)}
+                        </span>
+                      )}
                       {memory.related_agent_name && (
                         <span className="rounded-full border border-rose-100 bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-600">
                           {memory.related_agent_name}

@@ -77,3 +77,67 @@ export function memoryCategoryBadgeClass(category?: string | null): string {
       return "border-slate-200 bg-white text-slate-500";
   }
 }
+
+// ---- 心智状态情感层（FEATURE_MENTAL_STATE.md §4.5） ----
+
+export type MentalStateEmotions = {
+  joy: number;
+  sadness: number;
+  fear: number;
+  anger: number;
+  arousal: number;
+};
+
+export type MentalStateLastChange = {
+  tick: number;
+  reason: string;
+};
+
+export type AgentMentalState = {
+  emotions: MentalStateEmotions;
+  lastChange: MentalStateLastChange | null;
+};
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function emotionNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? clamp01(value) : 0;
+}
+
+/** 从 Agent.status 解析结构化心智状态；无数据或结构不合法时返回 null。 */
+export function parseMentalState(
+  status?: Record<string, unknown> | null
+): AgentMentalState | null {
+  if (typeof status !== "object" || status === null) return null;
+  const mental = status.mental_state;
+  if (typeof mental !== "object" || mental === null) return null;
+  const emotions = (mental as Record<string, unknown>).emotions;
+  if (typeof emotions !== "object" || emotions === null) return null;
+  const raw = emotions as Record<string, unknown>;
+
+  const lastChangeRaw = (mental as Record<string, unknown>).last_change;
+  let lastChange: MentalStateLastChange | null = null;
+  if (typeof lastChangeRaw === "object" && lastChangeRaw !== null) {
+    const change = lastChangeRaw as Record<string, unknown>;
+    const reason = typeof change.reason === "string" ? change.reason : "";
+    if (reason) {
+      lastChange = {
+        tick: typeof change.tick === "number" ? change.tick : 0,
+        reason,
+      };
+    }
+  }
+
+  return {
+    emotions: {
+      joy: emotionNumber(raw.joy),
+      sadness: emotionNumber(raw.sadness),
+      fear: emotionNumber(raw.fear),
+      anger: emotionNumber(raw.anger),
+      arousal: emotionNumber(raw.arousal),
+    },
+    lastChange,
+  };
+}

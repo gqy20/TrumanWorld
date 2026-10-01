@@ -118,4 +118,54 @@ describe("AgentSignalsPanel", () => {
     expect(screen.getByText("rest")).toBeInTheDocument();
     expect(screen.getAllByText("location_closed").length).toBeGreaterThan(0);
   });
+  it("renders mental state card with emotion bars and last change", () => {
+    const agentWithMentalState: AgentDetails = {
+      ...agent,
+      status: {
+        mental_state: {
+          emotions: { joy: 0.2, sadness: 0.1, fear: 0.4, anger: 0.05, arousal: 0.55 },
+          last_change: { tick: 7, reason: "talk_rejected" },
+        },
+      },
+    };
+
+    render(<AgentSignalsPanel agent={agentWithMentalState} />);
+
+    expect(screen.getByTestId("mental-state-card")).toBeInTheDocument();
+    expect(screen.getByText("心智状态")).toBeInTheDocument();
+    expect(screen.getByText("快乐")).toBeInTheDocument();
+    expect(screen.getByText("恐惧")).toBeInTheDocument();
+    expect(screen.getByText("效价 0.02")).toBeInTheDocument();
+    expect(screen.getByText("0.40")).toBeInTheDocument();
+    expect(screen.getByText("最近情绪变化：tick 7 的 talk_rejected")).toBeInTheDocument();
+  });
+
+  it("hides mental state card when the agent has no mental_state", () => {
+    render(<AgentSignalsPanel agent={agent} />);
+
+    expect(screen.queryByTestId("mental-state-card")).not.toBeInTheDocument();
+  });
+
+  it("shows memory emotional valence badge when present", () => {
+    const agentWithValenceMemory: AgentDetails = {
+      ...agent,
+      memories: [
+        ...agent.memories,
+        {
+          id: "memory-reflection",
+          memory_type: "daily_reflection",
+          memory_category: "long_term",
+          content: "A tense day by the harbor.",
+          summary: "Tense day",
+          importance: 0.7,
+          emotional_valence: -0.5,
+        },
+      ],
+    };
+
+    render(<AgentSignalsPanel agent={agentWithValenceMemory} />);
+
+    expect(screen.getAllByTestId("memory-emotional-valence").length).toBe(1);
+    expect(screen.getByText("情绪 -0.5")).toBeInTheDocument();
+  });
 });

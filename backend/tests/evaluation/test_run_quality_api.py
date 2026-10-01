@@ -113,6 +113,26 @@ def test_collect_run_quality_report_samples_ticks_and_memory_growth() -> None:
                 "capped_agent_ids": [],
             }
 
+        def get_mental_state_snapshot(self, _run_id: str) -> dict:
+            return {
+                "tick_no": self.current_tick,
+                "agents": [
+                    {
+                        "agent_id": "alice",
+                        "mental_state": {
+                            "emotions": {
+                                "joy": 0.2,
+                                "sadness": 0.0,
+                                "fear": 0.1,
+                                "anger": 0.0,
+                                "arousal": 0.35,
+                            },
+                            "last_change": {"tick": 4, "reason": "talk"},
+                        },
+                    }
+                ],
+            }
+
         def advance_tick(self, _run_id: str) -> dict:
             self.current_tick += 1
             return {
@@ -145,6 +165,9 @@ def test_collect_run_quality_report_samples_ticks_and_memory_growth() -> None:
     assert report["subject_alert"]["start_score"] == 0.1
     assert report["subject_alert"]["end_score"] == 0.35
     assert report["memory"]["observed_delta"] == 3
+    assert report["mental_state"]["snapshot_count"] == 2
+    assert report["mental_state"]["agent_count"] == 1
+    assert report["mental_state"]["changed_agent_count"] == 1
     assert report["performance"] == {
         "sample_count": 2,
         "mean_tick_seconds": 1.0,

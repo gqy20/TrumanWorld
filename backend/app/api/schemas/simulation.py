@@ -432,6 +432,23 @@ class AgentMemoryCountsResponse(BaseModel):
     )
 
 
+class AgentMentalStateEntryResponse(BaseModel):
+    agent_id: str = Field(..., description="Agent ID")
+    name: str | None = Field(None, description="Agent 名称", examples=["Alice"])
+    mental_state: dict | None = Field(
+        None, description="结构化心智状态（情感层）；尚未初始化时为 null"
+    )
+
+
+class AgentMentalStatesResponse(BaseModel):
+    run_id: str = Field(..., description="运行 ID")
+    tick_no: int = Field(..., description="采样时的 Tick 编号", ge=0)
+    agents: list[AgentMentalStateEntryResponse] = Field(
+        default_factory=list,
+        description="各居民的心智状态快照",
+    )
+
+
 class AgentEventResponse(BaseModel):
     id: str = Field(..., description="事件 ID")
     tick_no: int = Field(..., description="Tick 编号")
@@ -458,6 +475,9 @@ class AgentMemoryResponse(BaseModel):
     importance: float | None = Field(None, description="重要性", ge=0, le=1)
     event_importance: float | None = Field(None, description="事件客观显著性", ge=0, le=1)
     self_relevance: float | None = Field(None, description="主体相关性", ge=0, le=1)
+    emotional_valence: float | None = Field(
+        None, description="情绪效价（-1 到 1，日界反思 mood 映射）", ge=-1, le=1
+    )
     streak_count: int = Field(1, description="连续重复次数", ge=1)
     related_agent_id: str | None = Field(None, description="关联 agent ID")
     related_agent_name: str | None = Field(None, description="关联 agent 名称")

@@ -399,6 +399,7 @@ export type AgentMemory = {
   importance?: number;
   event_importance?: number;
   self_relevance?: number;
+  emotional_valence?: number | null;
   streak_count?: number;
   related_agent_id?: string;
   related_agent_name?: string;

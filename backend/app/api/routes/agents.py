@@ -13,6 +13,8 @@ from app.api.schemas.simulation import (
     AgentGovernanceRecordsResponse,
     AgentMemoryCountsResponse,
     AgentMemoryResponse,
+    AgentMentalStateEntryResponse,
+    AgentMentalStatesResponse,
     AgentRelationshipResponse,
     AgentsListResponse,
     AgentSummaryResponse,
@@ -23,6 +25,7 @@ from app.api.schemas.simulation import (
 from app.infra.db import get_db_session
 from app.infra.logging import get_logger
 from app.scenario.types import get_agent_config_id
+from app.sim.mental_state import MENTAL_STATE_KEY
 from app.sim.movement import AgentMovementState
 from app.sim.context import ContextBuilder as SimulationContextBuilder
 from app.store.repositories import (
@@ -117,6 +120,47 @@ async def get_agent_memory_counts(
             agent_id for agent_id, count in counts.items() if count >= memory_limit
         ),
     )
+
+
+@router.get(
+    "/mental-states",
+    response_model=AgentMentalStatesResponse,
+    summary="批量获取 Agent 心智状态",
+    description="一次查询返回运行中所有 Agent 的情感层心智状态快照，供质量评估使用",
+    responses=COMMON_RESPONSES,
+)
+async def get_agent_mental_states(
+    run_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+) -> AgentMentalStatesResponse:
+    run_repo = RunRepository(session)
+    run = await run_repo.get(str(run_id))
+    if run is None:
+        raise api_error(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+            code="RUN_NOT_FOUND",
+            context={"run_id": str(run_id)},
+        )
+
+    agents = await AgentRepository(session).list_for_run(str(run_id))
+    return AgentMentalStatesResponse(
+        run_id=str(run_id),
+        tick_no=run.current_tick,
+        agents=[
+            AgentMentalStateEntryResponse(
+                agent_id=agent.id,
+                name=agent.name,
+                mental_state=_mental_state_from_status(agent.status),
+            )
+            for agent in agents
+        ],
+    )
+
+
+def _mental_state_from_status(status_payload: dict | None) -> dict | None:
+    mental_state = (status_payload or {}).get(MENTAL_STATE_KEY)
+    return mental_state if isinstance(mental_state, dict) else None
 
 
 @router.get(
@@ -253,6 +297,7 @@ async def get_agent(
                 importance=memory.importance,
                 event_importance=memory.event_importance,
                 self_relevance=memory.self_relevance,
+                emotional_valence=memory.emotional_valence,
                 streak_count=memory.streak_count or 1,
                 related_agent_id=memory.related_agent_id,
                 related_agent_name=(

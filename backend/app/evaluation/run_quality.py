@@ -7,6 +7,7 @@ from itertools import pairwise
 from typing import Any
 
 from app.protocol.simulation import DIRECTOR_EVENT_PREFIX
+from app.sim.mental_state import derive_mental_state_summary
 
 ACTION_TYPES = frozenset(
     {
@@ -191,6 +192,93 @@ def _memory_metrics(memory_snapshots: Sequence[Mapping[str, Any]]) -> dict[str, 
     }
 
 
+def _mental_state_metrics(
+    mental_state_snapshots: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """情感层指标：valence 均值趋势、主导情绪分布、last_change 变化密度。
+
+    快照格式：{"tick_no": int, "agents": [{"agent_id": str, "mental_state": dict | None}]}。
+    """
+    empty = {
+        "snapshot_count": 0,
+        "agent_count": 0,
+        "valence_start_mean": None,
+        "valence_end_mean": None,
+        "dominant_emotion_distribution": {},
+        "changed_agent_count": 0,
+        "change_density": None,
+    }
+    if not mental_state_snapshots:
+        return empty
+
+    snapshots = sorted(mental_state_snapshots, key=lambda item: int(item.get("tick_no") or 0))
+
+    def entries(snapshot: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        raw = snapshot.get("agents")
+        return (
+            [entry for entry in raw if isinstance(entry, Mapping)] if isinstance(raw, list) else []
+        )
+
+    def agent_entries(snapshot: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+        return {str(entry.get("agent_id")): entry for entry in entries(snapshot)}
+
+    def summary_of(entry: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        mental_state = entry.get("mental_state")
+        if not isinstance(mental_state, Mapping):
+            return None
+        return derive_mental_state_summary({"mental_state": dict(mental_state)})
+
+    def last_change(entry: Mapping[str, Any]) -> object:
+        mental_state = entry.get("mental_state")
+        return mental_state.get("last_change") if isinstance(mental_state, Mapping) else None
+
+    def mean_valence(agent_entries_map: dict[str, Mapping[str, Any]]) -> float | None:
+        valences = [
+            float(summary["valence"])
+            for entry in agent_entries_map.values()
+            if (summary := summary_of(entry)) is not None
+        ]
+        return _rounded(sum(valences) / len(valences)) if valences else None
+
+    start_entries = agent_entries(snapshots[0])
+    end_entries = agent_entries(snapshots[-1])
+    agent_ids = sorted(set(start_entries) | set(end_entries))
+
+    distribution: Counter[str] = Counter()
+    changed_agent_count = 0
+    for entry in end_entries.values():
+        summary = summary_of(entry)
+        if summary is None:
+            continue
+        dominant = summary.get("dominant_emotion")
+        distribution[str(dominant or "none")] += 1
+        if summary.get("last_change"):
+            changed_agent_count += 1
+
+    change_count = 0
+    transitions = 0
+    for previous_snapshot, current_snapshot in pairwise(snapshots):
+        previous_entries = agent_entries(previous_snapshot)
+        for agent_id, entry in agent_entries(current_snapshot).items():
+            if agent_id not in previous_entries:
+                continue
+            transitions += 1
+            if last_change(previous_entries[agent_id]) != last_change(entry):
+                change_count += 1
+
+    return {
+        "snapshot_count": len(snapshots),
+        "agent_count": len(agent_ids),
+        "valence_start_mean": mean_valence(start_entries),
+        "valence_end_mean": mean_valence(end_entries),
+        "dominant_emotion_distribution": dict(sorted(distribution.items())),
+        "changed_agent_count": changed_agent_count,
+        "change_density": (
+            _rounded(change_count / transitions) if transitions and change_count else 0.0
+        ),
+    }
+
+
 def _performance_metrics(tick_samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     durations = sorted(
         float(sample["duration_seconds"])
@@ -218,6 +306,7 @@ def build_run_quality_report(
     director_observation: Mapping[str, Any] | None = None,
     tick_samples: Sequence[Mapping[str, Any]] = (),
     memory_snapshots: Sequence[Mapping[str, Any]] = (),
+    mental_state_snapshots: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Build a deterministic, JSON-serializable quality report from API snapshots."""
     ticks = sorted({int(event.get("tick_no") or 0) for event in timeline_events})
@@ -251,5 +340,6 @@ def build_run_quality_report(
         },
         "subject_alert": _subject_alert_metrics(director_observation, tick_samples),
         "memory": _memory_metrics(memory_snapshots),
+        "mental_state": _mental_state_metrics(mental_state_snapshots),
         "performance": _performance_metrics(tick_samples),
     }

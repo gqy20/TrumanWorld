@@ -651,3 +651,93 @@ async def test_get_agent_governance_records_returns_404_when_agent_missing(clien
         "code": "AGENT_NOT_FOUND",
         "context": {"run_id": run_id, "agent_id": "missing"},
     }
+
+
+@pytest.mark.asyncio
+async def test_get_agent_returns_memory_emotional_valence(client, db_session):
+    run_id = "00000000-0000-0000-0000-000000000113"
+    run = SimulationRun(id=run_id, name="demo", status="running")
+    agent = Agent(
+        id="alice",
+        run_id=run_id,
+        name="Alice",
+        occupation="barista",
+        personality={},
+        profile={},
+        status={},
+        current_plan={},
+    )
+    memory = Memory(
+        id="memory-valence",
+        run_id=run_id,
+        agent_id="alice",
+        memory_type="daily_reflection",
+        memory_category="long_term",
+        content="A tense day by the harbor.",
+        summary="Tense day",
+        importance=0.7,
+        emotional_valence=-0.5,
+        metadata_json={"mood": "anxious"},
+    )
+
+    db_session.add_all([run, agent, memory])
+    await db_session.commit()
+
+    response = await client.get(f"/api/runs/{run_id}/agents/alice")
+
+    assert response.status_code == 200
+    memory_body = next(
+        memory for memory in response.json()["memories"] if memory["id"] == "memory-valence"
+    )
+    assert memory_body["emotional_valence"] == -0.5
+
+
+@pytest.mark.asyncio
+async def test_get_agent_mental_states_returns_structured_emotions(client, db_session):
+    run_id = "00000000-0000-0000-0000-000000000114"
+    run = SimulationRun(id=run_id, name="demo", status="running")
+    alice = Agent(
+        id="alice",
+        run_id=run_id,
+        name="Alice",
+        occupation="barista",
+        personality={},
+        profile={},
+        status={
+            "mental_state": {
+                "emotions": {
+                    "joy": 0.0,
+                    "sadness": 0.2,
+                    "fear": 0.5,
+                    "anger": 0.0,
+                    "arousal": 0.55,
+                },
+                "last_change": {"tick": 12, "reason": "talk_rejected"},
+            }
+        },
+        current_plan={},
+    )
+    bob = Agent(
+        id="bob",
+        run_id=run_id,
+        name="Bob",
+        occupation="fisherman",
+        personality={},
+        profile={},
+        status={"energy": 0.8},
+        current_plan={},
+    )
+
+    db_session.add_all([run, alice, bob])
+    await db_session.commit()
+
+    response = await client.get(f"/api/runs/{run_id}/agents/mental-states")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["run_id"] == run_id
+    agents = {agent["agent_id"]: agent for agent in body["agents"]}
+    assert set(agents) == {"alice", "bob"}
+    assert agents["alice"]["mental_state"]["emotions"]["fear"] == 0.5
+    assert agents["alice"]["mental_state"]["last_change"]["reason"] == "talk_rejected"
+    assert agents["bob"]["mental_state"] is None

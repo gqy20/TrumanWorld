@@ -115,6 +115,16 @@ class RunQualityApiClient:
             ),
         }
 
+    def get_mental_state_snapshot(self, run_id: str) -> dict[str, Any]:
+        payload = self._request_json(
+            f"runs/{quote(run_id, safe='')}/agents/mental-states",
+        )
+        agents = payload.get("agents") or []
+        return {
+            "tick_no": int(payload.get("tick_no") or 0),
+            "agents": [dict(agent) for agent in agents if isinstance(agent, dict)],
+        }
+
 
 def collect_run_quality_report(
     client: Any,
@@ -132,6 +142,7 @@ def collect_run_quality_report(
         raise ValueError("pause the run before advancing evaluation ticks")
     observation = client.get_director_observation(run_id)
     memory_snapshots = [client.get_memory_snapshot(run_id)]
+    mental_state_snapshots = [client.get_mental_state_snapshot(run_id)]
     tick_samples: list[dict[str, Any]] = [
         {
             "tick_no": int(run.get("current_tick") or 0),
@@ -157,6 +168,7 @@ def collect_run_quality_report(
     if ticks:
         run = client.get_run(run_id)
         memory_snapshots.append(client.get_memory_snapshot(run_id))
+        mental_state_snapshots.append(client.get_mental_state_snapshot(run_id))
     timeline_events = client.list_timeline_events(run_id)
     return build_run_quality_report(
         run=run,
@@ -164,4 +176,5 @@ def collect_run_quality_report(
         director_observation=observation,
         tick_samples=tick_samples,
         memory_snapshots=memory_snapshots,
+        mental_state_snapshots=mental_state_snapshots,
     )
