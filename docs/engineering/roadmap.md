@@ -6,7 +6,7 @@
 
 Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实测已完成，但成本/延迟尚未成为实际瓶颈，优先级后移。重启条件见 §2。
 
-当前焦点：**Phase 8 心智模型情感层**，首轮完成（M1–M3 已落地；剩基线对照 run 需 LLM 后端实跑），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)（模型设计源：[world_design/MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.1）。
+当前焦点：**Phase 8 心智模型情感层**，首轮完成（M1–M3 含基线对照 run 已执行；遗留情绪增量饱和调参），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)，实验结果见 [operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)（动作熵 +12.6%，并暴露修复了 3 个存量 bug）。
 
 2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
 
@@ -50,7 +50,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 - M1：状态与更新链——数据结构、`apply/persist_mental_state`、两条 tick 路径挂载、衰减、回滚测试。（已完成，`feat(sim): add mental state emotions update chain`）
 - M2：上下文注入——`self_mental_state` 派生摘要、prompt 提示段、system.md 认知规则、日界对账。（已完成，纯函数收敛到 `app/sim/mental_state` 叶子模块以避免 sim ↔ scenario 循环导入）
-- M3：可见与评估——前端心智卡、memory emotional_valence 透出、run_quality 情绪指标、基线对照。（代码已完成：`agents/mental-states` 批量端点 + run_quality `mental_state` 指标 + 心智卡；基线对照 run 待 LLM 后端实跑）
+- M3：可见与评估——前端心智卡、memory emotional_valence 透出、run_quality 情绪指标、基线对照。（已完成：`agents/mental-states` 批量端点 + run_quality `mental_state` 指标 + 心智卡 + 基线对照 run，见 [operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)）
 
 准入与约束：
 
@@ -119,7 +119,7 @@ P0:
 
 P1:
 
-- 执行 Phase 8 基线对照 run：同 seed 双 run 对照 `mental_state` 开/关的行为分布与 LLM 成本（claude CLI 与密钥已就绪，会消耗 API 额度；run_quality 情绪指标已备好）。
+- 情绪增量表调参：解决饱和问题（全员 joy 顶格、语义扁平），调参后按 MENTAL_STATE_BASELINE_RUN.md 的复现步骤重跑对照，每档 ≥2 组。
 - 评审心智模型 Phase 1.2 需求层的落地范围（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2）。
 - 继续观察 day boundary 是否需要独立重试任务。
 

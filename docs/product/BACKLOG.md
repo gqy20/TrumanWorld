@@ -24,7 +24,8 @@
   - [x] M1: 状态与更新链 - `mental_state.emotions` + 两条 tick 路径挂载 + 回滚测试
   - [x] M2: 决策上下文注入 - `self_mental_state` 派生摘要 + prompt 提示段 + 日界反思对账
   - [x] M3: 可见与评估 - 前端心智卡 + run_quality 情绪指标 + memory emotional_valence 透出
-  - [ ] 基线对照 run - 需 LLM 后端实跑，验证情绪对行为分布的影响（run_quality 指标已就绪）
+  - [x] 基线对照 run - 已执行（2026-10-01）：动作熵 +12.6%、重复率下降、社交更主动；遗留增量饱和问题，见 [MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)
+  - [ ] **P2: 情绪增量表调参** - 增量累积快于衰减导致情绪顶格饱和（全员 joy=1.0、语义扁平）；方向：更小增量 / 更强衰减 / 每居民每 tick 增量上限，调参后复跑对照
   - 设计：[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)
 
 ## Todo (P1)
