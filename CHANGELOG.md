@@ -27,7 +27,8 @@
 - 心智状态情感层 M3：可见与评估——新增 `GET /runs/{run_id}/agents/mental-states` 批量端点、`AgentMemoryResponse.emotional_valence` 透出、run_quality `mental_state` 指标（valence 起止均值、主导情绪分布、变化密度）；前端 agent 信号面板新增心智状态卡与记忆情绪徽标
 - Godot 具身客户端线收敛决策：冻结为 labs 隔离实验，像素 voxel 舞台确认为主观察面（GODOT 两篇文档状态更新）
 - `CURRENT_ARCHITECTURE.md` 基线刷新至 2026-09-27：cognition 包拆分后的模块结构、tick 事务链纳入 mental_state、情感层与 run quality 能力清单、设计张力更新
-- 心智状态情感层基线对照实验报告（`docs/operations/MENTAL_STATE_BASELINE_RUN.md`）：动作熵 +12.6%、社交行为更主动；暴露并修复 isolated tick 状态静默回滚、情绪分类 allow 优先级失效、talk_rejected 短 id 外键违规三个存量 bug
+- 心智状态情感层基线对照实验报告（`docs/operations/MENTAL_STATE_BASELINE_RUN.md`）：三轮实验，情绪系统经调参后健康（目标逼近式动力学 + 离线回放校准，顶格率 31.2%→0%）；行为分布层效应在 run-to-run 方差内未证实；暴露并修复 isolated tick 状态静默回滚、情绪分类 allow 优先级失效、talk_rejected 短 id 外键违规三个存量 bug
+- 心智状态情感层离线回放校准器（`backend/scripts/mental_state_replay.py`）：用真实 run 事件流回放情绪动力学并计算验收指标（信息区间/顶格率/mood 多样性/显著事件峰值），支持参数网格搜索，零 LLM 成本
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed

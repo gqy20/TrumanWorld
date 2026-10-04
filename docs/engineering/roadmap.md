@@ -6,7 +6,7 @@
 
 Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实测已完成，但成本/延迟尚未成为实际瓶颈，优先级后移。重启条件见 §2。
 
-当前焦点：**Phase 8 心智模型情感层**，首轮完成（M1–M3 含基线对照 run 已执行；遗留情绪增量饱和调参），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)，实验结果见 [operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)（动作熵 +12.6%，并暴露修复了 3 个存量 bug）。
+当前焦点：**Phase 8 心智模型情感层**，首轮完成（M1–M3 含三轮基线对照与调参；情绪系统健康、行为分布层效应未证实），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)，实验结果见 [operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)（暴露并修复 3 个存量 bug；动力学经离线回放校准为目标逼近式）。
 
 2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
 
@@ -119,9 +119,12 @@ P0:
 
 P1:
 
-- 情绪增量表调参：解决饱和问题（全员 joy 顶格、语义扁平），调参后按 MENTAL_STATE_BASELINE_RUN.md 的复现步骤重跑对照，每档 ≥2 组。
 - 评审心智模型 Phase 1.2 需求层的落地范围（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2）。
 - 继续观察 day boundary 是否需要独立重试任务。
+
+P2:
+
+- 逐居民情绪-动作关联指标：聚合熵对照已证实太钝（v3 每档 2 组显示行为分布差异在方差内），run_quality 需要逐居民相关性分析才能判断"情绪→行为"耦合。
 
 P2:
 
