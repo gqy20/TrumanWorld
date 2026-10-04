@@ -474,3 +474,38 @@ async def test_mental_state_rule_violation_counts_as_governance_notice(db_sessio
         "anger": 0.0,
         "arousal": 0.4,
     }
+
+
+def test_mental_state_helpers_accept_plain_mappings():
+    """run_quality 的 API 快照是 dict 形态，分类与参与人判定需同时接受 Mapping。"""
+    event = {
+        "event_type": "work",
+        "tick_no": 3,
+        "actor_agent_id": "alice",
+        "target_agent_id": None,
+        "payload": {
+            "agent_id": "alice",
+            "governance_execution": {"decision": "allow"},
+            "rule_evaluation": {"decision": "allowed"},
+        },
+    }
+
+    from app.sim.mental_state import classify_mental_state_trigger, involved_agent_ids
+
+    assert classify_mental_state_trigger(event) == "work"
+    assert involved_agent_ids(event) == {"alice"}
+
+
+def test_mental_state_helpers_still_accept_orm_events():
+    from app.sim.mental_state import classify_mental_state_trigger, involved_agent_ids
+
+    event = make_event(
+        "evt-mapping-compat",
+        run_id="run-mapping-compat",
+        event_type="talk",
+        actor_agent_id="alice",
+        target_agent_id="bob",
+    )
+
+    assert classify_mental_state_trigger(event) == "social"
+    assert involved_agent_ids(event) == {"alice", "bob"}

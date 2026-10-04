@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from itertools import pairwise
 from typing import Any
 
+from app.evaluation.emotion_action import emotion_action_association
 from app.protocol.simulation import DIRECTOR_EVENT_PREFIX
 from app.sim.mental_state import derive_mental_state_summary
 
@@ -192,6 +193,20 @@ def _memory_metrics(memory_snapshots: Sequence[Mapping[str, Any]]) -> dict[str, 
     }
 
 
+def _snapshot_agents(snapshot: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    raw = snapshot.get("agents")
+    return [entry for entry in raw if isinstance(entry, Mapping)] if isinstance(raw, list) else []
+
+
+def _mental_state_enabled(mental_state_snapshots: Sequence[Mapping[str, Any]]) -> bool:
+    """emotion_action 指标只在 run 实际开启 mental_state 时计算（情绪曾进入决策上下文）。"""
+    return any(
+        isinstance(entry.get("mental_state"), Mapping)
+        for snapshot in mental_state_snapshots
+        for entry in _snapshot_agents(snapshot)
+    )
+
+
 def _mental_state_metrics(
     mental_state_snapshots: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
@@ -341,5 +356,9 @@ def build_run_quality_report(
         "subject_alert": _subject_alert_metrics(director_observation, tick_samples),
         "memory": _memory_metrics(memory_snapshots),
         "mental_state": _mental_state_metrics(mental_state_snapshots),
+        "emotion_action": emotion_action_association(
+            timeline_events,
+            enabled=_mental_state_enabled(mental_state_snapshots),
+        ),
         "performance": _performance_metrics(tick_samples),
     }

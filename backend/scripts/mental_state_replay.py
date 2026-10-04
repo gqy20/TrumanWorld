@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from collections import Counter
 from collections.abc import Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.evaluation.emotion_action import emotion_action_association
 from app.infra.db import async_engine
 from app.sim import mental_state as ms
 from app.store.models import Agent, Event
@@ -162,6 +164,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_id")
     parser.add_argument("--sweep", action="store_true", help="对 α 与衰减因子网格搜索")
+    parser.add_argument("--actions", action="store_true", help="输出情绪-动作联结分析")
     args = parser.parse_args()
 
     agent_ids, events_by_tick = await _load_run(args.run_id)
@@ -190,6 +193,31 @@ async def main() -> None:
             f"peaks={metrics['peak_count']}@{metrics['mean_peak']}"
         )
         print(f"  dominant: {metrics['dominant_emotions']}")
+
+    if args.actions:
+        flat_events = [
+            {
+                "tick_no": event.tick_no,
+                "event_type": event.event_type,
+                "actor_agent_id": event.actor_agent_id,
+                "target_agent_id": event.target_agent_id,
+                "payload": event.payload or {},
+            }
+            for tick_events in events_by_tick.values()
+            for event in tick_events
+        ]
+        metrics = emotion_action_association(flat_events, enabled=True)
+        print(f"\n=== emotion-action association ({args.run_id}) ===")
+        print(f"samples: {metrics['sample_count']}")
+        for action, stats in metrics["per_action"].items():
+            print(
+                f"  {action:<6} n={stats['n']:<4} valence={stats['mean_valence']:+.3f} "
+                f"arousal={stats['mean_arousal']:.3f}"
+            )
+        print(
+            f"  action_rate_by_mood: {json.dumps(metrics['action_rate_by_mood'], ensure_ascii=False)}"
+        )
+        print(f"  correlations: {metrics['correlations']}")
 
     if not args.sweep:
         return

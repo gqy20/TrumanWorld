@@ -6,8 +6,8 @@ scenario 层的事件更新链共用，避免 sim 与 scenario 包互相导入�
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 from app.protocol.simulation import (
     DIRECTOR_EVENT_PREFIX,
@@ -75,6 +75,13 @@ MOOD_EMOTION_ANCHORS: dict[str, dict[str, float]] = {
 }
 
 
+def _event_field(event: Event | Mapping[str, Any], name: str) -> Any:
+    """ORM Event 与 API 快照 Mapping 双形态读取（run_quality 直接消费 dict 事件）。"""
+    if isinstance(event, Mapping):
+        return event.get(name)
+    return getattr(event, name, None)
+
+
 def classify_mental_state_trigger(event: Event) -> str | None:
     """把单个事件归类到情绪增量规则的一个触发类别。
 
@@ -83,7 +90,8 @@ def classify_mental_state_trigger(event: Event) -> str | None:
     与 rule_evaluation.decision == "allowed" 表示无治理后果，不参与归类，
     继续按动作类型分类（live 事件 payload 常态携带这两个键）。
     """
-    payload = event.payload or {}
+    payload = _event_field(event, "payload") or {}
+    event_type = str(_event_field(event, "event_type") or "")
     governance_execution = payload.get("governance_execution")
     if isinstance(governance_execution, dict):
         decision = governance_execution.get("decision")
@@ -91,34 +99,37 @@ def classify_mental_state_trigger(event: Event) -> str | None:
             return "governance_warn"
         if decision == "record_only":
             return "governance_notice"
-    if event.event_type.endswith("_rejected"):
+    if event_type.endswith("_rejected"):
         return "rejected"
     rule_evaluation = payload.get("rule_evaluation")
     if isinstance(rule_evaluation, dict):
         if rule_evaluation.get("decision") in {"violates_rule", "soft_risk"}:
             return "governance_notice"
-    if event.event_type.startswith(DIRECTOR_EVENT_PREFIX):
+    if event_type.startswith(DIRECTOR_EVENT_PREFIX):
         return "director"
-    if event.event_type in {EVENT_TALK, EVENT_SPEECH}:
+    if event_type in {EVENT_TALK, EVENT_SPEECH}:
         return "social"
-    if event.event_type == EVENT_LISTEN:
+    if event_type == EVENT_LISTEN:
         return "listen"
-    if event.event_type == EVENT_WORK:
+    if event_type == EVENT_WORK:
         return "work"
-    if event.event_type == EVENT_REST:
+    if event_type == EVENT_REST:
         return "rest"
-    if event.event_type == EVENT_MOVE:
+    if event_type == EVENT_MOVE:
         return "move"
     return None
 
 
-def involved_agent_ids(event: Event) -> set[str]:
+def involved_agent_ids(event: Event | Mapping[str, Any]) -> set[str]:
     """事件的参与居民：actor、target 与 payload.agent_id（与 subject_alert 口径一致）。"""
     agent_ids = set()
-    for agent_id in (event.actor_agent_id, event.target_agent_id):
+    for agent_id in (
+        _event_field(event, "actor_agent_id"),
+        _event_field(event, "target_agent_id"),
+    ):
         if agent_id:
             agent_ids.add(agent_id)
-    payload_agent_id = (event.payload or {}).get("agent_id")
+    payload_agent_id = (_event_field(event, "payload") or {}).get("agent_id")
     if isinstance(payload_agent_id, str):
         agent_ids.add(payload_agent_id)
     return agent_ids

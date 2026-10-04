@@ -325,3 +325,77 @@ def test_mental_state_metrics_handle_empty_snapshots() -> None:
         "changed_agent_count": 0,
         "change_density": None,
     }
+
+
+def test_emotion_action_association_reports_directional_signal() -> None:
+    """情绪-动作联结指标：arousal 衰减期连续休息应产生负相关。"""
+
+    def _event(tick: int, event_type: str, agent_id: str, payload: dict | None = None) -> dict:
+        return {
+            "tick_no": tick,
+            "event_type": event_type,
+            "actor_agent_id": agent_id,
+            "payload": payload or {"agent_id": agent_id},
+        }
+
+    events = [
+        _event(1, "work", "alice"),
+        _event(2, "work", "alice"),
+        _event(3, "work", "alice"),
+        _event(4, "rest", "alice"),
+        _event(5, "rest", "alice"),
+        _event(6, "rest", "alice"),
+    ]
+    mental_state_snapshots = [
+        {
+            "tick_no": 6,
+            "agents": [
+                {
+                    "agent_id": "alice",
+                    "mental_state": {"emotions": {"joy": 0.2}, "last_change": None},
+                }
+            ],
+        }
+    ]
+
+    report = build_run_quality_report(
+        run={"id": "run-emotion-action", "current_tick": 6},
+        timeline_events=events,
+        mental_state_snapshots=mental_state_snapshots,
+    )
+
+    metrics = report["emotion_action"]
+    assert metrics["sample_count"] == 6
+    assert metrics["per_action"]["work"]["n"] == 3
+    assert metrics["per_action"]["rest"]["n"] == 3
+    assert metrics["correlations"]["arousal_vs_rest"] < 0
+    assert metrics["correlations"]["arousal_vs_talk"] == 0.0
+    assert set(metrics["action_rate_by_mood"])
+    # 决策前情绪语义：rest 样本的决策前 arousal 均值应低于 work 之后的高唤醒段
+    assert (
+        metrics["per_action"]["rest"]["mean_arousal"]
+        < metrics["per_action"]["work"]["mean_arousal"]
+    )
+
+
+def test_emotion_action_association_disabled_without_mental_state() -> None:
+    events = [
+        {
+            "tick_no": 1,
+            "event_type": "work",
+            "actor_agent_id": "alice",
+            "payload": {"agent_id": "alice"},
+        }
+    ]
+    mental_state_snapshots = [
+        {"tick_no": 1, "agents": [{"agent_id": "alice", "mental_state": None}]}
+    ]
+
+    report = build_run_quality_report(
+        run={"id": "run-emotion-off", "current_tick": 1},
+        timeline_events=events,
+        mental_state_snapshots=mental_state_snapshots,
+    )
+
+    assert report["emotion_action"]["enabled"] is False
+    assert report["emotion_action"]["sample_count"] == 0
