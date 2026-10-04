@@ -26,7 +26,7 @@
   - [x] M3: 可见与评估 - 前端心智卡 + run_quality 情绪指标 + memory emotional_valence 透出
   - [x] 基线对照 run - 已执行三轮（2026-10-01）：情绪系统健康（饱和根除、事件-情绪语义成立）；行为分布层效应在 run-to-run 方差内未证实（v2 的 +12.6% 为单组方差假象），见 [MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)
   - [x] 情绪增量表调参 - 目标逼近式动力学 + 离线回放校准（α=0.5、快衰减、listen/talk 分层）；回放指标：顶格率 31.2%→0%、信息区间 61.3%→98.9%
-  - [ ] **P2: 逐居民情绪-动作关联指标** - 聚合熵对"情绪→行为"耦合太钝；run_quality 扩展逐居民相关性分析后再做行为层判断
+  - [x] 逐居民情绪-动作关联指标 - run_quality `emotion_action` 指标已落地（决策前情绪 × 当 tick 动作，含 mood 动作率与相关系数）；先导分析确认信号存在（arousal→rest 负相关两轮一致），见 [MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md) §4ter
   - 设计：[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)
 
 ## Todo (P1)

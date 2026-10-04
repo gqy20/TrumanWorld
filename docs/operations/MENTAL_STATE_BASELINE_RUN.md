@@ -66,6 +66,23 @@
 
 后续（P2）：行为层验证升级为逐居民情绪-动作关联指标（run_quality 扩展），而不是聚合分布对照。
 
+## 4ter. 逐居民情绪-动作关联分析（P2，2026-10-01 完成并落地指标）
+
+用 v3 两个 mental-on run 的真实事件流做逐 (居民, tick) 联结——决策上下文在 tick 开始时读取上一 tick 的情绪（回放重建），联结"LLM 看到的状态 → 它的选择"：
+
+| 观察 | v3a | v3b | 方向 |
+|---|---|---|---|
+| 决策前 arousal 与 rest 的相关 | −0.122 | −0.221 | **两轮一致为负**（高唤醒 → 更少休息） |
+| work 前的 arousal 均值 | 0.429（全场最高） | 0.462（并列最高） | 一致 |
+| rest 前的 arousal 均值 | 0.354 | 0.384 | 一致低于 work |
+| talk 前的 valence 均值 | +0.187（最高） | +0.104 | 正向情绪先于社交，方向一致 |
+| happy 心情的动作分布 | rest 78% | **work 47% + move 42%（89% 主动）** | v3b 强耦合，v3a 样本少（n=9/19） |
+| satisfied → talk 率 vs neutral → talk 率 | 9.4% vs 2.1% | 11.8% vs 6.1% | 正向满足心情先于 talk，两轮一致 |
+
+**结论：逐居民层面"情绪→行为"信号存在**（arousal→rest 负相关、正向情绪→talk、happy→主动行为均为跨 run 同方向），只是幅度小于聚合熵的 run 间噪声——这正是聚合分布对照测不出来的原因。talk 样本仍少（4-5/组），相关系数的置信区间宽，需要更长 run 积累。
+
+该分析已固化为 run_quality 指标 `emotion_action`（`feat(evaluation): add per-resident emotion-action association metric`，含门控与确定性回放），此后每次 `truman evaluate` 自动产出；回放近似（不含日界锚点、tick 内顺序跟随输入序列）记录在 `app/evaluation/emotion_action.py` 模块文档。
+
 ## 5. 成本与复现
 
 两轮六组 run 合计 input ~8.8M / output ~180k tokens（flash 级模型，成本可忽略；token 数为主要开销口径）。复现：

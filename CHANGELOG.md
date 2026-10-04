@@ -29,6 +29,7 @@
 - `CURRENT_ARCHITECTURE.md` 基线刷新至 2026-09-27：cognition 包拆分后的模块结构、tick 事务链纳入 mental_state、情感层与 run quality 能力清单、设计张力更新
 - 心智状态情感层基线对照实验报告（`docs/operations/MENTAL_STATE_BASELINE_RUN.md`）：三轮实验，情绪系统经调参后健康（目标逼近式动力学 + 离线回放校准，顶格率 31.2%→0%）；行为分布层效应在 run-to-run 方差内未证实；暴露并修复 isolated tick 状态静默回滚、情绪分类 allow 优先级失效、talk_rejected 短 id 外键违规三个存量 bug
 - 心智状态情感层离线回放校准器（`backend/scripts/mental_state_replay.py`）：用真实 run 事件流回放情绪动力学并计算验收指标（信息区间/顶格率/mood 多样性/显著事件峰值），支持参数网格搜索，零 LLM 成本
+- run_quality 新增 `emotion_action` 逐居民情绪-动作关联指标：决策前情绪（确定性回放）× 当 tick 实际动作的联结统计（各动作 valence/arousal 均值、mood 动作率、相关系数），mental_state 未开启自动跳过；先导分析确认"情绪→行为"信号存在（arousal→rest 负相关跨 run 一致）
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
