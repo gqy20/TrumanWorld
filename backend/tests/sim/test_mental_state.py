@@ -60,10 +60,10 @@ async def test_mental_state_applies_rejection_deltas_and_last_change(db_session)
     mental_state = truman.status["mental_state"]
     assert mental_state["emotions"] == {
         "joy": 0.0,
-        "sadness": 0.06,
-        "fear": 0.01,
-        "anger": 0.05,
-        "arousal": 0.34,
+        "sadness": 0.4,
+        "fear": 0.0,
+        "anger": 0.35,
+        "arousal": 0.5,
     }
     assert mental_state["last_change"] == {"tick": 7, "reason": "move_rejected"}
     assert bob.status["mental_state"]["emotions"] == BASELINE_EMOTIONS
@@ -100,10 +100,10 @@ async def test_mental_state_governance_warning_dominates_fear(db_session):
 
     assert truman.status["mental_state"]["emotions"] == {
         "joy": 0.0,
-        "sadness": 0.02,
-        "fear": 0.1,
-        "anger": 0.06,
-        "arousal": 0.36,
+        "sadness": 0.0,
+        "fear": 0.425,
+        "anger": 0.325,
+        "arousal": 0.55,
     }
     assert truman.status["mental_state"]["last_change"]["reason"] == "work"
 
@@ -137,9 +137,9 @@ async def test_mental_state_decays_when_no_matching_events(db_session):
     await db_session.refresh(truman)
 
     emotions = truman.status["mental_state"]["emotions"]
-    assert emotions["joy"] == pytest.approx(0.1182)
-    assert emotions["fear"] == pytest.approx(0.394)
-    assert emotions["arousal"] == pytest.approx(0.494)
+    assert emotions["joy"] == pytest.approx(0.096)
+    assert emotions["fear"] == pytest.approx(0.32)
+    assert emotions["arousal"] == pytest.approx(0.47)
     assert truman.status["mental_state"]["last_change"] == {"tick": 2, "reason": "talk"}
 
 
@@ -426,13 +426,13 @@ async def test_mental_state_treats_allow_governance_payload_as_action_type(db_se
     await BundleWorldScenario(db_session).update_state_from_events(run.id, [event])
     await db_session.refresh(truman)
 
-    # work 增量：joy +0.01, arousal -0.01（而非 governance_notice 的 fear +0.02）
+    # work 目标：joy 0.35、arousal 0.55（而非 governance_notice 的 fear 目标）
     assert truman.status["mental_state"]["emotions"] == {
-        "joy": 0.01,
+        "joy": 0.175,
         "sadness": 0.0,
         "fear": 0.0,
         "anger": 0.0,
-        "arousal": 0.29,
+        "arousal": 0.425,
     }
     assert truman.status["mental_state"]["last_change"]["reason"] == "work"
 
@@ -466,11 +466,11 @@ async def test_mental_state_rule_violation_counts_as_governance_notice(db_sessio
     await BundleWorldScenario(db_session).update_state_from_events(run.id, [event])
     await db_session.refresh(truman)
 
-    # soft_risk → governance_notice：fear +0.02, arousal +0.01
+    # soft_risk → governance_notice：fear 目标 0.45、arousal 目标 0.5
     assert truman.status["mental_state"]["emotions"] == {
         "joy": 0.0,
         "sadness": 0.0,
-        "fear": 0.02,
+        "fear": 0.225,
         "anger": 0.0,
-        "arousal": 0.31,
+        "arousal": 0.4,
     }

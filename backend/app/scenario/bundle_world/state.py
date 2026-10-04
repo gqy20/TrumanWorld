@@ -14,8 +14,6 @@ from app.protocol.simulation import (
 from app.scenario.bundle_world.types import get_world_role
 from app.scenario.runtime_config import ScenarioRuntimeConfig, build_scenario_runtime_config
 from app.sim.mental_state import (
-    EMOTION_KEYS,
-    MENTAL_STATE_DELTA_RULES,
     MENTAL_STATE_KEY,
     advance_emotions,
     classify_mental_state_trigger,
@@ -47,26 +45,25 @@ class BundleWorldStateUpdater:
         await self.session.commit()
 
     async def apply_mental_state(self, run_id: str, events: list[Event]) -> None:
-        """tick 内事件驱动的情感层更新：衰减 + 事件增量，flush 不 commit。
+        """tick 内事件驱动的情感层更新：衰减 + 目标逼近，flush 不 commit。
 
-        所有居民每 tick 都参与衰减；有事件的居民叠加增量并记录 last_change。
-        值未变化（基线稳定态）时跳过写入。纯函数见 app.sim.mental_state。
+        所有居民每 tick 都参与衰减；有事件的居民按事件顺序向情绪目标逼近
+        并记录 last_change。值未变化（基线稳定态）时跳过写入。
+        纯函数见 app.sim.mental_state。
         """
         agents = await self.agent_repo.list_for_run(run_id)
         if not agents:
             return
 
-        deltas: dict[str, dict[str, float]] = {}
+        triggers_by_agent: dict[str, list[str]] = {}
         last_event_by_agent: dict[str, Event] = {}
         for event in events:
             trigger = classify_mental_state_trigger(event)
             if trigger is None:
                 continue
-            rules = MENTAL_STATE_DELTA_RULES[trigger]
-            for agent_id in involved_agent_ids(event):
-                merged = deltas.setdefault(agent_id, {key: 0.0 for key in EMOTION_KEYS})
-                for key, value in rules.items():
-                    merged[key] += value
+            # 目标逼近按事件顺序应用，参与人排序保证确定性。
+            for agent_id in sorted(involved_agent_ids(event)):
+                triggers_by_agent.setdefault(agent_id, []).append(trigger)
                 last_event_by_agent[agent_id] = event
 
         changed = False
@@ -77,7 +74,7 @@ class BundleWorldStateUpdater:
                 existing = None
             emotions = read_emotions(existing)
             last_event = last_event_by_agent.get(agent.id)
-            next_emotions = advance_emotions(emotions, deltas.get(agent.id))
+            next_emotions = advance_emotions(emotions, triggers_by_agent.get(agent.id, ()))
             if last_event is not None:
                 last_change: dict[str, object] | None = {
                     "tick": last_event.tick_no,

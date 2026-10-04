@@ -75,20 +75,28 @@
 1. **inline 路径**：`TickEventWriter._persist_events_in_transaction`（`backend/app/sim/tick_event_writer.py`，`scenario.update_state_from_events` 调用处，在 memories / relationships 之后）→ `BundleWorldScenario.update_state_from_events` 内新增调用。整个链在 tick 事务内，由 `SimulationService.run_tick` 统一 commit/rollback。
 2. **isolated 路径**：`IsolatedTickRunner.run` 的 `write_scenario.update_state_from_events`（`backend/app/sim/isolated_tick_runner.py`）同构接入。
 
-增量规则表（初值，可配置，放在 `calculate_suspicion_delta` 旁边）：
+目标档位表（`MENTAL_STATE_TARGETS`，2026-10-01 经离线回放校准，见 [MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)）。
 
-| 事件 | joy | sadness | fear | anger | arousal |
-|------|-----|---------|------|-------|---------|
-| talk / speech / listen（社交成功） | +0.05 | −0.03 | −0.02 | −0.02 | +0.02 |
-| `*_rejected`（动作被拒/受阻） | −0.04 | +0.06 | +0.01 | +0.05 | +0.04 |
-| governance warning（治理警告） | −0.05 | +0.02 | +0.10 | +0.06 | +0.06 |
-| governance observation / record_only | — | — | +0.02 | — | +0.01 |
-| `director_*`（导演事件/广播） | — | — | +0.03 | — | +0.05 |
-| work | +0.01 | — | — | — | −0.01 |
-| rest | +0.02 | — | — | — | −0.05 |
-| move | — | — | — | — | +0.01 |
+**目标逼近式更新**（替代最初的线性增量——线性累积的稳态 ≈ 输入率/(1−衰减) ≈ 66× 单 tick 输入，必然饱和，实验 v2 已实证）：
 
-- 治理/规则反馈的判定复用事件 payload（`governance_execution` / `rule_evaluation`），与 `memory_persistence` 的判定口径一致。
+```text
+V' = V + α × (target − V)     # α = 0.5；重复同类事件收敛到目标档位本身
+```
+
+| 触发类别 | 事件 | 情绪目标 |
+|------|------|------|
+| social | talk / speech（主动社交） | joy 0.5, arousal 0.55 |
+| listen | listen（被动倾听，档位低于主动） | joy 0.25, arousal 0.4 |
+| rejected | `*_rejected`（动作被拒/受阻） | sadness 0.8, anger 0.7, arousal 0.7 |
+| governance_warn | 治理警告/拦截 | fear 0.85, anger 0.65, arousal 0.8 |
+| governance_notice | record_only / 规则风险 | fear 0.45, arousal 0.5 |
+| director | `director_*`（导演事件/广播） | fear 0.4, arousal 0.6 |
+| work | work | joy 0.35, arousal 0.55 |
+| rest | rest | joy 0.35, arousal 0.12 |
+| move | move | arousal 0.45 |
+
+- 治理/规则反馈的判定复用事件 payload（`governance_execution` / `rule_evaluation`），`decision=allow/allowed`（无治理后果）不参与归类、按动作类型分类。
+- 单事件只归入一个触发类别，同一 tick 多事件按事件顺序逐次逼近（参与人排序保证确定性）。
 - 更新时同步写 `last_change`；无匹配事件的 tick 只做衰减（§4.4）。
 - **不碰内存态陷阱**：更新直接改 ORM `Agent` 行并 `flush()`，不通过 `WorldState.AgentState.status`（那是易失的）。
 
@@ -104,7 +112,7 @@
 
 ### 4.4 衰减与日界对账
 
-- **tick 衰减**：每次 `apply_mental_state` 执行时，基础情绪向 0 衰减（×0.985）、arousal 向基线 0.3 回归（×0.97），然后叠加事件增量。
+- **tick 衰减**：每次 `apply_mental_state` 执行时先衰减再逼近事件目标——基础情绪向 0 衰减（×0.8，半衰期约 3 tick）、arousal 向基线 0.3 回归（×0.85，半衰期约 4 tick）。快衰减对应情感层"即时反应、快速变化"的定位，慢演化属于认知层职责。
 - **日界对账（reflector 锚点）**：`day_boundary.py` 反思落库后，将快层 4 情绪向反思 mood 映射值收拢（如 mood=anxious → fear/sadness 提升到至少映射强度）。写在反思**自己的独立事务**里（现状即独立 session + commit，严禁并入 tick 事务）。无反思（heuristic 后端）时跳过，快层自然衰减即可。
 
 ### 4.5 前端与 API
@@ -181,7 +189,7 @@ Feature: 居民结构化情感层
 
 | 风险 | 对策 |
 |------|------|
-| 增量规则拍脑袋，情绪动得不真实 | 初值保守（小幅增量）+ run_quality 情绪轨迹指标 + M3 基线 run 对照后再调参；规则表常量化可配置 |
+| 增量规则拍脑袋，情绪动得不真实 | 已实证并修复饱和问题（线性增量 → 目标逼近式）；参数经离线回放校准（α=0.5、快衰减），行为层对照验证见 [MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md) |
 | 状态漂移 / 派生值与存量不一致 | 只存原始 4 情绪 + arousal，valence/dominant/mood 全部派生 |
 | 踩内存态陷阱（更新丢失） | 只走 ORM + flush 路径，参照 subject_alert；回滚测试锁定 |
 | LLM 后端对摘要不敏感，情绪不影响行为 | M2 同时做 prompt 提示段与 system.md 规则；M3 用行为分布对照验证，若无效再加强提示权重 |

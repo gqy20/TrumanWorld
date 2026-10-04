@@ -6,6 +6,7 @@ scenario 层的事件更新链共用，避免 sim 与 scenario 包互相导入�
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from app.protocol.simulation import (
@@ -24,8 +25,12 @@ if TYPE_CHECKING:
 MENTAL_STATE_KEY = "mental_state"
 EMOTION_KEYS: tuple[str, ...] = ("joy", "sadness", "fear", "anger", "arousal")
 AROUSAL_BASELINE = 0.3
-EMOTION_DECAY_FACTOR = 0.985
-AROUSAL_DECAY_FACTOR = 0.97
+# 快衰减：情绪半衰期约 3 tick、arousal 约 4 tick（模拟 3-4 小时），
+# 对应情感层"即时反应、快速变化"的定位；慢演化属于认知层职责。
+EMOTION_DECAY_FACTOR = 0.8
+AROUSAL_DECAY_FACTOR = 0.85
+# 单次事件把情绪向目标推进的比例（校准定参 0.5）；重复同类事件的稳态收敛到目标档位本身。
+EMOTION_APPROACH_ALPHA = 0.5
 
 BASELINE_EMOTIONS: dict[str, float] = {
     "joy": 0.0,
@@ -35,18 +40,20 @@ BASELINE_EMOTIONS: dict[str, float] = {
     "arousal": AROUSAL_BASELINE,
 }
 
-# 事件 -> 情绪增量。单事件只归入一个触发类别，优先级：
-# 治理警告/拦截 > 动作被拒 > 治理观察 > 导演事件 > 社交 > 工作/休息/移动；
-# governance "allow" / rule "allowed" 无治理后果，按动作类型归类。
-MENTAL_STATE_DELTA_RULES: dict[str, dict[str, float]] = {
-    "social": {"joy": 0.05, "sadness": -0.03, "fear": -0.02, "anger": -0.02, "arousal": 0.02},
-    "rejected": {"joy": -0.04, "sadness": 0.06, "fear": 0.01, "anger": 0.05, "arousal": 0.04},
-    "governance_warn": {"joy": -0.05, "sadness": 0.02, "fear": 0.1, "anger": 0.06, "arousal": 0.06},
-    "governance_notice": {"fear": 0.02, "arousal": 0.01},
-    "director": {"fear": 0.03, "arousal": 0.05},
-    "work": {"joy": 0.01, "arousal": -0.01},
-    "rest": {"joy": 0.02, "arousal": -0.05},
-    "move": {"arousal": 0.01},
+# 事件 -> 情绪目标档位（不是增量）。目标逼近式更新 V' = V + α×(target−V)
+# 天然有界：值永远是事件目标与基线的凸组合，不会像线性增量那样饱和
+# （基线实验 v2 实证：稳态 ≈ 输入率/(1−衰减) ≈ 66× 单 tick 输入，必然顶格）。
+# listen（被动倾听）档位显著低于 talk/speech（主动社交）。
+MENTAL_STATE_TARGETS: dict[str, dict[str, float]] = {
+    "social": {"joy": 0.5, "arousal": 0.55},
+    "listen": {"joy": 0.25, "arousal": 0.4},
+    "rejected": {"sadness": 0.8, "anger": 0.7, "arousal": 0.7},
+    "governance_warn": {"fear": 0.85, "anger": 0.65, "arousal": 0.8},
+    "governance_notice": {"fear": 0.45, "arousal": 0.5},
+    "director": {"fear": 0.4, "arousal": 0.6},
+    "work": {"joy": 0.35, "arousal": 0.55},
+    "rest": {"joy": 0.35, "arousal": 0.12},
+    "move": {"arousal": 0.45},
 }
 
 # mood 标签与 reflector 输出词汇表对齐（day_boundary._mood_to_valence 的键），
@@ -92,8 +99,10 @@ def classify_mental_state_trigger(event: Event) -> str | None:
             return "governance_notice"
     if event.event_type.startswith(DIRECTOR_EVENT_PREFIX):
         return "director"
-    if event.event_type in {EVENT_TALK, EVENT_SPEECH, EVENT_LISTEN}:
+    if event.event_type in {EVENT_TALK, EVENT_SPEECH}:
         return "social"
+    if event.event_type == EVENT_LISTEN:
+        return "listen"
     if event.event_type == EVENT_WORK:
         return "work"
     if event.event_type == EVENT_REST:
@@ -132,20 +141,31 @@ def read_emotions(existing: object) -> dict[str, float]:
 
 def advance_emotions(
     emotions: dict[str, float],
-    delta: dict[str, float] | None,
+    triggers: Sequence[str] = (),
 ) -> dict[str, float]:
-    """先衰减再叠加事件增量：基础情绪向 0 衰减，arousal 向基线回归。"""
-    next_emotions: dict[str, float] = {}
+    """向基线衰减一步，再按事件顺序向各触发的情绪目标逼近。
+
+    目标逼近式更新 V' = V + α×(target − V) 天然有界：值永远是事件目标与
+    基线的凸组合，不会像线性增量那样在持续输入下饱和。事件目标未提及的
+    情绪只参与衰减，向基线回归。
+    """
+    next_emotions = dict(emotions)
     for key in EMOTION_KEYS:
-        value = emotions[key]
         if key == "arousal":
-            value = AROUSAL_BASELINE + (value - AROUSAL_BASELINE) * AROUSAL_DECAY_FACTOR
+            next_emotions[key] = AROUSAL_BASELINE + (
+                (next_emotions[key] - AROUSAL_BASELINE) * AROUSAL_DECAY_FACTOR
+            )
         else:
-            value = value * EMOTION_DECAY_FACTOR
-        if delta is not None:
-            value += delta.get(key, 0.0)
-        next_emotions[key] = round(_clamp_emotion(value), 4)
-    return next_emotions
+            next_emotions[key] = next_emotions[key] * EMOTION_DECAY_FACTOR
+    for trigger in triggers:
+        target = MENTAL_STATE_TARGETS.get(trigger)
+        if not target:
+            continue
+        for key, target_value in target.items():
+            next_emotions[key] = next_emotions[key] + EMOTION_APPROACH_ALPHA * (
+                target_value - next_emotions[key]
+            )
+    return {key: round(_clamp_emotion(next_emotions[key]), 4) for key in EMOTION_KEYS}
 
 
 def build_seed_mental_state(override: object) -> dict[str, object]:
