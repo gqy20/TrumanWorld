@@ -33,7 +33,7 @@
 
 - 更完整的选择性执法与运行时动态治理
 - 动态 policy overlay
-- reputation / economy 等更完整后果层
+- reputation / economy 等更完整后果层——economy 侧已由 [product/FEATURE_ECONOMY.md](../product/FEATURE_ECONOMY.md)（Phase 9）立项：账本 / 资产 / 市场 / 企业四层对象经济，其职位阶梯、初始资产分配与地块稀缺度即本文 §3.2 内容层的第一个实际用户（scenario yml 资产，平台代码不含具体世界经济参数）
 
 因此本文仍然是总纲文档，不应被理解为“全部能力都已实现”。
 

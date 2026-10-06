@@ -9,6 +9,9 @@
 ## [Unreleased]
 
 ### Added
+- 对象经济系统 Phase 9 立项：`docs/product/FEATURE_ECONOMY.md` 落地设计稿（账本 / 资产 / 市场 / 企业四层，M1–M4 分阶段交付），roadmap 登记 Phase 9，BACKLOG 与 WORLD_RULE_SYSTEM 内容层交叉引用接线
+- 经济账本 M1：`ledger_entries` 表（整数分、双账户 from/to、reason/ref 溯源、只追加），所有现金流动改为转账语义——工资 `system:external → agent`、消费 `agent → system:external`、初始资金 `seed_capital` 入账；`AgentEconomicState.cash`(Float) 迁移为 `cash_cents`(Integer)，`cash` 保留为 float 投影 property，API 零改动
+- 账本 settled 语义：agent 付款方按可用余额部分结算（现金永不为负），账本只记实际移动金额，"投影 == 账本净额"守恒不变式与回滚测试落地（`LedgerEntryRepository.net_for_account`）；余额不足从死代码警告变为 `food_insecurity_warning` 效果日志实际触发
 - 世界舞台新增可切换的"像素质感"渲染：低分辨率渲染目标 + 最近邻放大（A Short Hike 式真像素化）+ Bayer 4×4 有序抖动色阶量化 + 暗角，默认开启，舞台右下角可一键对比
 - 可读取现有 run 或推进 tick 的运行质量评估 CLI，输出动作、导演、主体告警、记忆与性能指标
 - 数据库 readiness 探针 `/api/ready`，供部署切流前检查关键依赖
@@ -57,6 +60,8 @@
 - 移除未完成的自由动作 consequence / state delta 链：运行时动作收敛为 `move` / `talk` / `work` / `rest`，后续业务动作以确定性用例重新设计
 
 ### Fixed
+- 修复经济扣款的两个存量缺陷：`add_cash` 的 `max(0.0, ...)` 钳制会让余额不足时的差额静默消失（现改为 settled 部分结算，账本只记实际移动金额）；`process_tick_consumption` 的 `food_insecurity_warning` 因钳制后现金永不小于 0 而成为不可达死代码（现按 `settled < total_cents` 触发）
+- 删除 run 时同步清理账本条目（`ledger_entries`）
 - 运行质量评估禁止与自动调度并发推进 tick，并将 agent 记忆快照合并为单次批量查询
 - 删除 run 时同步清理治理案件、限制和经济状态/日志
 - 世界 pulse 首次轮询、时间线筛选分页与迟到响应竞态

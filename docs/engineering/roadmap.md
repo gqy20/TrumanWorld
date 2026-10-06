@@ -10,9 +10,11 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
 
+2026-10-06 立项：**Phase 9 对象经济系统**（账本 / 资产 / 市场 / 企业四层），设计文档 [product/FEATURE_ECONOMY.md](../product/FEATURE_ECONOMY.md)。定位是心智层之后的"传动轴"：接通经济 × 空间 × 心智 × 关系四个系统的交叉传导。M1（账本重构）不依赖需求层可先行；M2 启动前需完成 Phase 1.2 需求层范围评审。**M1 已于 2026-10-06 落地**（ledger_entries + cash_cents 迁移 + 转账语义，PG 迁移双向验证通过）。
+
 当前基线：
 
-- 后端全量测试通过：`819 passed, 6 skipped`。
+- 后端全量测试通过：`842 passed, 9 deselected`（含经济账本 M1 的 ledger / 守恒 / 回滚测试）。
 - 前端全量测试最近通过：`59 suites / 287 tests passed`。
 - 前端全量测试最近通过：`57 suites / 280 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
@@ -85,12 +87,44 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 - 每个新增外部调用必须保留失败回落（Jev 异常 → 规则版 / fallback intent），回落路径需有测试。
 - state 序列化统一英文；计数、算术、时间与经济判断留在代码侧，不依赖模型。
 
+### Phase 9: 对象经济系统（Economy Phase 1）
+
+状态：**已立项（2026-10-06）**。设计文档：[product/FEATURE_ECONOMY.md](../product/FEATURE_ECONOMY.md)。
+
+背景：
+
+- 现有经济是费率制标量模拟（`EconomicStateService` 固定常数结算），钱凭空产生和消失，agent 之间零经济交互，长不出涌现。
+- 空间与经济完全脱钩：location 没有主人，没有资产影响移动；而 activity 资源占用、per-agent speed、spatial manifest zone/plot 等接线点都已就绪。
+- 心智层验证的"结构化状态 + tick 事务内确定性更新 + 上下文注入 + run_quality 指标"范式可直接复用；与心智层不同，本阶段需要新增表与 Alembic 迁移。
+
+目标：
+
+- 四层对象经济：账本（整数分、转账语义、全账户守恒）、资产（house/car/shop 绑定 location）、市场（挂牌/购买，成交价序列完整留存）、企业与雇佣（work 接企业账户、工资闭环、职位阶梯）。
+- LLM 只出意图与定价，算术、合法性与状态变更由确定性代码执行；每个经济动作是显式用例，不做通用 delta 框架。
+- 三条基座约束：市场数据可信念化存储、经济事件进既有 memory 类目、run_quality 从第一天带分布类指标（基尼/工资方差/换手率/因果链长度）。
+
+阶段（M1–M4 详见特性文档）：
+
+- M1：账本与守恒——`ledger_entries` + cash 整数分迁移 + 转账语义重构 + 守恒断言测试。玩法不变，纯地基。（已完成，`feat(sim): add ledger with transfer semantics`；settled 语义保住"现金不为负"既有行为，`cash` float property 保 API 零改动）
+- M2：资产与市场——`assets` / `market_listings` + `list/cancel/buy` 确定性动作 + home 锚点 + 车速度系数 + 前端资产卡。
+- M3：企业与雇佣——`businesses` / `employments` + work activity 接企业账户 + 工资闭环 + 消费改流 + 职位阶梯与日界晋升。
+- M4：指标与调优——run_quality 经济指标组 + 导演经济事件（税收/补贴）+ 对照 run 与调参。
+
+准入与约束：
+
+- 新增写入路径以事务回归测试为准入条件（对齐 `test_tick_event_writer.py` 约定）；经济写入只 flush 不 commit，日界晋升/裁员走日界独立事务。
+- 金额一律整数分，LLM 输出金额经代码解析校验，校验失败按动作被拒处理。
+- M2 启动前完成 Phase 1.2 需求层范围评审（经济动机侧接口，见特性文档 §3.2）。
+- 旧 run / economy-off scenario 显示空态，不做 ledger 回填；`EconomicEffectLog` 只读保留。
+- 职位阶梯、初始资产分配、地块稀缺度是 scenario 内容层资产（yml），平台代码不含具体世界经济参数。
+
 ### 未排期候选（Phase 6 遗留）
 
 - 像素精灵升级为 MMX 管线生成的手绘风帧（当前为程序稿），或补 4 方向精灵。
 - 建筑立面细节（招牌、窗台灯串）与更多街道家具密度。
 - 天气表现（雨、云影）与昼夜过渡的像素化氛围。
 - 像素硬边 UI 语言扩展到舞台以外的控制台页面。
+- 经济事实的舞台像素呈现（房产名牌、门口停车、招聘告示），与像素精灵升级同批处理（Phase 9 特性文档 §7 明确后置）。
 
 ## 3. 执行节奏
 
@@ -119,7 +153,7 @@ P0:
 
 P1:
 
-- 评审心智模型 Phase 1.2 需求层的落地范围（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2）。
+- Phase 9 经济系统 M2（资产与市场）启动前置：完成 Phase 1.2 需求层范围评审（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2），评审结论同时决定住房/食物需求与买房/消费动作的动机接口。
 - 继续观察 day boundary 是否需要独立重试任务。
 
 P2:
@@ -146,6 +180,14 @@ P2:
 - 新增 UI 或可视化逻辑时，优先补"用户能看到或触发的结果"；只有纯计算、Phaser 节点同步、纹理生成这类无法经 DOM 稳定验证的逻辑，才落到 helper 单元测试。
 
 ## 6. Done 定义（当前轮）
+
+Phase 9 完成的判断标准（详见特性文档 §1 验收口径与 §6 验收场景）：
+
+- M1：全账本守恒——任意 tick 结束后除显式 system 账户外全账户净变化为零，守恒断言进入事务回归测试；cash 完成整数分迁移。
+- M2：完整的"挂牌 → 购买 → 所有权转移 → 搬家 → 通勤变化"链路可在事件流与账本中回放；同 tick 抢购先到先得有测试；车的速度系数生效可观测。
+- M3：企业发不出工资时出现欠薪事件与连锁状态变化（employment arrears、情感层增量、memory 落库）；晋升为"代码资格检查 + owner 决策"两段式且有落选事件链路。
+- M4：run_quality 输出基尼系数、工资方差、换手率、因果链长度指标；economy-on/off 对照 run 完成（每档 ≥2 组，方法复刻 MENTAL_STATE_BASELINE_RUN.md），分化趋势可解释且非人为写死。
+- 全程：heuristic 后端可跑通全部确定性路径；LLM 不做任何算术终审；新增写入路径全部有事务回归测试。
 
 Phase 7 完成的判断标准：
 
