@@ -55,7 +55,7 @@
 
 ### 3.2 与需求层（Phase 1.2）的接口预留
 
-需求层（[MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) Phase 1.2）为经济行为提供动机（住房需求驱动买房、地位需求驱动买车），经济层为需求提供满足手段。本特性不实现需求层，但 M2 的 `housing_security` 派生化（§4.2）与 M3 的消费闭环（§4.4）按"需求满足 = 经济状态事实"的方向设计，避免需求层落地时返工。M2 启动前应完成需求层范围评审（roadmap P1 既有事项）。
+需求层（[MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) Phase 1.2）为经济行为提供动机（住房需求驱动买房、地位需求驱动买车），经济层为需求提供满足手段。本特性不实现需求层，但 M2 的 `housing_security` 派生化（§4.2）与 M3 的消费闭环（§4.4）按"需求满足 = 经济状态事实"的方向设计，避免需求层落地时返工。**范围评审已于 2026-10-06 完成**（[FEATURE_NEEDS.md](FEATURE_NEEDS.md)）：接口定案为"需求层对经济状态只读调制 + dominant_need 经决策上下文注入，无硬编码映射"；M2 的启动前置改为等需求层 N2（上下文注入）完成。
 
 ## 4. 接入设计
 

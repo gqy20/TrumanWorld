@@ -12,6 +12,8 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 2026-10-06 立项：**Phase 9 对象经济系统**（账本 / 资产 / 市场 / 企业四层），设计文档 [product/FEATURE_ECONOMY.md](../product/FEATURE_ECONOMY.md)。定位是心智层之后的"传动轴"：接通经济 × 空间 × 心智 × 关系四个系统的交叉传导。M1（账本重构）不依赖需求层可先行；M2 启动前需完成 Phase 1.2 需求层范围评审。**M1 已于 2026-10-06 落地**（ledger_entries + cash_cents 迁移 + 转账语义，PG 迁移双向验证通过）。
 
+同日完成需求层范围评审并立项 **Phase 10 心智模型需求层**（[product/FEATURE_NEEDS.md](../product/FEATURE_NEEDS.md)）：经济 M2 的启动前置已解除，推荐执行顺序 N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）。
+
 当前基线：
 
 - 后端全量测试通过：`842 passed, 9 deselected`（含经济账本 M1 的 ledger / 守恒 / 回滚测试）。
@@ -118,6 +120,38 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 - 旧 run / economy-off scenario 显示空态，不做 ledger 回填；`EconomicEffectLog` 只读保留。
 - 职位阶梯、初始资产分配、地块稀缺度是 scenario 内容层资产（yml），平台代码不含具体世界经济参数。
 
+### Phase 10: 心智模型需求层（Mental State Phase 1.2）
+
+状态：**已评审立项（2026-10-06）**。设计文档：[product/FEATURE_NEEDS.md](../product/FEATURE_NEEDS.md)。
+
+背景：
+
+- 情感层（Phase 8）已落地快层情绪，但居民没有持续性内在匮乏：rest / work 选择缺少长期驱动，planner 日计划不反映需求状态；模型文档 §6 预留的 `dominant_need` 摘要字段无数据来源。
+- 经济 M2（资产与市场）的动机侧依赖需求层：买房 / 消费动作的意义来自安全 / 生理需求匮乏，`market_summary` 与 `dominant_need` 在决策上下文会合后动机链才成立。
+- 经济 M1 落地后，调制所需的经济事实（food_security / housing_security / cash_cents）已全部可读。
+
+目标：
+
+- `Agent.status["mental_state"]["needs"]` 5 维马斯洛满足度（dominant_need 派生不存储），零迁移。
+- 慢衰减 + 有界满足的确定性更新链，衰减率受经济事实调制（只读经济状态，不写）；并入既有 `apply_mental_state` 事务链，两条 tick 路径自动继承。
+- `dominant_need` / `need_pressure` 合并进既有 `self_mental_state` 摘要注入决策上下文（不新增字段、不做需求→行为硬编码）。
+- 前端心智卡需求条 + run_quality needs / need_action 指标 + 离线回放校准 + 基线对照。
+
+阶段（N1–N3 详见特性文档）：
+
+- N1：状态与更新链——needs 结构、`advance_needs` 纯函数（衰减/满足/经济调制）、并入 apply_mental_state、seed 覆盖、`capabilities.needs` 门控、回滚测试。
+- N2：上下文注入——derive_mental_state_summary 扩展 dominant_need / need_pressure、prompt 提示段、system.md 认知规则。
+- N3：可见与评估——前端需求条、run_quality 指标、回放校准、基线对照（对照 run 建议在经济 M2 落地后合并执行）。
+
+准入与约束：
+
+- 沿用情感层全套纪律：只 flush 不 commit、回滚测试对齐 `test_tick_event_writer.py`、确定性（heuristic 可跑）、不新增迁移与外部依赖、不新增事件分类器。
+- 动力学天然有界（衰减制造匮乏 + 目标逼近式满足 + 单 tick 增量上限），情感层饱和教训直接适用；参数经离线回放校准后才进基线。
+- 经济调制只读 `AgentEconomicState`（每 tick 单次批量查询）；economy-off / 旧 run 时调制系数为 1，需求层独立可跑。
+- self_actualization v1 只衰减不满足（无事件源）；认知层、群体需求、日界对账回写不做。
+
+排期关系：N1 / N2 不依赖经济 M2，可先行；经济 M2 启动前需 N2 完成（动机侧接口）。推荐顺序 **N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）**。
+
 ### 未排期候选（Phase 6 遗留）
 
 - 像素精灵升级为 MMX 管线生成的手绘风帧（当前为程序稿），或补 4 方向精灵。
@@ -153,7 +187,8 @@ P0:
 
 P1:
 
-- Phase 9 经济系统 M2（资产与市场）启动前置：完成 Phase 1.2 需求层范围评审（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2），评审结论同时决定住房/食物需求与买房/消费动作的动机接口。
+- 启动 Phase 10 需求层 N1（状态与更新链）：零迁移、不依赖经济 M2、复用情感层全套范式，可直接开工（设计稿 [product/FEATURE_NEEDS.md](../product/FEATURE_NEEDS.md)）。
+- Phase 9 经济 M2 的启动前置已就绪：需求层范围评审完成（2026-10-06），住房/食物需求与买房/消费的动机接口定案为"经济调制只读 + dominant_need 上下文注入"；M2 等 N2 完成后开工。
 - 继续观察 day boundary 是否需要独立重试任务。
 
 P2:

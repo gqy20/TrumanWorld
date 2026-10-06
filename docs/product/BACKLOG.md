@@ -33,8 +33,8 @@
 
 <!-- 高优先级 -->
 
-- [ ] **P1: 结构化心智模型（Phase 1.1 情感层进行中，见 In Progress 与 [FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)）**
-  - [ ] **P2: 需求层未实现** - 尚无 `NeedState`、需求衰减与行为优先级映射（模型设计见 [MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) Phase 1.2）
+- [ ] **P1: 结构化心智模型（Phase 1.1 情感层已完成首轮，见 In Progress 与 [FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)）**
+  - [ ] **P1: 需求层已评审立项（2026-10-06，设计：[FEATURE_NEEDS.md](FEATURE_NEEDS.md)）** - N1 状态与更新链（慢衰减 + 有界满足 + 经济调制，零迁移）→ N2 dominant_need 上下文注入 → N3 可见与评估；同时是经济 M2 的动机侧前置，N1/N2 不依赖 M2 可先行
   - [ ] **P3: 认知层未实现** - 尚无 `CognitionState`、议题态度和信息暴露更新（含楚门怀疑信念化，模型设计 Phase 2）
 
 - [ ] **P1: 对象经济系统（Phase 9，已立项待评审，设计：[FEATURE_ECONOMY.md](FEATURE_ECONOMY.md)）**
@@ -43,7 +43,7 @@
   - [ ] M2: 资产与市场 - `assets` / `market_listings` + `list/cancel/buy` 确定性动作 + home 锚点 + 车速度系数 + 前端资产卡
   - [ ] M3: 企业与雇佣 - `businesses` / `employments` + work 接企业账户 + 工资闭环 + 消费改流 + 职位阶梯与日界晋升
   - [ ] M4: 指标与调优 - run_quality 经济指标组（基尼 / 工资方差 / 换手率 / 因果链长度）+ 导演经济事件 + 对照 run
-  - 依赖与耦合：M2 启动前完成需求层（Phase 1.2）范围评审；消化本文件"前端治理/经济能力"P1 中的 economic summary 欠账
+  - 依赖与耦合：M2 启动前置的需求层范围评审已完成（2026-10-06，[FEATURE_NEEDS.md](FEATURE_NEEDS.md)），M2 等需求层 N2 上下文注入完成后开工；消化本文件"前端治理/经济能力"P1 中的 economic summary 欠账
   - 注意：本特性需要新增表与 Alembic 迁移（与心智层"不新增迁移"约束不同，设计稿 §2 已说明理由）
 
 - [ ] **P1: 记忆系统仍需继续收敛**

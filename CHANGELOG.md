@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 心智模型需求层（Mental State Phase 1.2）范围评审完成并立项 Phase 10：`docs/product/FEATURE_NEEDS.md` 落地设计稿（5 维马斯洛慢衰减 + 有界满足 + 经济事实只读调制、dominant_need 注入既有 self_mental_state 摘要、N1–N3 分阶段），经济 M2 启动前置解除，推荐排期 N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）
 - 对象经济系统 Phase 9 立项：`docs/product/FEATURE_ECONOMY.md` 落地设计稿（账本 / 资产 / 市场 / 企业四层，M1–M4 分阶段交付），roadmap 登记 Phase 9，BACKLOG 与 WORLD_RULE_SYSTEM 内容层交叉引用接线
 - 经济账本 M1：`ledger_entries` 表（整数分、双账户 from/to、reason/ref 溯源、只追加），所有现金流动改为转账语义——工资 `system:external → agent`、消费 `agent → system:external`、初始资金 `seed_capital` 入账；`AgentEconomicState.cash`(Float) 迁移为 `cash_cents`(Integer)，`cash` 保留为 float 投影 property，API 零改动
 - 账本 settled 语义：agent 付款方按可用余额部分结算（现金永不为负），账本只记实际移动金额，"投影 == 账本净额"守恒不变式与回滚测试落地（`LedgerEntryRepository.net_for_account`）；余额不足从死代码警告变为 `food_insecurity_warning` 效果日志实际触发

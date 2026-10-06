@@ -30,8 +30,9 @@
 5. 看 [product/FEATURE_3D_STAGE_V2.md](product/FEATURE_3D_STAGE_V2.md)
 6. 看 [product/FEATURE_JEV_COGNITION.md](product/FEATURE_JEV_COGNITION.md) - Jev 决策后端与分层认知设计
 7. 看 [product/FEATURE_MENTAL_STATE.md](product/FEATURE_MENTAL_STATE.md) - 心智模型情感层落地设计
-8. 看 [product/FEATURE_ECONOMY.md](product/FEATURE_ECONOMY.md) - 对象经济系统落地设计
-9. 如需历史基线，补看 [references/PRD.md](references/PRD.md)
+8. 看 [product/FEATURE_NEEDS.md](product/FEATURE_NEEDS.md) - 心智模型需求层评审立项设计
+9. 看 [product/FEATURE_ECONOMY.md](product/FEATURE_ECONOMY.md) - 对象经济系统落地设计
+10. 如需历史基线，补看 [references/PRD.md](references/PRD.md)
 
 ### 我想准备比赛或面试介绍
 
