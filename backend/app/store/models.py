@@ -199,7 +199,13 @@ class GovernanceRestriction(Base):
 
 
 class AgentEconomicState(Base):
-    """Tracks economic state for an agent: cash, employment, food/housing security."""
+    """Tracks economic state for an agent: cash, employment, food/housing security.
+
+    ``cash_cents`` (integer cents) is the storage of record; the ``cash``
+    property is a float currency-unit view kept for API and test compatibility.
+    The ledger (``LedgerEntry``) is the source of truth for money movement;
+    this row is a projection maintained in the same transaction.
+    """
 
     __tablename__ = "agent_economic_states"
     __table_args__ = (
@@ -209,7 +215,7 @@ class AgentEconomicState(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
     agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False)
-    cash: Mapped[float] = mapped_column(Float, default=100.0)
+    cash_cents: Mapped[int] = mapped_column(Integer, default=10000)
     employment_status: Mapped[str] = mapped_column(
         String(20), default="stable"
     )  # stable / unstable / suspended
@@ -223,6 +229,46 @@ class AgentEconomicState(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+    @property
+    def cash(self) -> float | None:
+        """Float currency-unit view of ``cash_cents`` (None before first flush)."""
+        if self.cash_cents is None:
+            return None
+        return self.cash_cents / 100
+
+    @cash.setter
+    def cash(self, value: float) -> None:
+        self.cash_cents = round(value * 100)
+
+
+class LedgerEntry(Base):
+    """Append-only record of one fund movement between accounts.
+
+    Accounts are keyed ``agent:<id>`` / ``business:<id>`` / ``system:external``.
+    ``amount_cents`` is always positive; direction is expressed by from/to, so
+    every entry is zero-sum across accounts by construction.
+    """
+
+    __tablename__ = "ledger_entries"
+    __table_args__ = (
+        Index("ix_ledger_entries_run_id_tick_no", "run_id", "tick_no"),
+        Index("ix_ledger_entries_run_id_from_account", "run_id", "from_account"),
+        Index("ix_ledger_entries_run_id_to_account", "run_id", "to_account"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    tick_no: Mapped[int] = mapped_column(Integer, default=0)
+    from_account: Mapped[str] = mapped_column(String(80), nullable=False)
+    to_account: Mapped[str] = mapped_column(String(80), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(
+        String(50), nullable=False
+    )  # seed_capital / work_income / living_cost / ...
+    ref_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EconomicEffectLog(Base):

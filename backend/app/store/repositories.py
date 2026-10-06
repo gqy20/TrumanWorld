@@ -6,6 +6,7 @@ from app.store.repository_modules.director_directives import DirectorDirectiveRe
 from app.store.repository_modules.economic import (
     AgentEconomicStateRepository,
     EconomicEffectLogRepository,
+    LedgerEntryRepository,
 )
 from app.store.repository_modules.events import EventRepository
 from app.store.repository_modules.governance import (
@@ -30,6 +31,7 @@ __all__ = [
     "GovernanceCaseRepository",
     "GovernanceRecordRepository",
     "GovernanceRestrictionRepository",
+    "LedgerEntryRepository",
     "LlmCallRepository",
     "LocationRepository",
     "MemoryRepository",

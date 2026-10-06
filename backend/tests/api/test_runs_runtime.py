@@ -13,6 +13,7 @@ from app.store.models import (
     GovernanceCase,
     GovernanceRecord,
     GovernanceRestriction,
+    LedgerEntry,
     Location,
     Memory,
     Relationship,
@@ -896,6 +897,15 @@ async def test_delete_run_removes_related_records_and_cleans_pool(
                 tick_no=1,
                 effect_type="governance_work_loss",
             ),
+            LedgerEntry(
+                id="ledger-entry-delete",
+                run_id=run_id,
+                tick_no=1,
+                from_account="system:external",
+                to_account="agent:agent-delete-a",
+                amount_cents=1000,
+                reason="work_income",
+            ),
         ]
     )
     await db_session.commit()
@@ -917,6 +927,7 @@ async def test_delete_run_removes_related_records_and_cleans_pool(
     assert await db_session.get(GovernanceRestriction, "governance-restriction-delete") is None
     assert await db_session.get(AgentEconomicState, "economic-state-delete") is None
     assert await db_session.get(EconomicEffectLog, "economic-log-delete") is None
+    assert await db_session.get(LedgerEntry, "ledger-entry-delete") is None
 
 
 @pytest.mark.asyncio

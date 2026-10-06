@@ -336,3 +336,100 @@ class EconomicEffectLogRepository:
         limit: int = 10,
     ) -> Sequence[EconomicEffectLog]:
         return await self.list_for_agent(run_id, agent_id, limit=limit)
+
+
+class LedgerEntryRepository:
+    """Append-only ledger of fund movements between accounts (Economy M1).
+
+    Accounts are keyed ``agent:<id>`` / ``business:<id>`` / ``system:external``;
+    ``amount_cents`` is always positive with direction expressed by from/to.
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def add_no_commit(
+        self,
+        *,
+        run_id: str,
+        tick_no: int,
+        from_account: str,
+        to_account: str,
+        amount_cents: int,
+        reason: str,
+        ref_type: str | None = None,
+        ref_id: str | None = None,
+    ) -> LedgerEntry:
+        if amount_cents <= 0:
+            raise ValueError("ledger amount_cents must be positive")
+        entry = LedgerEntry(
+            id=str(uuid4()),
+            run_id=run_id,
+            tick_no=tick_no,
+            from_account=from_account,
+            to_account=to_account,
+            amount_cents=amount_cents,
+            reason=reason,
+            ref_type=ref_type,
+            ref_id=ref_id,
+        )
+        self.session.add(entry)
+        await self.session.flush()
+        await self.session.refresh(entry)
+        return entry
+
+    async def add(self, **kwargs) -> LedgerEntry:
+        entry = await self.add_no_commit(**kwargs)
+        await self.session.commit()
+        await self.session.refresh(entry)
+        return entry
+
+    async def list_for_run(
+        self,
+        run_id: str,
+        tick_no: int | None = None,
+        limit: int = 500,
+    ) -> Sequence[LedgerEntry]:
+        stmt = select(LedgerEntry).where(LedgerEntry.run_id == run_id)
+        if tick_no is not None:
+            stmt = stmt.where(LedgerEntry.tick_no == tick_no)
+        stmt = stmt.order_by(LedgerEntry.tick_no.asc(), LedgerEntry.created_at.asc()).limit(limit)
+        result = await self.session.execute(stmt)
+        return result.scalars().all()
+
+    async def list_for_account(
+        self,
+        run_id: str,
+        account: str,
+        limit: int = 200,
+    ) -> Sequence[LedgerEntry]:
+        stmt = (
+            select(LedgerEntry)
+            .where(
+                LedgerEntry.run_id == run_id,
+                or_(
+                    LedgerEntry.from_account == account,
+                    LedgerEntry.to_account == account,
+                ),
+            )
+            .order_by(LedgerEntry.tick_no.asc(), LedgerEntry.created_at.asc())
+            .limit(limit)
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().all()
+
+    async def net_for_account(self, run_id: str, account: str) -> int:
+        """Inflows minus outflows for one account, in cents."""
+        inflow = func.coalesce(
+            func.sum(case((LedgerEntry.to_account == account, LedgerEntry.amount_cents), else_=0)),
+            0,
+        )
+        outflow = func.coalesce(
+            func.sum(
+                case((LedgerEntry.from_account == account, LedgerEntry.amount_cents), else_=0)
+            ),
+            0,
+        )
+        stmt = select(inflow - outflow).where(LedgerEntry.run_id == run_id)
+        result = await self.session.execute(stmt)
+        return int(result.scalar_one())
