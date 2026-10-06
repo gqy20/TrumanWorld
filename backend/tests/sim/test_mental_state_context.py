@@ -138,6 +138,95 @@ def test_decision_prompt_hints_without_mental_state():
     assert "当前心理状态" not in "\n".join(hints)
 
 
+# --- 需求层摘要注入（Mental State Phase 1.2 N2）------------------------------
+
+NEEDS_DEPRIVED = {
+    "physiological": 0.2,
+    "safety": 0.6,
+    "belonging": 0.5,
+    "esteem": 0.6,
+    "self_actualization": 0.7,
+}
+NEEDS_HEALTHY = {
+    "physiological": 0.8,
+    "safety": 0.7,
+    "belonging": 0.6,
+    "esteem": 0.7,
+    "self_actualization": 0.7,
+}
+
+
+def _status_with_needs(needs: dict[str, float], **emotions: float) -> dict:
+    return {
+        "mental_state": {
+            "emotions": {**BASELINE, **emotions},
+            "needs": needs,
+            "last_change": None,
+        }
+    }
+
+
+def test_derive_summary_includes_dominant_need_and_pressure():
+    summary = derive_mental_state_summary(_status_with_needs(NEEDS_DEPRIVED))
+
+    assert summary["dominant_need"] == "physiological"
+    assert summary["dominant_need_satisfaction"] == 0.2
+    assert summary["need_pressure"] is True
+
+
+def test_derive_summary_needs_healthy_has_no_pressure():
+    summary = derive_mental_state_summary(_status_with_needs(NEEDS_HEALTHY))
+
+    assert summary["dominant_need"] == "belonging"
+    assert summary["need_pressure"] is False
+
+
+def test_derive_summary_omits_needs_fields_for_legacy_status():
+    summary = derive_mental_state_summary(_status({"joy": 0.6}))
+
+    assert summary["mood_label"] == "satisfied"
+    assert "dominant_need" not in summary
+    assert "need_pressure" not in summary
+
+
+def test_build_agent_world_context_carries_dominant_need():
+    context = build_agent_world_context(
+        agent_id="alice",
+        world=_world(),
+        current_goal="rest",
+        current_location_id="home",
+        home_location_id="home",
+        nearby_agent_id=None,
+        current_status=_status_with_needs(NEEDS_DEPRIVED),
+    )
+
+    assert context["self_mental_state"]["dominant_need"] == "physiological"
+    assert context["self_mental_state"]["need_pressure"] is True
+
+
+def test_decision_prompt_hints_render_need_pressure_line():
+    summary = derive_mental_state_summary(_status_with_needs(NEEDS_DEPRIVED))
+
+    text = "\n".join(
+        PromptLoader._render_decision_context_hints({"world": {"self_mental_state": summary}})
+    )
+
+    assert "当前心理状态" in text
+    assert "最迫切需求" in text
+    assert "physiological" in text
+    assert "已匮乏" in text
+
+
+def test_decision_prompt_hints_needs_line_absent_for_legacy_summary():
+    summary = derive_mental_state_summary(_status({"joy": 0.6}))
+
+    text = "\n".join(
+        PromptLoader._render_decision_context_hints({"world": {"self_mental_state": summary}})
+    )
+
+    assert "最迫切需求" not in text
+
+
 def test_reconcile_emotions_with_mood_anchors_at_least_mapping_strength():
     anchored = reconcile_emotions_with_mood(dict(BASELINE), "anxious")
 
@@ -244,6 +333,50 @@ async def test_morning_planning_world_context_includes_mental_state():
 
     assert runtime.world_contexts, "planner should have run"
     assert runtime.world_contexts[0]["self_mental_state"]["mood_label"] == "satisfied"
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_morning_planning_world_context_includes_dominant_need():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    run, location, agent = _make_boundary_fixture("needs-planner")
+    agent.status = _status_with_needs(NEEDS_DEPRIVED, joy=0.5, arousal=0.2)
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        session.add_all([run, location, agent])
+        await session.commit()
+
+    class PlannerRuntime:
+        def __init__(self) -> None:
+            self.world_contexts: list[dict] = []
+
+        async def run_planner(
+            self,
+            agent_id: str,
+            agent_name: str,
+            world_context: dict,
+            recent_memories: list[dict] | None = None,
+            runtime_ctx=None,
+        ) -> dict | None:
+            self.world_contexts.append(dict(world_context))
+            return {"morning": "commute", "daytime": "work", "evening": "rest", "intention": "ok"}
+
+    runtime = PlannerRuntime()
+    await run_morning_planning(
+        run_id=run.id,
+        tick_no=0,
+        world=_FakeWorld(datetime(2026, 3, 2, 6, 0, tzinfo=UTC), 5, "morning"),
+        engine=engine,
+        agent_runtime=runtime,
+    )
+
+    assert runtime.world_contexts, "planner should have run"
+    summary = runtime.world_contexts[0]["self_mental_state"]
+    assert summary["dominant_need"] == "physiological"
+    assert summary["need_pressure"] is True
 
     await engine.dispose()
 

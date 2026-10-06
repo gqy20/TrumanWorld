@@ -36,9 +36,9 @@
 - [ ] **P1: 结构化心智模型（Phase 1.1 情感层已完成首轮，见 In Progress 与 [FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)）**
   - [ ] **P1: 需求层已评审立项（2026-10-06，设计：[FEATURE_NEEDS.md](FEATURE_NEEDS.md)）**
   - [x] N1: 状态与更新链 - `mental_state.needs` 5 维慢衰减 + 有界满足 + 经济事实只读调制 + `capabilities.needs` 门控 + 回滚测试（零迁移；已落地 2026-10-06，衰减/满足参数为回放校准前初值）
-  - [ ] N2: 上下文注入 - dominant_need / need_pressure 合并进 self_mental_state 摘要 + prompt 提示段 + system.md 认知规则
+  - [x] N2: 上下文注入 - dominant_need / need_pressure / dominant_need_satisfaction 合并进 self_mental_state 摘要（仅 needs 存在时注入）+ prompt "最迫切需求"行 + system.md 需求条款（已落地 2026-10-06）
   - [ ] N3: 可见与评估 - 前端心智卡需求条 + run_quality needs / need_action 指标 + 离线回放校准 + 基线对照（建议在经济 M2 后合并执行）
-  - 同时是经济 M2 的动机侧前置：N2 完成后 M2 即可开工
+  - 同时是经济 M2 的动机侧前置：N1/N2 已落地，M2 可开工
   - [ ] **P3: 认知层未实现** - 尚无 `CognitionState`、议题态度和信息暴露更新（含楚门怀疑信念化，模型设计 Phase 2）
 
 - [ ] **P1: 对象经济系统（Phase 9，已立项待评审，设计：[FEATURE_ECONOMY.md](FEATURE_ECONOMY.md)）**

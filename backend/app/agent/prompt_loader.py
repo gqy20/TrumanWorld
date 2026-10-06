@@ -134,6 +134,15 @@ class PromptLoader:
                 lines.append(
                     f"- 最近情绪变化: tick {last_change.get('tick', '?')} 的 {last_change['reason']}"
                 )
+            dominant_need = mental_state.get("dominant_need")
+            if isinstance(dominant_need, str) and dominant_need:
+                need_line = f"- 最迫切需求: {dominant_need}"
+                satisfaction = mental_state.get("dominant_need_satisfaction")
+                if isinstance(satisfaction, int | float):
+                    need_line += f"（满足度 {satisfaction}）"
+                if mental_state.get("need_pressure"):
+                    need_line += "，已匮乏；能满足该需求的行动对你更有吸引力"
+                lines.append(need_line)
             lines.append("")
 
         pending_reply = world.get("pending_reply")

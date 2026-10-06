@@ -16,7 +16,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 当前基线：
 
-- 后端全量测试通过：`863 passed, 9 deselected`（含经济账本 M1 与需求层 N1 测试）。
+- 后端全量测试通过：`870 passed, 9 deselected`（含经济账本 M1 与需求层 N1/N2 测试）。
 - 前端全量测试最近通过：`59 suites / 287 tests passed`。
 - 前端全量测试最近通过：`57 suites / 280 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
@@ -140,7 +140,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 阶段（N1–N3 详见特性文档）：
 
 - N1：状态与更新链——needs 结构、`advance_needs` 纯函数（衰减/满足/经济调制）、并入 apply_mental_state、seed 覆盖、`capabilities.needs` 门控、回滚测试。（已完成，`feat(sim): add needs decay and satisfaction chain`；衰减率/满足强度为回放校准前初值）
-- N2：上下文注入——derive_mental_state_summary 扩展 dominant_need / need_pressure、prompt 提示段、system.md 认知规则。
+- N2：上下文注入——derive_mental_state_summary 扩展 dominant_need / need_pressure、prompt 提示段、system.md 认知规则。（已完成，`feat(sim): inject dominant need into decision context`；仅当 needs 数据存在时注入，旧 run 摘要不变）
 - N3：可见与评估——前端需求条、run_quality 指标、回放校准、基线对照（对照 run 建议在经济 M2 落地后合并执行）。
 
 准入与约束：
@@ -187,7 +187,7 @@ P0:
 
 P1:
 
-- Phase 10 需求层 N2（dominant_need / need_pressure 注入 self_mental_state 摘要 + prompt 提示段 + system.md 认知规则）：N1 已落地，N2 完成后经济 M2 即可开工。
+- 启动 Phase 9 经济 M2（资产与市场）：需求层 N1/N2 已落地，动机侧接口（dominant_need 上下文注入）就绪，M2 前置已解除。
 - Phase 9 经济 M2 的启动前置已就绪：需求层范围评审完成（2026-10-06），住房/食物需求与买房/消费的动机接口定案为"经济调制只读 + dominant_need 上下文注入"；M2 等 N2 完成后开工。
 - 继续观察 day boundary 是否需要独立重试任务。
 

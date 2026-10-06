@@ -1,6 +1,6 @@
 # 结构化心智状态：需求层（Mental State Phase 1.2）
 
-状态：N1 已落地（2026-10-06）；N2/N3 待实施。模型设计见 [MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) §3.3，评审记录见 §10。
+状态：N1/N2 已落地（2026-10-06）；N3 待实施（建议在经济 M2 后合并执行对照 run）。模型设计见 [MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) §3.3，评审记录见 §10。
 
 ## 1. 目标
 

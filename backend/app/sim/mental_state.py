@@ -327,13 +327,23 @@ def derive_mental_state_summary(status: object) -> dict[str, object] | None:
         mood = "anxious" if arousal > _MOOD_AROUSAL_THRESHOLD else "lonely"
     else:
         mood = "tired" if arousal < _MOOD_TIRED_AROUSAL else "neutral"
-    return {
+    summary: dict[str, object] = {
         "mood_label": mood,
         "dominant_emotion": dominant,
         "valence": valence,
         "arousal": arousal,
         "last_change": mental.get("last_change"),
     }
+    # 需求层（Phase 1.2 N2）：仅当 needs 数据存在时注入，旧 run 摘要不变。
+    if isinstance(mental.get(NEEDS_KEY), dict):
+        needs = read_needs(mental)
+        need_key = dominant_need(needs)
+        if need_key is not None:
+            satisfaction = needs[need_key]
+            summary["dominant_need"] = need_key
+            summary["dominant_need_satisfaction"] = satisfaction
+            summary["need_pressure"] = satisfaction < NEED_DEPRIVATION_LINE
+    return summary
 
 
 def reconcile_emotions_with_mood(
