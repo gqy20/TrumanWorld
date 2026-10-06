@@ -94,6 +94,12 @@ class AgentEconomicStateRepository:
         result = await self.session.execute(stmt)
         return result.scalars().first()
 
+    async def list_for_run(self, run_id: str) -> Sequence[AgentEconomicState]:
+        """Batch-load economic states for one run (needs-layer decay modulation)."""
+        stmt = select(AgentEconomicState).where(AgentEconomicState.run_id == run_id)
+        result = await self.session.execute(stmt)
+        return result.scalars().all()
+
     async def add_cash(
         self,
         run_id: str,

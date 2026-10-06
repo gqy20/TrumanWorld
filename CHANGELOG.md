@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 心智模型需求层 N1（Mental State Phase 1.2，`docs/product/FEATURE_NEEDS.md`）：`Agent.status["mental_state"]["needs"]` 5 维马斯洛满足度（零迁移）——慢衰减（半衰期以游戏日计）制造匮乏 + 目标逼近式有界满足（正向 α 单 tick 上限 0.5，情感层饱和教训直接适用）+ 匮乏事件直接扣减；衰减率受经济事实**只读**调制（food_security / housing_security / 现金缓冲 / suspended 雇佣，单次批量查询，封顶 ×2）；并入既有 `apply_mental_state` 事务链（两条 tick 路径自动继承），`capabilities.needs` 独立门控（关闭时保留既有数据不推进），seed 默认基线 0.7 + `initial.yml` 覆盖；`dominant_need` 派生（并列按马斯洛层次取低层）；衰减率/满足强度为回放校准前初值
 - 心智模型需求层（Mental State Phase 1.2）范围评审完成并立项 Phase 10：`docs/product/FEATURE_NEEDS.md` 落地设计稿（5 维马斯洛慢衰减 + 有界满足 + 经济事实只读调制、dominant_need 注入既有 self_mental_state 摘要、N1–N3 分阶段），经济 M2 启动前置解除，推荐排期 N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）
 - 对象经济系统 Phase 9 立项：`docs/product/FEATURE_ECONOMY.md` 落地设计稿（账本 / 资产 / 市场 / 企业四层，M1–M4 分阶段交付），roadmap 登记 Phase 9，BACKLOG 与 WORLD_RULE_SYSTEM 内容层交叉引用接线
 - 经济账本 M1：`ledger_entries` 表（整数分、双账户 from/to、reason/ref 溯源、只追加），所有现金流动改为转账语义——工资 `system:external → agent`、消费 `agent → system:external`、初始资金 `seed_capital` 入账；`AgentEconomicState.cash`(Float) 迁移为 `cash_cents`(Integer)，`cash` 保留为 float 投影 property，API 零改动

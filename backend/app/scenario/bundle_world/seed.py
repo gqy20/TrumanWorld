@@ -172,7 +172,8 @@ class BundleWorldSeedBuilder:
                 status[semantics.alert_metric] = float(alert_value or 0.0)
             if semantics.mental_state_enabled:
                 status[MENTAL_STATE_KEY] = build_seed_mental_state(
-                    status_extras.get(MENTAL_STATE_KEY)
+                    status_extras.get(MENTAL_STATE_KEY),
+                    include_needs=semantics.needs_enabled,
                 )
 
             current_plan = {
