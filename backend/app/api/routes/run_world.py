@@ -19,6 +19,9 @@ from app.api.routes.runs import build_run_payload, get_required_run
 from app.api.schemas.simulation import (
     COMMON_RESPONSES,
     AgentSummaryResponse,
+    MarketAssetResponse,
+    MarketListingResponse,
+    RunMarketResponse,
     TimelineResponse,
     TimelineRunInfo,
     WorldDailyStatsResponse,
@@ -55,8 +58,11 @@ from app.sim.world_map import build_authoritative_world_map, resolve_movement_po
 from app.sim.world_time import resolve_tick_bound, resolve_world_start
 from app.store.repositories import (
     AgentRepository,
+    AssetRepository,
     EventRepository,
     LocationRepository,
+    MarketListingRepository,
+    RunRepository,
     WorldStatsRepository,
 )
 
@@ -796,4 +802,71 @@ async def get_world_snapshot(
         ),
         health_metrics_config=_build_health_metrics_config(run.scenario_type),
         ui_config=_build_world_ui_config(run.scenario_type),
+    )
+
+
+@router.get(
+    "/{run_id}/market",
+    response_model=RunMarketResponse,
+    summary="获取市场经济状态",
+    description="返回 run 内全部资产与挂牌（含成交历史），供导演控制台资产卡与市场视图使用。",
+    responses={
+        **COMMON_RESPONSES,
+        200: {"description": "资产与挂牌", "model": RunMarketResponse},
+    },
+)
+async def get_run_market(
+    run_id: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> RunMarketResponse:
+    run = await RunRepository(session).get(run_id)
+    if run is None:
+        raise api_error(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+            code="RUN_NOT_FOUND",
+            context={"run_id": run_id},
+        )
+    assets = await AssetRepository(session).list_for_run(run_id)
+    listings = await MarketListingRepository(session).list_for_run(run_id)
+    asset_by_id = {asset.id: asset for asset in assets}
+    return RunMarketResponse(
+        run_id=run_id,
+        assets=[
+            MarketAssetResponse(
+                id=asset.id,
+                kind=asset.kind,
+                name=asset.name,
+                owner_agent_id=asset.owner_agent_id,
+                location_id=asset.location_id,
+                attributes=asset.attributes_json or {},
+                acquired_tick=asset.acquired_tick,
+                acquisition_reason=asset.acquisition_reason,
+            )
+            for asset in assets
+        ],
+        listings=[
+            MarketListingResponse(
+                id=listing.id,
+                asset_id=listing.asset_id,
+                asset_kind=asset_by_id[listing.asset_id].kind
+                if listing.asset_id in asset_by_id
+                else None,
+                asset_name=asset_by_id[listing.asset_id].name
+                if listing.asset_id in asset_by_id
+                else None,
+                seller_agent_id=listing.seller_agent_id,
+                asking_price_cents=listing.asking_price_cents,
+                asking_price=listing.asking_price_cents / 100,
+                status=listing.status,
+                created_tick=listing.created_tick,
+                sold_tick=listing.sold_tick,
+                sold_price_cents=listing.sold_price_cents,
+                sold_price=(
+                    listing.sold_price_cents / 100 if listing.sold_price_cents is not None else None
+                ),
+                buyer_agent_id=listing.buyer_agent_id,
+            )
+            for listing in listings
+        ],
     )

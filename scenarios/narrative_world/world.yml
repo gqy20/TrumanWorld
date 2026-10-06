@@ -189,3 +189,22 @@ location_heat:
     active: 0.4
     mild: 0.15
   glow_threshold: 0.1
+
+# 初始资产（Economy M2）：故意不对称——楚门拥有海滨公寓，镇中公寓无主
+# 作为初始市场供给（谁都可以挂牌买入），bob 拥有一辆代步车。
+assets:
+  - id_suffix: seaside_apartment
+    kind: house
+    name: 海滨公寓
+    location: apartment
+    owner: truman
+  - id_suffix: town_apartment
+    kind: house
+    name: 镇中公寓
+    location: bachelor_apt
+  - id_suffix: bobs_car
+    kind: car
+    name: 二手轿车
+    owner: bob
+    attributes:
+      speed_bonus: 2.0

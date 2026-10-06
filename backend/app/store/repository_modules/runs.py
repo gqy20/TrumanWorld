@@ -84,6 +84,8 @@ class RunRepository:
             delete(EconomicEffectLog).where(EconomicEffectLog.run_id == run_id)
         )
         await self.session.execute(delete(LedgerEntry).where(LedgerEntry.run_id == run_id))
+        await self.session.execute(delete(MarketListing).where(MarketListing.run_id == run_id))
+        await self.session.execute(delete(Asset).where(Asset.run_id == run_id))
         await self.session.execute(
             delete(AgentEconomicState).where(AgentEconomicState.run_id == run_id)
         )

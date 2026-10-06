@@ -29,6 +29,14 @@ EVENT_IMPORTANCE_DEFAULTS: dict[str, float] = {
     "move": 0.08,
     "move_arrived": 0.02,
     "rest": 0.03,
+    # Economy M2: buying property is a salient life event; listing/cancelling
+    # are mundane; rejections carry the frustration signal (emotional layer).
+    "buy_listing": 0.72,
+    "list_asset": 0.28,
+    "cancel_listing": 0.16,
+    "buy_listing_rejected": 0.45,
+    "list_asset_rejected": 0.24,
+    "cancel_listing_rejected": 0.14,
 }
 
 EMOTIONAL_WORDS = {"喜欢", "爱", "讨厌", "恨", "担心", "开心", "难过", "想念", "抱歉", "谢谢"}

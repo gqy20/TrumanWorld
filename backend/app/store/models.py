@@ -271,6 +271,58 @@ class LedgerEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Asset(Base):
+    """An ownable world object (Economy Phase 1 M2).
+
+    Every asset has a spatial anchor (``location_id`` for houses/shops; cars
+    carry their bonus in ``attributes`` and move with the owner). Ownership
+    transfers are settled through the ledger in the same tick transaction.
+    """
+
+    __tablename__ = "assets"
+    __table_args__ = (
+        Index("ix_assets_run_id", "run_id"),
+        Index("ix_assets_run_id_owner", "run_id", "owner_agent_id"),
+        Index("ix_assets_run_id_kind", "run_id", "kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # house / car / shop
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    owner_agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id"), nullable=True
+    )  # null = unowned (initial market supply / foreclosed)
+    location_id: Mapped[str | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
+    attributes_json: Mapped[dict[str, Any]] = mapped_column("attributes", JSON, default=dict)
+    acquired_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    acquisition_reason: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketListing(Base):
+    """A sell offer for one asset; the sold-price history is the belief-ready
+    market time series (FEATURE_ECONOMY.md §3.1 constraint 1)."""
+
+    __tablename__ = "market_listings"
+    __table_args__ = (
+        Index("ix_market_listings_run_id_status", "run_id", "status"),
+        Index("ix_market_listings_run_id_asset", "run_id", "asset_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"), nullable=False)
+    seller_agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False)
+    asking_price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default="open")  # open / sold / cancelled
+    created_tick: Mapped[int] = mapped_column(Integer, default=0)
+    sold_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sold_price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    buyer_agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class EconomicEffectLog(Base):
     """Logs economic effect events for an agent."""
 

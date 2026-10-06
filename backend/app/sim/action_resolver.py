@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 from app.scenario.runtime.governance_executor import execute_governance
 from app.scenario.runtime.rule_evaluator import evaluate_rules
@@ -10,7 +12,7 @@ from app.scenario.runtime.world_design_models import (
     RuleEvaluationResult,
     WorldDesignRuntimePackage,
 )
-from app.sim.world import WorldState
+from app.sim.world import ListingState, WorldState
 
 SUPPORTED_ACTIONS = frozenset(
     {
@@ -21,8 +23,22 @@ SUPPORTED_ACTIONS = frozenset(
         "start_activity",
         "interrupt_activity",
         "encounter_resolved",
+        "list_asset",
+        "cancel_listing",
+        "buy_listing",
     }
 )
+
+
+def _parse_price_cents(raw: Any) -> int | None:
+    """LLM 报价（货币单位 float）-> 整数分；非法/非正/非有限返回 None。"""
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    value = float(raw)
+    if not math.isfinite(value) or value <= 0:
+        return None
+    cents = round(value * 100)
+    return cents if cents > 0 else None
 
 
 @dataclass
@@ -313,6 +329,27 @@ class ActionResolver:
                 rule_evaluation=rule_evaluation,
                 governance_execution=governance_execution,
             )
+        if intent.action_type == "list_asset":
+            return self._resolve_list_asset(
+                world,
+                intent,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if intent.action_type == "cancel_listing":
+            return self._resolve_cancel_listing(
+                world,
+                intent,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if intent.action_type == "buy_listing":
+            return self._resolve_buy_listing(
+                world,
+                intent,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
         if intent.action_type == "encounter_resolved":
             return self._build_result(
                 accepted=True,
@@ -429,6 +466,216 @@ class ActionResolver:
                 **intent.payload,
                 "agent_id": intent.agent_id,
                 **movement.to_event_payload(),
+            },
+            rule_evaluation=rule_evaluation,
+            governance_execution=governance_execution,
+        )
+
+    def _resolve_list_asset(
+        self,
+        world: WorldState,
+        intent: ActionIntent,
+        *,
+        rule_evaluation: RuleEvaluationResult | None,
+        governance_execution: GovernanceExecutionResult | None,
+    ) -> ActionResult:
+        agent = world.get_agent(intent.agent_id)
+        location_id = agent.location_id if agent else None
+        base_payload = {
+            "agent_id": intent.agent_id,
+            "location_id": location_id,
+            **intent.payload,
+        }
+        asset_id = intent.payload.get("asset_id")
+        asset = world.get_asset(asset_id) if isinstance(asset_id, str) else None
+        if asset is None:
+            return self._build_result(
+                False,
+                "list_asset",
+                "asset_not_found",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if asset.owner_agent_id != intent.agent_id:
+            return self._build_result(
+                False,
+                "list_asset",
+                "not_asset_owner",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if world.open_listing_for_asset(asset.id) is not None:
+            return self._build_result(
+                False,
+                "list_asset",
+                "listing_exists",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        price_cents = _parse_price_cents(intent.payload.get("asking_price"))
+        if price_cents is None:
+            return self._build_result(
+                False,
+                "list_asset",
+                "invalid_price",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        listing_id = f"listing-{asset.id}-{world.current_tick + 1}-{uuid4().hex[:12]}"
+        world.market_listings[listing_id] = ListingState(
+            id=listing_id,
+            asset_id=asset.id,
+            seller_agent_id=intent.agent_id,
+            asking_price_cents=price_cents,
+            status="open",
+            created_tick=world.current_tick + 1,
+        )
+        return self._build_result(
+            accepted=True,
+            action_type="list_asset",
+            reason="accepted",
+            event_payload={
+                "agent_id": intent.agent_id,
+                "location_id": location_id,
+                "asset_id": asset.id,
+                "asset_kind": asset.kind,
+                "listing_id": listing_id,
+                "asking_price_cents": price_cents,
+                "seller_agent_id": intent.agent_id,
+            },
+            rule_evaluation=rule_evaluation,
+            governance_execution=governance_execution,
+        )
+
+    def _resolve_cancel_listing(
+        self,
+        world: WorldState,
+        intent: ActionIntent,
+        *,
+        rule_evaluation: RuleEvaluationResult | None,
+        governance_execution: GovernanceExecutionResult | None,
+    ) -> ActionResult:
+        agent = world.get_agent(intent.agent_id)
+        location_id = agent.location_id if agent else None
+        base_payload = {
+            "agent_id": intent.agent_id,
+            "location_id": location_id,
+            **intent.payload,
+        }
+        listing_id = intent.payload.get("listing_id")
+        listing = world.get_listing(listing_id) if isinstance(listing_id, str) else None
+        if listing is None:
+            return self._build_result(
+                False,
+                "cancel_listing",
+                "listing_not_found",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if listing.status != "open":
+            return self._build_result(
+                False,
+                "cancel_listing",
+                "listing_not_open",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if listing.seller_agent_id != intent.agent_id:
+            return self._build_result(
+                False,
+                "cancel_listing",
+                "not_seller",
+                event_payload=base_payload,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        listing.status = "cancelled"
+        return self._build_result(
+            accepted=True,
+            action_type="cancel_listing",
+            reason="accepted",
+            event_payload={
+                "agent_id": intent.agent_id,
+                "location_id": location_id,
+                "listing_id": listing.id,
+                "asset_id": listing.asset_id,
+            },
+            rule_evaluation=rule_evaluation,
+            governance_execution=governance_execution,
+        )
+
+    def _resolve_buy_listing(
+        self,
+        world: WorldState,
+        intent: ActionIntent,
+        *,
+        rule_evaluation: RuleEvaluationResult | None,
+        governance_execution: GovernanceExecutionResult | None,
+    ) -> ActionResult:
+        agent = world.get_agent(intent.agent_id)
+        location_id = agent.location_id if agent else None
+        base_payload = {
+            "agent_id": intent.agent_id,
+            "location_id": location_id,
+            **intent.payload,
+        }
+
+        def reject(reason: str) -> ActionResult:
+            return self._build_result(
+                False,
+                "buy_listing",
+                reason,
+                event_payload=dict(base_payload),
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+
+        listing_id = intent.payload.get("listing_id")
+        listing = world.get_listing(listing_id) if isinstance(listing_id, str) else None
+        if listing is None:
+            return reject("listing_not_found")
+        if listing.status != "open":
+            return reject("listing_not_open")
+        if listing.seller_agent_id == intent.agent_id:
+            return reject("cannot_buy_own_listing")
+        price_cents = listing.asking_price_cents
+        balance = world.economic_balances.get(intent.agent_id, 0)
+        if balance < price_cents:
+            return reject("insufficient_funds")
+        asset = world.get_asset(listing.asset_id)
+        if asset is None:
+            return reject("asset_not_found")
+
+        # In-memory settlement keeps same-tick races first-come-first-served;
+        # the durable settlement rides the tick transaction (MarketPersistence).
+        listing.status = "sold"
+        listing.buyer_agent_id = intent.agent_id
+        listing.sold_tick = world.current_tick + 1
+        listing.sold_price_cents = price_cents
+        asset.owner_agent_id = intent.agent_id
+        world.economic_balances[intent.agent_id] = balance - price_cents
+        world.economic_balances[listing.seller_agent_id] = (
+            world.economic_balances.get(listing.seller_agent_id, 0) + price_cents
+        )
+        return self._build_result(
+            accepted=True,
+            action_type="buy_listing",
+            reason="accepted",
+            event_payload={
+                "agent_id": intent.agent_id,
+                "location_id": location_id,
+                "listing_id": listing.id,
+                "asset_id": asset.id,
+                "asset_kind": asset.kind,
+                "asset_location_id": asset.location_id,
+                "seller_agent_id": listing.seller_agent_id,
+                "price_cents": price_cents,
             },
             rule_evaluation=rule_evaluation,
             governance_execution=governance_execution,

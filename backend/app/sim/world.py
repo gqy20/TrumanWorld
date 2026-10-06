@@ -11,7 +11,7 @@ from app.scenario.embodiment_config import (
     SocialSpatialConfig,
 )
 from app.sim.activity import ActivityInstance, ActivityStepInstance, create_activity
-from app.sim.movement import AgentMovementState, create_agent_movement
+from app.sim.movement import DEFAULT_MOVEMENT_SPEED, AgentMovementState, create_agent_movement
 from app.sim.world_map import WorldMapTopology, build_world_map
 
 
@@ -24,6 +24,34 @@ class LocationState:
     location_type: str | None = None
     x: int | None = None
     y: int | None = None
+
+
+@dataclass
+class AssetState:
+    """In-memory mirror of an Asset row for resolver validation (Economy M2)."""
+
+    id: str
+    kind: str
+    name: str
+    owner_agent_id: str | None = None
+    location_id: str | None = None
+    attributes: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ListingState:
+    """In-memory mirror of a MarketListing row; resolver mutates status on
+    accept so same-tick double buys settle first-come-first-served."""
+
+    id: str
+    asset_id: str
+    seller_agent_id: str
+    asking_price_cents: int
+    status: str = "open"
+    created_tick: int = 0
+    sold_tick: int | None = None
+    sold_price_cents: int | None = None
+    buyer_agent_id: str | None = None
 
 
 @dataclass
@@ -128,6 +156,9 @@ class WorldState:
         world_seed: int = 0,
         social_spatial_config: SocialSpatialConfig | None = None,
         location_zone_ids: dict[str, str] | None = None,
+        assets: dict[str, AssetState] | None = None,
+        market_listings: dict[str, ListingState] | None = None,
+        economic_balances: dict[str, int] | None = None,
     ) -> None:
         self.current_time = current_time
         self.current_tick = current_tick
@@ -146,6 +177,9 @@ class WorldState:
         self.world_seed = world_seed
         self.social_spatial_config = social_spatial_config
         self.location_zone_ids = location_zone_ids or {}
+        self.assets = assets or {}
+        self.market_listings = market_listings or {}
+        self.economic_balances = economic_balances or {}
         self._pending_activity_transitions: list[ActivityTransition] = []
         self._reconcile_resource_claims()
 
@@ -305,6 +339,29 @@ class WorldState:
         destination.occupants.add(agent_id)
         agent.location_id = destination_id
 
+    def get_asset(self, asset_id: str) -> AssetState | None:
+        return self.assets.get(asset_id)
+
+    def get_listing(self, listing_id: str) -> ListingState | None:
+        return self.market_listings.get(listing_id)
+
+    def open_listing_for_asset(self, asset_id: str) -> ListingState | None:
+        for listing in self.market_listings.values():
+            if listing.asset_id == asset_id and listing.status == "open":
+                return listing
+        return None
+
+    def movement_speed_multiplier(self, agent_id: str) -> float:
+        """Owned cars raise movement speed: base x (1 + max speed_bonus)."""
+        bonus = 0.0
+        for asset in self.assets.values():
+            if asset.kind != "car" or asset.owner_agent_id != agent_id:
+                continue
+            value = asset.attributes.get("speed_bonus")
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                bonus = max(bonus, float(value))
+        return 1.0 + bonus
+
     def start_agent_movement(
         self,
         agent_id: str,
@@ -325,6 +382,7 @@ class WorldState:
             agent_id=agent_id,
             from_location_id=origin_id,
             to_location_id=destination_id,
+            speed=DEFAULT_MOVEMENT_SPEED * self.movement_speed_multiplier(agent_id),
             # Intents are committed by the tick that advance_tick() is about to publish.
             # Aligning the movement interval with that public tick keeps a fresh snapshot
             # at progress 0 instead of making the client skip the first half of the route.

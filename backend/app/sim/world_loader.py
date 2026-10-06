@@ -11,16 +11,20 @@ from app.scenario.embodiment_config import (
 from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
 from app.sim.agent_snapshot_builder import build_agent_relationship_contexts, build_agent_snapshots
 from app.sim.context import get_run_world_effects, get_run_world_time, load_active_conversations
+from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
 from app.sim.location_utils import resolve_agent_location_id
 from app.sim.movement import AgentMovementState
 from app.sim.activity import ActivityInstance
 from app.sim.types import AgentDecisionSnapshot
-from app.sim.world import AgentState, LocationState, WorldState
+from app.sim.world import AgentState, AssetState, ListingState, LocationState, WorldState
 from app.sim.world_map import build_authoritative_world_map
 from app.store.repositories import (
+    AgentEconomicStateRepository,
     AgentRepository,
+    AssetRepository,
     EventRepository,
     LocationRepository,
+    MarketListingRepository,
     RunRepository,
 )
 
@@ -110,6 +114,42 @@ async def load_tick_data(
         run_id=run_id,
         agents=agents,
     )
+
+    # Economy M2: assets / listings / balances are resolver inputs; agents
+    # without an economic row yet hold the standard seed capital (the same
+    # amount ensure_economic_state will credit during this tick's settlement).
+    asset_rows = await AssetRepository(session).list_for_run(run_id)
+    assets = {
+        row.id: AssetState(
+            id=row.id,
+            kind=row.kind,
+            name=row.name,
+            owner_agent_id=row.owner_agent_id,
+            location_id=row.location_id,
+            attributes=dict(row.attributes_json or {}),
+        )
+        for row in asset_rows
+    }
+    listing_rows = await MarketListingRepository(session).list_open_and_recent_sold(run_id)
+    market_listings = {
+        row.id: ListingState(
+            id=row.id,
+            asset_id=row.asset_id,
+            seller_agent_id=row.seller_agent_id,
+            asking_price_cents=row.asking_price_cents,
+            status=row.status,
+            created_tick=row.created_tick,
+            sold_tick=row.sold_tick,
+            sold_price_cents=row.sold_price_cents,
+            buyer_agent_id=row.buyer_agent_id,
+        )
+        for row in listing_rows
+    }
+    economic_balances: dict[str, int] = {}
+    for row in await AgentEconomicStateRepository(session).list_for_run(run_id):
+        economic_balances[row.agent_id] = row.cash_cents
+    for agent in agents:
+        economic_balances.setdefault(agent.id, DEFAULT_SEED_CAPITAL_CENTS)
     active_conversations = await load_active_conversations(
         event_repo=EventRepository(session),
         run_id=run_id,
@@ -138,6 +178,9 @@ async def load_tick_data(
             for zone in (spatial_manifest.zones if spatial_manifest else [])
         },
         world_seed=run.world_seed or 0,
+        assets=assets,
+        market_listings=market_listings,
+        economic_balances=economic_balances,
         **resolve_sleep_config_for_scenario(run.scenario_type),
     )
 

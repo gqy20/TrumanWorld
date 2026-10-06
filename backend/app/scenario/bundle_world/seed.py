@@ -13,7 +13,7 @@ from app.scenario.runtime.world_config import load_world_config
 from app.scenario.runtime_config import build_runtime_role_semantics
 from app.sim.mental_state import MENTAL_STATE_KEY, build_seed_mental_state
 from app.sim.context import DEFAULT_WORLD_START_TIME
-from app.store.models import Agent, Location, Relationship
+from app.store.models import Agent, Asset, Location, Relationship
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -220,10 +220,56 @@ class BundleWorldSeedBuilder:
             metadata["world_start_time"] = _get_world_start_time_iso(self.scenario_id)
             run.metadata_json = metadata
 
+        assets = self._build_assets(run_id, locations, agents)
+
         self.session.add_all(list(locations.values()))
         await self.session.flush()
         self.session.add_all(list(agents.values()))
         await self.session.flush()
         if relationships:
             self.session.add_all(relationships)
+        if assets:
+            self.session.add_all(assets)
         await self.session.commit()
+
+    def _build_assets(
+        self,
+        run_id: str,
+        locations: dict[str, Location],
+        agents: dict[str, Agent],
+    ) -> list[Asset]:
+        """Build initial assets from the world config `assets:` section.
+
+        Ownership and location are resolved through the same id maps as agents;
+        a missing owner leaves the asset unowned (initial market supply).
+        """
+        asset_configs = _get_world_config(self.scenario_id).get("assets", [])
+        location_id_map = _get_location_id_map(self.scenario_id)
+        assets: list[Asset] = []
+        for asset_config in asset_configs:
+            id_suffix = asset_config.get("id_suffix")
+            if not isinstance(id_suffix, str):
+                continue
+            attributes = asset_config.get("attributes")
+            owner_config = asset_config.get("owner")
+            owner = agents.get(owner_config) if isinstance(owner_config, str) else None
+            location_suffix = asset_config.get("location")
+            location_id = (
+                self._resolve_location_id(run_id, location_suffix, location_id_map)
+                if isinstance(location_suffix, str)
+                else None
+            )
+            assets.append(
+                Asset(
+                    id=f"{run_id}-{id_suffix}",
+                    run_id=run_id,
+                    kind=str(asset_config.get("kind") or "shop"),
+                    name=str(asset_config.get("name") or id_suffix),
+                    owner_agent_id=owner.id if owner is not None else None,
+                    location_id=location_id,
+                    attributes_json=attributes if isinstance(attributes, dict) else {},
+                    acquired_tick=0,
+                    acquisition_reason="seed",
+                )
+            )
+        return assets

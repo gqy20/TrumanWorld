@@ -645,6 +645,41 @@ class EconomicEffectLogResponse(BaseModel):
     created_at: datetime = Field(..., description="创建时间")
 
 
+class MarketAssetResponse(BaseModel):
+    id: str = Field(..., description="资产 ID")
+    kind: str = Field(..., description="资产类型 (house/car/shop)")
+    name: str = Field(..., description="资产名称")
+    owner_agent_id: str | None = Field(None, description="拥有者 agent ID (null=无主)")
+    location_id: str | None = Field(None, description="空间锚点 location ID")
+    attributes: dict = Field(default_factory=dict, description="类型专属属性")
+    acquired_tick: int | None = Field(None, description="获得时 tick")
+    acquisition_reason: str | None = Field(None, description="获得方式 (seed/purchase)")
+
+
+class MarketListingResponse(BaseModel):
+    id: str = Field(..., description="挂牌 ID")
+    asset_id: str = Field(..., description="资产 ID")
+    asset_kind: str | None = Field(None, description="资产类型")
+    asset_name: str | None = Field(None, description="资产名称")
+    seller_agent_id: str = Field(..., description="卖方 agent ID")
+    asking_price_cents: int = Field(..., description="要价（整数分）")
+    asking_price: float = Field(..., description="要价（货币单位）")
+    status: str = Field(..., description="open / sold / cancelled")
+    created_tick: int = Field(..., description="挂牌 tick")
+    sold_tick: int | None = Field(None, description="成交 tick")
+    sold_price_cents: int | None = Field(None, description="成交价（整数分）")
+    sold_price: float | None = Field(None, description="成交价（货币单位）")
+    buyer_agent_id: str | None = Field(None, description="买方 agent ID")
+
+
+class RunMarketResponse(BaseModel):
+    run_id: str = Field(..., description="运行 ID")
+    assets: list[MarketAssetResponse] = Field(default_factory=list, description="全部资产")
+    listings: list[MarketListingResponse] = Field(
+        default_factory=list, description="挂牌与成交历史"
+    )
+
+
 class EconomicEffectLogsResponse(BaseModel):
     run_id: str = Field(..., description="运行 ID")
     agent_id: str | None = Field(None, description="Agent ID (可选)")

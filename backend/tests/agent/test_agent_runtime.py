@@ -119,7 +119,15 @@ def test_runtime_prepare_reactor(runtime: AgentRuntime):
 
     assert invocation.task == "reactor"
     assert invocation.context["event"]["target"] == "bob"
-    assert invocation.allowed_actions == ["move", "talk", "work", "rest"]
+    assert invocation.allowed_actions == [
+        "move",
+        "talk",
+        "work",
+        "rest",
+        "list_asset",
+        "cancel_listing",
+        "buy_listing",
+    ]
     assert invocation.context["role_context"]["perspective"] == "supporting_cast"
     assert "只能返回一个 JSON 对象" in invocation.prompt
     assert '"task": "reactor"' in invocation.prompt

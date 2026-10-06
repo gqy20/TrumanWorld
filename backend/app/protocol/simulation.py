@@ -97,6 +97,9 @@ ActionType: TypeAlias = Literal[
     "director_shutdown",
     "director_weather_change",
     "director_power_outage",
+    "list_asset",
+    "cancel_listing",
+    "buy_listing",
 ]
 RejectedActionEventType: TypeAlias = Literal[
     "move_rejected",
@@ -132,6 +135,9 @@ RejectedActionEventType: TypeAlias = Literal[
     "director_shutdown_rejected",
     "director_weather_change_rejected",
     "director_power_outage_rejected",
+    "list_asset_rejected",
+    "cancel_listing_rejected",
+    "buy_listing_rejected",
 ]
 EventType: TypeAlias = ActionType | RejectedActionEventType | Literal["speech"]
 DirectorSceneGoal: TypeAlias = Literal[

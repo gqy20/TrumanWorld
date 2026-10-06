@@ -152,7 +152,10 @@ class DefaultAgentContextPolicy:
 
 class DefaultAllowedActionsPolicy:
     def __init__(self, *, actions: list[str] | None = None) -> None:
-        self._actions = list(actions or ["move", "talk", "work", "rest"])
+        self._actions = list(
+            actions
+            or ["move", "talk", "work", "rest", "list_asset", "cancel_listing", "buy_listing"]
+        )
 
     def configure_runtime(self, agent_runtime) -> None:
         agent_runtime.configure_allowed_actions(self.allowed_actions())
@@ -164,7 +167,17 @@ class DefaultAllowedActionsPolicy:
 class EmbodiedAllowedActionsPolicy(DefaultAllowedActionsPolicy):
     def __init__(self) -> None:
         super().__init__(
-            actions=["move", "talk", "work", "rest", "start_activity", "interrupt_activity"]
+            actions=[
+                "move",
+                "talk",
+                "work",
+                "rest",
+                "start_activity",
+                "interrupt_activity",
+                "list_asset",
+                "cancel_listing",
+                "buy_listing",
+            ]
         )
 
 

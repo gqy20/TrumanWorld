@@ -83,7 +83,15 @@ class AgentRuntime:
         self.prompt_loader = prompt_loader or PromptLoader()
         self._connection_pool = connection_pool
         self._cognition_registry = cognition_registry
-        self._allowed_actions = ["move", "talk", "work", "rest"]
+        self._allowed_actions = [
+            "move",
+            "talk",
+            "work",
+            "rest",
+            "list_asset",
+            "cancel_listing",
+            "buy_listing",
+        ]
         self.backend = backend or self._build_default_backend()
 
     def configure_allowed_actions(self, allowed_actions: list[str]) -> None:

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sim.economic_persistence import EconomicPersistence
 from app.sim.event_utils import build_event
+from app.sim.market_persistence import MarketPersistence
 from app.sim.governance_persistence import GovernancePersistence
 from app.sim.memory_persistence import MemoryPersistence
 from app.sim.relationship_persistence import RelationshipPersistence
@@ -46,6 +47,7 @@ class PersistenceManager:
         self.location_repo = LocationRepository(session)
         self.event_repo = EventRepository(session)
         self.economic_persistence = EconomicPersistence(session)
+        self.market_persistence = MarketPersistence(session)
         self.governance_persistence = GovernancePersistence(session)
         self.memory_persistence = MemoryPersistence(session)
         self.relationship_persistence = RelationshipPersistence(session)
@@ -118,6 +120,9 @@ class PersistenceManager:
             persisted = await self.event_repo.add_many(events)
             await self.persist_tick_governance_records(run_id, persisted)
             await self.persist_tick_governance_cases(run_id, result, world)
+            # Market settles BEFORE consumption so purchases clear against the
+            # balances the resolver validated (FEATURE_ECONOMY.md §4.3).
+            await self.persist_tick_market_state(run_id, result, world)
             await self.persist_tick_economic_state(run_id, result, world)
             await self.persist_tick_memories(run_id, persisted)
             await self.persist_tick_relationships(run_id, persisted)
@@ -134,6 +139,14 @@ class PersistenceManager:
         world: WorldState,
     ) -> None:
         await self.governance_persistence.persist_tick_governance_cases(run_id, result, world)
+
+    async def persist_tick_market_state(
+        self,
+        run_id: str,
+        result: TickResult,
+        world: WorldState,
+    ) -> None:
+        await self.market_persistence.persist_tick_market_state(run_id, result, world)
 
     async def persist_tick_economic_state(
         self,

@@ -16,6 +16,7 @@ from app.store.repository_modules.governance import (
 )
 from app.store.repository_modules.llm_calls import LlmCallRepository
 from app.store.repository_modules.locations import LocationRepository
+from app.store.repository_modules.market import AssetRepository, MarketListingRepository
 from app.store.repository_modules.memories import MemoryRepository
 from app.store.repository_modules.relationships import RelationshipRepository
 from app.store.repository_modules.runs import RunRepository
@@ -24,6 +25,7 @@ from app.store.repository_modules.world_stats import WorldStatsRepository
 __all__ = [
     "AgentEconomicStateRepository",
     "AgentRepository",
+    "AssetRepository",
     "DirectorDirectiveRepository",
     "DirectorMemoryRepository",
     "EconomicEffectLogRepository",
@@ -34,6 +36,7 @@ __all__ = [
     "LedgerEntryRepository",
     "LlmCallRepository",
     "LocationRepository",
+    "MarketListingRepository",
     "MemoryRepository",
     "RelationshipRepository",
     "RunRepository",

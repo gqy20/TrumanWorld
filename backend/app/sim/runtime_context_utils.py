@@ -112,6 +112,9 @@ def build_agent_world_context(
     mental_state_summary = derive_mental_state_summary(current_status)
     if mental_state_summary is not None:
         context["self_mental_state"] = mental_state_summary
+    market_summary = build_market_summary(world, agent_id)
+    if market_summary is not None:
+        context["market_summary"] = market_summary
     encounter_opportunity = extract_encounter_opportunity(
         recent_events=recent_events or [],
         self_agent_id=agent_id,
@@ -747,3 +750,55 @@ def _derive_available_actions(
         actions.append("work")
 
     return actions
+
+
+def build_market_summary(world: WorldState, agent_id: str | None) -> dict[str, object] | None:
+    """市场经济摘要（Economy M2）：我的资产/现金 + 在售挂牌 + 近期成交。
+
+    无资产且无挂牌时返回 None（economy-off / 旧 run 上下文零膨胀）。
+    挂牌按要价升序取前 5，成交按 tick 降序取前 3；价格为货币单位 float。
+    """
+    if not world.assets and not world.market_listings:
+        return None
+    my_assets = [
+        {"id": asset.id, "kind": asset.kind, "name": asset.name}
+        for asset in sorted(world.assets.values(), key=lambda item: item.id)
+        if asset.owner_agent_id == agent_id
+    ]
+    open_listings = [
+        listing for listing in world.market_listings.values() if listing.status == "open"
+    ]
+    open_listings.sort(key=lambda listing: (listing.asking_price_cents, listing.id))
+    listing_summaries = []
+    for listing in open_listings[:5]:
+        asset = world.assets.get(listing.asset_id)
+        listing_summaries.append(
+            {
+                "listing_id": listing.id,
+                "asset_id": listing.asset_id,
+                "asset_kind": asset.kind if asset else None,
+                "asset_name": asset.name if asset else None,
+                "asking_price": listing.asking_price_cents / 100,
+                "seller_agent_id": listing.seller_agent_id,
+            }
+        )
+    sold = [listing for listing in world.market_listings.values() if listing.status == "sold"]
+    sold.sort(key=lambda listing: listing.sold_tick or 0, reverse=True)
+    recent_sales = []
+    for listing in sold[:3]:
+        asset = world.assets.get(listing.asset_id)
+        recent_sales.append(
+            {
+                "asset_kind": asset.kind if asset else None,
+                "asset_name": asset.name if asset else None,
+                "price": (listing.sold_price_cents or 0) / 100,
+                "tick": listing.sold_tick,
+            }
+        )
+    balance_cents = world.economic_balances.get(agent_id or "", 0)
+    return {
+        "my_cash": balance_cents / 100,
+        "my_assets": my_assets,
+        "open_listings": listing_summaries,
+        "recent_sales": recent_sales,
+    }

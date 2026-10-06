@@ -145,6 +145,44 @@ class PromptLoader:
                 lines.append(need_line)
             lines.append("")
 
+        market_summary = world.get("market_summary")
+        if isinstance(market_summary, dict):
+            lines.extend(
+                [
+                    "# 市场",
+                    "资产可以挂牌出售或购买；价格由居民自主设定，你的现金有限，交易前先核对余额。",
+                ]
+            )
+            my_cash = market_summary.get("my_cash")
+            if isinstance(my_cash, int | float):
+                lines.append(f"- 你的现金: {my_cash}")
+            my_assets = market_summary.get("my_assets")
+            if isinstance(my_assets, list) and my_assets:
+                owned = ", ".join(
+                    f"{item.get('name')}({item.get('kind')})"
+                    for item in my_assets[:5]
+                    if isinstance(item, dict)
+                )
+                lines.append(f"- 你的资产: {owned}")
+            open_listings = market_summary.get("open_listings")
+            if isinstance(open_listings, list) and open_listings:
+                lines.append(f"- 当前在售 {len(open_listings)} 项:")
+                for item in open_listings[:3]:
+                    if isinstance(item, dict):
+                        label = item.get("asset_name") or item.get("asset_kind") or "资产"
+                        lines.append(
+                            f"  - {label}: {item.get('asking_price')} (卖方 {item.get('seller_agent_id')}, 挂牌 {item.get('listing_id')})"
+                        )
+            recent_sales = market_summary.get("recent_sales")
+            if isinstance(recent_sales, list) and recent_sales:
+                sales = "; ".join(
+                    f"{item.get('asset_name') or item.get('asset_kind')} 成交 {item.get('price')}"
+                    for item in recent_sales[:3]
+                    if isinstance(item, dict)
+                )
+                lines.append(f"- 近期成交: {sales}")
+            lines.append("")
+
         pending_reply = world.get("pending_reply")
         if isinstance(pending_reply, dict):
             lines.extend(

@@ -16,7 +16,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 当前基线：
 
-- 后端全量测试通过：`870 passed, 9 deselected`（含经济账本 M1 与需求层 N1/N2 测试）。
+- 后端全量测试通过：`897 passed, 9 deselected`（含经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
 - 前端全量测试最近通过：`59 suites / 287 tests passed`。
 - 前端全量测试最近通过：`57 suites / 280 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
@@ -108,7 +108,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 阶段（M1–M4 详见特性文档）：
 
 - M1：账本与守恒——`ledger_entries` + cash 整数分迁移 + 转账语义重构 + 守恒断言测试。玩法不变，纯地基。（已完成，`feat(sim): add ledger with transfer semantics`；settled 语义保住"现金不为负"既有行为，`cash` float property 保 API 零改动）
-- M2：资产与市场——`assets` / `market_listings` + `list/cancel/buy` 确定性动作 + home 锚点 + 车速度系数 + 前端资产卡。
+- M2：资产与市场——`assets` / `market_listings` + `list/cancel/buy` 确定性动作 + home 锚点 + 车速度系数 + 前端资产卡。（后端已完成，`feat(sim): add asset ownership and market listings`；结算排在消费之前保证余额一致，购房更新 home_location_id 列并派生 housing_security，market_summary 注入决策上下文；前端资产卡/市场视图随后补）
 - M3：企业与雇佣——`businesses` / `employments` + work activity 接企业账户 + 工资闭环 + 消费改流 + 职位阶梯与日界晋升。
 - M4：指标与调优——run_quality 经济指标组 + 导演经济事件（税收/补贴）+ 对照 run 与调参。
 
@@ -187,7 +187,8 @@ P0:
 
 P1:
 
-- 启动 Phase 9 经济 M2（资产与市场）：需求层 N1/N2 已落地，动机侧接口（dominant_need 上下文注入）就绪，M2 前置已解除。
+- 经济 M2 前端收尾（agent 详情资产卡 + 市场挂牌视图，消费 `GET /runs/{run_id}/market`），随后启动 M3（企业与雇佣）。
+- 经济 M2 落地后跑一轮带市场的观察 run：验证挂牌/成交是否自然出现，为 M4 对照积累基线。
 - Phase 9 经济 M2 的启动前置已就绪：需求层范围评审完成（2026-10-06），住房/食物需求与买房/消费的动机接口定案为"经济调制只读 + dominant_need 上下文注入"；M2 等 N2 完成后开工。
 - 继续观察 day boundary 是否需要独立重试任务。
 

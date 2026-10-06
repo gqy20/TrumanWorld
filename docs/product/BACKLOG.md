@@ -44,7 +44,8 @@
 - [ ] **P1: 对象经济系统（Phase 9，已立项待评审，设计：[FEATURE_ECONOMY.md](FEATURE_ECONOMY.md)）**
   - 目标：从费率制标量经济升级为账本 / 资产 / 市场 / 企业四层对象经济；LLM 只出意图，算术与合法性由确定性代码守恒
   - [x] M1: 账本与守恒 - `ledger_entries` + cash 整数分迁移 + 转账语义重构 + 守恒断言测试（纯地基，玩法不变；已落地 2026-10-06）
-  - [ ] M2: 资产与市场 - `assets` / `market_listings` + `list/cancel/buy` 确定性动作 + home 锚点 + 车速度系数 + 前端资产卡
+  - [x] M2: 资产与市场（后端）- `assets` / `market_listings` + `list/cancel/buy` 确定性动作 + home 锚点 + 车速度系数 + market_summary 注入 + seed 初始资产 + `GET /runs/{id}/market`（已落地 2026-10-06）
+  - [ ] M2 前端收尾: agent 详情资产卡 + 市场挂牌视图（消费 market 端点）
   - [ ] M3: 企业与雇佣 - `businesses` / `employments` + work 接企业账户 + 工资闭环 + 消费改流 + 职位阶梯与日界晋升
   - [ ] M4: 指标与调优 - run_quality 经济指标组（基尼 / 工资方差 / 换手率 / 因果链长度）+ 导演经济事件 + 对照 run
   - 依赖与耦合：M2 启动前置的需求层范围评审已完成（2026-10-06，[FEATURE_NEEDS.md](FEATURE_NEEDS.md)），M2 等需求层 N2 上下文注入完成后开工；消化本文件"前端治理/经济能力"P1 中的 economic summary 欠账

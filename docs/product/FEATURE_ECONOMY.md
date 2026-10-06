@@ -92,7 +92,7 @@ acquired_tick / acquisition_reason
 
 双向锚定原则：**每个资产有空间锚点（`asset.location_id`），每个可拥有的空间单元有经济主人**。
 
-- **房子**：`kind=house` 绑定住宅 location（seed 时从 spatial manifest 的住宅 plot 生成，地块有限 → 地价稀缺性天然成立）。购买成功后写 `Agent.status["home_location_id"]`（沿用 status JSON，无 Agent 迁移），planner 晨间规划以此为出发/回归锚点，movement 通勤距离自动变化。`housing_security` 改为派生值：住在自己拥有（或按期付租，租赁后置）的房产 = 1.0，无房且租金断供 → 衰减。
+- **房子**：`kind=house` 绑定住宅 location（seed 时从 spatial manifest 的住宅 plot 生成，地块有限 → 地价稀缺性天然成立）。购买成功后更新既有的 `Agent.home_location_id` 列（实现修正：该列本就存在，无需 status JSON 间接层，planner / 移动回退链路自动读取），planner 晨间规划以此为出发/回归锚点，movement 通勤距离自动变化。`housing_security` 改为派生值：住在自己拥有（或按期付租，租赁后置）的房产 = 1.0，无房且租金断供 → 衰减。
 - **车**：`kind=car`，拥有者生效速度系数 `effective_speed = base_speed × (1 + speed_bonus)`（movement 已是 per-agent speed，接线点为速度解析处）；`location_id` 随主人移动更新，停放位置可供前端渲染（渲染本身未排期，见 §7）。
 - 所有权转移 = ledger 记录（钱转卖方）+ `owner_agent_id` 更新 + 事件写入，三者同一 tick 事务，任一失败整体回滚（对齐 `test_tick_event_writer.py` 既有约定）。
 
@@ -168,7 +168,7 @@ employments: id / run_id / business_id / agent_id / position_id
 | 阶段 | 内容 | 行为变化 |
 |------|------|----------|
 | M1 账本 | `ledger_entries` + cash→整数分迁移 + `EconomicStateService` 转账语义重构 + 守恒断言测试 | 玩法不变；钱的流动可审计、可回放 |
-| M2 资产与市场 | `assets` + `market_listings` + `list/cancel/buy` 动作 + home 锚点 + 车速度系数 + `housing_security` 派生化 + 市场摘要注入 + 前端资产卡 | 最小涌现单元："有人买了房 / 买了车"成为可观察事实 |
+| M2 资产与市场 | `assets` + `market_listings` + `list/cancel/buy` 动作 + home 锚点 + 车速度系数 + `housing_security` 派生化 + 市场摘要注入 + 前端资产卡（后端已落地 2026-10-06；前端资产卡/市场视图随后补） | 最小涌现单元："有人买了房 / 买了车"成为可观察事实 |
 | M3 企业与雇佣 | `businesses` + `employments` + work activity 接企业账户 + 工资闭环 + 消费改流 + 职位阶梯与日界晋升 + business 视图 | 经济闭环成型：破产 / 失业 / 晋升 / 职场政治成为可能 |
 | M4 指标与调优 | run_quality 经济指标组 + 导演经济事件（税收 / 补贴 / 利率）+ 对照 run 与调参 | 从"能交易"到"有宏观现象"，且可度量 |
 
