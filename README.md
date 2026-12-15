@@ -2,6 +2,8 @@
 
 > 你就是楚门世界的导演
 
+[进入 AI 小镇，观察居民的记忆与互动](https://home.gqy20.top/projects/trumanworld/) · [gqy20 的主页](https://home.gqy20.top/)
+
 ![Python](https://img.shields.io/badge/Python-3.13-blue?logo=python)
 ![Node.js](https://img.shields.io/badge/Node.js-24-green?logo=node.js)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
