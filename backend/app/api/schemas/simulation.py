@@ -251,6 +251,9 @@ class RuleEvaluationResponse(BaseModel):
     primary_rule_id: str | None = Field(None, description="主裁决规则 ID")
     reason: str | None = Field(None, description="规则裁决原因")
     matched_rule_ids: list[str] = Field(default_factory=list, description="命中的规则 ID 列表")
+    matched_overlay_ids: list[str] = Field(
+        default_factory=list, description="命中的动态规则 overlay ID 列表"
+    )
 
 
 class TimelineEventResponse(BaseModel):

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infra.logging import get_logger
 from app.scenario.factory import create_scenario
 from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
+from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.llm_call_writer import LlmCallWriter
 from app.sim.persistence import PersistenceManager
 from app.store.repositories import DirectorDirectiveRepository
@@ -57,6 +58,15 @@ class IsolatedTickRunner:
                 run_id=run_id,
                 scenario=scenario,
             )
+            if bool((loaded.run.metadata_json or {}).get("dynamic_rules_enabled")):
+                active_rule_overlays = list(
+                    await DynamicRuleService(read_session).overlays.list_active(
+                        run_id,
+                        loaded.run.current_tick,
+                    )
+                )
+            else:
+                active_rule_overlays = []
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=load_tick_data duration_ms=%s "
             "agent_count=%s",
@@ -112,10 +122,16 @@ class IsolatedTickRunner:
             world=loaded.world,
             current_tick=loaded.run.current_tick,
             intents=intents,
+            rule_overlays=active_rule_overlays,
         )
 
         persist_started_at = perf_counter()
         async with AsyncSession(engine, expire_on_commit=False) as write_session:
+            if bool((loaded.run.metadata_json or {}).get("dynamic_rules_enabled")):
+                await DynamicRuleService(write_session).expire_overlays(
+                    run_id,
+                    tick_no=loaded.run.current_tick,
+                )
             persistence = PersistenceManager(write_session)
             persisted_events = await persistence.persist_tick_results(
                 run_id,

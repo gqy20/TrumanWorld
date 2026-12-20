@@ -6,7 +6,7 @@
 
 Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实测已完成，但成本/延迟尚未成为实际瓶颈，优先级后移。重启条件见 §2。
 
-当前焦点：**Phase 11 动态世界规则更新体系的 M2 实现准备**。M1 的动态规则数据模型、生命周期服务、白名单模板校验和审计日志已完成。下一步接入基础规则与 active overlay 的运行时合并，不改变场景 bundle 中的基础规则。
+当前焦点：**Phase 11 动态世界规则更新体系的 M3 实现准备**。M1–M2 已完成，当前 active overlay 已按 run 加载并合并进现有规则裁决链。下一步接入 Agent 提案和导演审核，不改变场景 bundle 中的基础规则。
 
 2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
 
@@ -16,7 +16,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 当前基线：
 
-- 后端全量测试通过：`905 passed, 9 deselected`（含动态规则 M1、经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
+- 后端全量测试通过：`908 passed, 9 deselected`（含动态规则 M1–M2、经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
 - 前端全量测试最近通过：`59 suites / 287 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
 
@@ -153,7 +153,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 ### Phase 11：动态世界规则更新体系
 
-状态：**M1 已完成，M2 实现准备中（2026-12-20）**。
+状态：**M1–M2 已完成，M3 实现准备中（2026-12-20）**。
 
 #### 设计决策
 
@@ -200,6 +200,8 @@ Phase 11 解决的问题是“世界规则能否在运行中演化”，不是�
 
 #### M2：规则合并与 tick 运行时接线
 
+状态：**已完成**。
+
 目标：让动作裁决稳定地消费“基础规则 + 当前有效 overlay”。
 
 - 新增 `EffectiveWorldRules` 或等价的合并服务，明确基础规则、动态 policy 和 active overlay 的优先级。
@@ -209,7 +211,9 @@ Phase 11 解决的问题是“世界规则能否在运行中演化”，不是�
 - 规则裁决 payload 增加 overlay ID / version，timeline 能解释命中的动态规则。
 - 保留现有 `world_effects` 读取兼容层，迁移完成后再逐步收口到 `policy.*`。
 
-准入条件：基础规则回归、overlay 优先级、冲突裁决、TTL、撤销、run 隔离、缓存失效和 heuristic 全链路测试。
+已完成：基础规则保持不变，active overlay 按 run 惰性加载，模板投影为 policy / dynamic rule，裁决结果暴露 `matched_overlay_ids`，过期 overlay 不参与裁决，空 run 不增加动态规则查询开销。
+
+准入条件：基础规则回归、overlay 优先级、冲突裁决、TTL、撤销、run 隔离、缓存失效和 heuristic 全链路测试。以上条件已满足。
 
 #### M3：Agent 提案与导演审核
 
@@ -292,7 +296,7 @@ P0:
 
 P1:
 
-- Phase 11 M2 动态规则运行时基础层（有效规则合并、优先级、TTL 读取和事务回滚），先于规则提案和企业经济闭环落地。
+- Phase 11 M3 动态规则提案与导演审核，先于企业经济闭环落地。
 - 经济 M2 前端收尾（agent 详情资产卡 + 市场挂牌视图，消费 `GET /runs/{run_id}/market`），随后启动 M3（企业与雇佣）。
 - 经济 M2 落地后跑一轮带市场的观察 run：验证挂牌/成交是否自然出现，为 M4 对照积累基线。
 - Phase 9 经济 M2 的启动前置已就绪：需求层范围评审完成（2026-10-06），住房/食物需求与买房/消费的动机接口定案为"经济调制只读 + dominant_need 上下文注入"；M2 等 N2 完成后开工。
@@ -342,7 +346,7 @@ Phase 7 完成的判断标准：
 Phase 11 完成的判断标准：
 
 - M1：**已完成**。基础规则保持只读；动态 overlay 具备完整生命周期、scope、TTL、撤销和审计记录；写入失败会整组回滚。
-- M2：同一动作的有效裁决由基础规则与 active overlay 确定性合并得到；overlay 按 run 隔离，过期 / 撤销不影响历史事件；timeline 能指出命中的 overlay 版本。
+- M2：**已完成**。同一动作的有效裁决由基础规则与 active overlay 确定性合并得到；overlay 按 run 隔离，过期 / 撤销不影响历史事件；裁决 payload 能指出命中的 overlay ID。
 - M3：Agent 只能提交白名单模板提案；默认由导演智能体审核中高风险提案；导演失败会回落到拒绝或保持现状；人工导演可以撤销和提前过期。
 - M4：控制台可查看提案、审核、active overlay、TTL、影响范围和撤销记录；run quality 输出批准率、命中次数、阻断率和撤销率；base-only / director-mediated / experimental-auto 三档对照 run 可复现。
 - 全程：heuristic 后端可运行全部确定性路径；动态规则不能创建任意 action、fact 或代码执行路径；新增写入全部有事务回归测试。

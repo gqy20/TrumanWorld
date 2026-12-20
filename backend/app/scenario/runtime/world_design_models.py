@@ -64,6 +64,7 @@ class WorldDesignRuntimePackage(BaseModel):
     facts_schema_version: int = 1
     rule_schema_version: int = 1
     policy_schema_version: int = 1
+    active_overlay_ids: list[str] = Field(default_factory=list)
 
 
 class RuleEvaluationResult(BaseModel):
@@ -72,6 +73,7 @@ class RuleEvaluationResult(BaseModel):
     reason: str | None = None
     risk_level: str | None = None
     matched_rule_ids: list[str] = Field(default_factory=list)
+    matched_overlay_ids: list[str] = Field(default_factory=list)
     matched_tags: list[str] = Field(default_factory=list)
 
 

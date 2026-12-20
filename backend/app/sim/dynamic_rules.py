@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.store.models import Agent, RuleDecisionLog, RuleOverlay, RuleProposal
+from app.store.models import Agent, RuleDecisionLog, RuleOverlay, RuleProposal, SimulationRun
 from app.store.repositories import (
     RuleDecisionLogRepository,
     RuleOverlayRepository,
@@ -248,6 +248,12 @@ class DynamicRuleService:
             raise DynamicRuleError("overlay has expired before activation")
         overlay.status = "active"
         overlay.activated_tick = tick_no
+        run = await self.session.get(SimulationRun, overlay.run_id)
+        if run is not None:
+            run.metadata_json = {
+                **(run.metadata_json or {}),
+                "dynamic_rules_enabled": True,
+            }
         if overlay.proposal_id is not None:
             proposal = await self.proposals.get(overlay.proposal_id)
             if proposal is not None:

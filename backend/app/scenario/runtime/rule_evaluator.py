@@ -45,12 +45,21 @@ def evaluate_rules(
         reverse=True,
     )
     primary_rule = matched_rules[0]
+    matched_rule_ids = [rule.rule_id for rule in matched_rules]
+    matched_overlay_ids = sorted(
+        {
+            rule_id.split(":", 2)[1]
+            for rule_id in matched_rule_ids
+            if rule_id.startswith("dynamic_overlay:") and rule_id.count(":") >= 2
+        }
+    )
     return RuleEvaluationResult(
         decision=primary_rule.outcome.decision,
         primary_rule_id=primary_rule.rule_id,
         reason=primary_rule.outcome.reason,
         risk_level=primary_rule.outcome.risk_level,
-        matched_rule_ids=[rule.rule_id for rule in matched_rules],
+        matched_rule_ids=matched_rule_ids,
+        matched_overlay_ids=matched_overlay_ids,
         matched_tags=sorted(
             {tag for rule in matched_rules for tag in rule.tags + rule.outcome.tags}
         ),

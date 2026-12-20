@@ -22,6 +22,7 @@ from app.scenario.factory import create_scenario
 from app.sim.action_resolver import ActionIntent
 from app.sim.context import ContextBuilder
 from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
+from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.isolated_tick_runner import IsolatedTickRunner
 from app.sim.persistence import PersistenceManager
 from app.sim.runner import TickResult
@@ -229,6 +230,10 @@ class SimulationService:
                 world=world,
                 current_tick=run.current_tick,
                 intents=intents,
+                rule_overlays=await self._load_active_rule_overlays(
+                    run=run,
+                    tick_no=run.current_tick,
+                ),
             )
 
             await self._persist_tick_writes(
@@ -267,6 +272,13 @@ class SimulationService:
         reset_log_context(run_context_token)
         reset_log_context(context_token)
         return result
+
+    async def _load_active_rule_overlays(self, *, run: SimulationRun, tick_no: int) -> list[object]:
+        if not bool((run.metadata_json or {}).get("dynamic_rules_enabled")):
+            return []
+        service = DynamicRuleService(self._require_session_bound())
+        await service.expire_overlays(run.id, tick_no=tick_no)
+        return list(await service.overlays.list_active(run.id, tick_no))
 
     async def _persist_director_control(self, *, run_id, tick_no, result, plan) -> None:
         results = result.accepted + result.rejected
