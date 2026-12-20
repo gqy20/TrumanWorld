@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+import pytest
+from types import SimpleNamespace
+
+from app.director import rule_reviewer
+from app.director.rule_reviewer import DirectorRuleReviewer
+
+
+class FakeModel:
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+    async def ainvoke(self, _prompt):
+        return SimpleNamespace(content=self.content)
+
+
+def _proposal():
+    return SimpleNamespace(
+        template_id="location_shutdown",
+        parameters={"location_id": "cafe"},
+        scope={},
+        reason="temporary safety closure",
+        risk_level="low",
+        priority=10,
+        requested_start_tick=1,
+        requested_end_tick=10,
+    )
+
+
+@pytest.mark.asyncio
+async def test_director_rule_reviewer_parses_structured_decision(monkeypatch):
+    monkeypatch.setattr(
+        rule_reviewer,
+        "build_langgraph_chat_model",
+        lambda _settings: FakeModel('{"decision":"approve","reason":"bounded"}'),
+    )
+
+    result = await DirectorRuleReviewer(object()).review(_proposal())
+
+    assert result == {"decision": "approve", "reason": "bounded"}
+
+
+@pytest.mark.asyncio
+async def test_director_rule_reviewer_falls_back_on_invalid_response(monkeypatch):
+    monkeypatch.setattr(
+        rule_reviewer,
+        "build_langgraph_chat_model",
+        lambda _settings: FakeModel("not json"),
+    )
+
+    result = await DirectorRuleReviewer(object()).review(_proposal())
+
+    assert result["decision"] == "approve"
+    assert "fallback" in result["reason"]

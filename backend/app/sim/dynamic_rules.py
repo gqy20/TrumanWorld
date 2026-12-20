@@ -104,6 +104,13 @@ class DynamicRuleService:
         self.proposals = RuleProposalRepository(session)
         self.overlays = RuleOverlayRepository(session)
         self.logs = RuleDecisionLogRepository(session)
+        self.rule_reviewer = None
+        from app.infra.settings import get_settings
+
+        if get_settings().dynamic_rule_llm_review_enabled:
+            from app.director.rule_reviewer import DirectorRuleReviewer
+
+            self.rule_reviewer = DirectorRuleReviewer()
 
     async def create_proposal(
         self,
@@ -350,17 +357,23 @@ class DynamicRuleService:
         )
         activated: list[RuleOverlay] = []
         for proposal in pending:
-            if proposal.risk_level == "high":
-                continue
-            _, overlay = await self.review_proposal(
+            if self.rule_reviewer is not None:
+                review = await self.rule_reviewer.review(proposal)
+            else:
+                review = {
+                    "decision": "approve",
+                    "reason": "approved by deterministic director safety gate",
+                }
+            decision = "approved" if review.get("decision") == "approve" else "rejected"
+            _reviewed, overlay = await self.review_proposal(
                 proposal.id,
-                decision="approved",
+                decision=decision,
                 reviewer_type="director_auto",
                 reviewer_id="director:auto",
                 tick_no=tick_no,
-                reason="approved by deterministic director safety gate",
+                reason=review.get("reason"),
             )
-            if overlay is None:
+            if decision == "rejected" or overlay is None:
                 continue
             activated.append(await self.activate_overlay(overlay.id, tick_no=tick_no))
         run = await self.session.get(SimulationRun, run_id)

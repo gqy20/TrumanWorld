@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import types
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from app.infra.logging import get_logger
 from app.infra.settings import Settings
@@ -50,6 +51,10 @@ def build_langgraph_chat_model(
     if not resolved_model_name or not api_key:
         return None
 
+    wants_one_million_context = resolved_model_name.endswith("[1m]")
+    if wants_one_million_context:
+        resolved_model_name = resolved_model_name.removesuffix("[1m]")
+
     model_kwargs: dict[str, Any] = {
         "model": resolved_model_name,
         "api_key": api_key,
@@ -69,6 +74,20 @@ def build_langgraph_chat_model(
             model_kwargs["default_headers"] = {
                 "x-dashscope-session-cache": "enable",
             }
+
+    # OpenCode Go requires a routing session header for its Anthropic endpoint.
+    # Keep this transport detail in the shared model factory so agent and
+    # director calls use the same compatible configuration.
+    if (
+        provider == "anthropic"
+        and settings.llm_base_url
+        and "opencode.ai/inference/go" in settings.llm_base_url
+    ):
+        model_kwargs.setdefault("default_headers", {})["x-opencode-session"] = (
+            f"trumanworld-{uuid4().hex}"
+        )
+        if wants_one_million_context:
+            model_kwargs["default_headers"]["anthropic-beta"] = "context-1m-2025-08-07"
 
     try:
         if provider == "openai":
