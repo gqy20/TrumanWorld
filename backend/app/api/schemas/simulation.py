@@ -147,7 +147,15 @@ class SimulationSpeedRequest(BaseModel):
 
 class ManualActionRequest(BaseModel):
     agent_id: str = Field(..., min_length=1, description="执行动作的运行时 Agent ID")
-    action_type: Literal["move", "talk", "work", "rest", "start_activity", "interrupt_activity"]
+    action_type: Literal[
+        "move",
+        "talk",
+        "work",
+        "rest",
+        "start_activity",
+        "interrupt_activity",
+        "propose_rule",
+    ]
     target_location_id: str | None = None
     target_agent_id: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)

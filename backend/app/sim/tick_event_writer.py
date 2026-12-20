@@ -84,6 +84,7 @@ class TickEventWriter:
         session_info[transaction_depth_key] = previous_depth + 1
         try:
             persisted = list(await self.persistence.event_repo.add_many(events))
+            await self.persistence.persist_tick_rule_proposals(run_id, persisted)
             await self.persistence.persist_tick_memories(run_id, persisted)
             await self.persistence.persist_tick_relationships(run_id, persisted)
             await scenario.update_state_from_events(run_id, persisted)

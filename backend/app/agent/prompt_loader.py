@@ -43,6 +43,16 @@ class PromptLoader:
             if "start_activity" in allowed_actions
             else []
         )
+        rule_proposal_lines = (
+            [
+                "- propose_rule: 提议一条有范围和期限的动态世界规则，只在重复冲突、持续风险或明确的集体需求出现时使用",
+                "- propose_rule 的 payload 必须包含 template_id、parameters、scope、reason、risk_level、duration_ticks，可选 priority",
+                "- 只能使用 location_shutdown、power_outage、action_restriction 三种 template_id，提案不会立即生效，会由导演自动审核",
+                "- 如果 world_rules_summary 中同一 blocked_constraints 或 recent_rule_feedback 已重复出现，优先评估是否提出一条解决该问题的临时规则",
+            ]
+            if "propose_rule" in allowed_actions
+            else []
+        )
         lines = [
             base_prompt,
             "",
@@ -65,11 +75,12 @@ class PromptLoader:
             "- work: 在当前地点工作（仅在合理工作场景中使用）",
             "- rest: 休息/等待/日常活动",
             *embodied_action_lines,
+            *rule_proposal_lines,
             "",
             "# 输出约束",
             "- 只能返回一个 JSON 对象",
             "- 标准动作 JSON 仅可包含字段：`action_type`、`target_location_id`、`target_agent_id`、`message`、`payload`",
-            "- `action_type` 只能使用本场景允许的标准动作，不得发明新动作类型",
+            "- `action_type` 只能使用本场景允许的动作，不得发明新动作类型",
             "- 当 `action_type=move` 时，只能使用运行上下文中真实存在的地点 ID，不要编造别名、英文变体或不存在的地点",
             "- 当 `action_type=talk` 时，必须提供 `target_agent_id` 与 `message`（30-200 字的自然发言；会在执行层映射为 speech 事件）",
             *embodied_constraint_lines,

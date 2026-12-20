@@ -5,6 +5,7 @@ import pytest
 from app.sim.action_resolver import ActionIntent, ActionResolver, ActionResult
 from app.sim.persistence import PersistenceManager
 from app.sim.runner import TickResult
+from app.sim.tick_event_writer import TickEventWriter
 from app.sim.world import AgentState, LocationState, WorldState
 from app.store.models import Agent, SimulationRun, Location
 from app.store.repositories import RuleProposalRepository
@@ -130,3 +131,55 @@ async def test_accepted_proposal_event_becomes_pending_review_record(db_session)
     assert len(proposals) == 1
     assert proposals[0].status == "pending_review"
     assert proposals[0].proposer_agent_id == agent.id
+
+
+@pytest.mark.asyncio
+async def test_tick_event_writer_persists_rule_proposal_atomically(db_session):
+    run = SimulationRun(id="run-proposal-writer", name="Proposal writer", status="running")
+    location = Location(
+        id="proposal-writer-home",
+        run_id=run.id,
+        name="Home",
+        location_type="home",
+        capacity=2,
+    )
+    agent = Agent(id="proposal-writer-agent", run_id=run.id, name="Alice")
+    db_session.add_all([run, location, agent])
+    await db_session.commit()
+    result = TickResult(
+        tick_no=1,
+        world_time="2026-03-02T12:05:00",
+        tick_delta=1,
+        accepted=[
+            ActionResult(
+                True,
+                "propose_rule",
+                "proposal_submitted",
+                {
+                    "agent_id": agent.id,
+                    "location_id": location.id,
+                    "template_id": "power_outage",
+                    "parameters": {"location_id": location.id},
+                    "scope": {},
+                    "reason": "writer integration",
+                    "risk_level": "low",
+                    "priority": 0,
+                    "duration_ticks": 10,
+                },
+            )
+        ],
+        rejected=[],
+    )
+
+    class NoopScenario:
+        async def update_state_from_events(self, run_id, events):
+            return None
+
+    await TickEventWriter(db_session).persist(
+        run_id=run.id,
+        result=result,
+        scenario=NoopScenario(),
+    )
+    proposals = await RuleProposalRepository(db_session).list_for_run(run.id)
+    assert len(proposals) == 1
+    assert proposals[0].status == "pending_review"
