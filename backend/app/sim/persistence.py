@@ -140,6 +140,14 @@ class PersistenceManager:
                 continue
             payload = event.payload or {}
             duration_ticks = int(payload.get("duration_ticks", 12))
+            recent_proposals = await self.dynamic_rule_service.proposals.list_for_run(
+                run_id,
+                proposer_agent_id=event.actor_agent_id,
+                limit=20,
+            )
+            proposal_rate_limited = any(
+                item.created_tick >= event.tick_no - 288 for item in recent_proposals
+            )
             proposal = await self.dynamic_rule_service.create_proposal(
                 run_id=run_id,
                 created_tick=event.tick_no,
@@ -158,6 +166,15 @@ class PersistenceManager:
                 proposal.id,
                 tick_no=event.tick_no,
             )
+            if proposal_rate_limited:
+                await self.dynamic_rule_service.review_proposal(
+                    proposal.id,
+                    decision="rejected",
+                    reviewer_type="system",
+                    reviewer_id="proposal-rate-limit",
+                    tick_no=event.tick_no,
+                    reason="agent proposal limit reached for the current simulated day",
+                )
             created = True
         if created:
             run = await self.run_repo.get(run_id)
