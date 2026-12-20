@@ -200,7 +200,7 @@ export function VoxelCanvas({
       <Canvas
         orthographic
         frameloop="demand"
-        dpr={[1, 1.75]}
+        dpr={[1, 1.25]}
         shadows={{ type: THREE.PCFShadowMap }}
         gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
         camera={{ near: 0.1, far: 100, position: [10, 9, 10] }}
