@@ -317,7 +317,9 @@ async def advance_run_tick(
     session: AsyncSession = Depends(get_db_session),
 ) -> TickResponse:
     logger.info(f"Advancing tick for run {run_id}")
-    await get_required_run(session, run_id)
+    run = await get_required_run(session, run_id)
+    if run.status == "created":
+        run = await RunRepository(session).update_status(run, "paused")
 
     service = SimulationService(session)
     try:
@@ -361,6 +363,8 @@ async def execute_manual_action(
             code="RUN_MUST_BE_INACTIVE",
             context={"run_id": str(run_id), "status": run.status},
         )
+    if run.status == "created":
+        run = await RunRepository(session).update_status(run, "paused")
     agent = await session.get(Agent, payload.agent_id)
     if agent is None or agent.run_id != str(run_id):
         raise api_error(
