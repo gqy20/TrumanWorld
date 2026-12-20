@@ -607,6 +607,8 @@ def _inject_world_rules_summary(
     blocked_constraints: list[str] = []
     current_risks: list[str] = []
     recent_rule_feedback: list[str] = []
+    blocked_reason_counts: dict[str, int] = {}
+    blocked_reason_ticks: dict[str, list[int]] = {}
 
     world_effects = getattr(world, "world_effects", {}) or {}
     for effect in _iter_active_location_effects(
@@ -654,6 +656,12 @@ def _inject_world_rules_summary(
                 and governance_reason
             ):
                 blocked_constraints.append(governance_reason)
+                blocked_reason_counts[governance_reason] = (
+                    blocked_reason_counts.get(governance_reason, 0) + 1
+                )
+                tick_no = event.get("tick_no")
+                if isinstance(tick_no, int):
+                    blocked_reason_ticks.setdefault(governance_reason, []).append(tick_no)
             elif (
                 governance_decision in {"warn", "record_only"}
                 and isinstance(governance_reason, str)
@@ -681,6 +689,15 @@ def _inject_world_rules_summary(
             "current_risks": current_risks,
             "recent_rule_feedback": recent_rule_feedback,
         }
+        repeated = [reason for reason, count in blocked_reason_counts.items() if count >= 2]
+        if repeated:
+            primary_reason = repeated[0]
+            context["rule_proposal_opportunity"] = {
+                "reason": primary_reason,
+                "evidence_count": blocked_reason_counts[primary_reason],
+                "evidence_ticks": blocked_reason_ticks.get(primary_reason, [])[-5:],
+                "instruction": "consider a bounded temporary rule proposal",
+            }
 
 
 def _iter_active_location_effects(

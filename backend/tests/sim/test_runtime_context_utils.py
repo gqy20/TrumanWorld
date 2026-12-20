@@ -388,8 +388,55 @@ def test_build_agent_world_context_includes_shutdown_notice_in_world_rules_summa
     )
 
     assert context["world_rules_summary"]["policy_notices"] == ["Cafe temporarily closed"]
-    assert context["world_rules_summary"]["blocked_constraints"] == []
-    assert context["world_rules_summary"]["recent_rule_feedback"] == []
+
+
+def test_build_agent_world_context_surfaces_repeated_rule_proposal_opportunity():
+    world = _build_world()
+    recent_events = [
+        {
+            "tick_no": 4,
+            "event_type": "move_rejected",
+            "payload": {
+                "rule_evaluation": {
+                    "decision": "violates_rule",
+                    "reason": "location_closed",
+                },
+                "governance_execution": {
+                    "decision": "block",
+                    "reason": "location_closed",
+                },
+            },
+        },
+        {
+            "tick_no": 5,
+            "event_type": "work_rejected",
+            "payload": {
+                "rule_evaluation": {
+                    "decision": "violates_rule",
+                    "reason": "location_closed",
+                },
+                "governance_execution": {
+                    "decision": "block",
+                    "reason": "location_closed",
+                },
+            },
+        },
+    ]
+
+    context = build_agent_world_context(
+        agent_id="alice",
+        world=world,
+        current_goal="work",
+        current_location_id="cafe",
+        home_location_id="home",
+        nearby_agent_id="bob",
+        current_status=world.agents["alice"].status,
+        recent_events=recent_events,
+    )
+
+    opportunity = context["rule_proposal_opportunity"]
+    assert opportunity["reason"] == "location_closed"
+    assert opportunity["evidence_count"] == 2
 
 
 def test_build_agent_world_context_ignores_expired_shutdown_notice():

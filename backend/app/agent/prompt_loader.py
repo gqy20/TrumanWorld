@@ -68,6 +68,7 @@ class PromptLoader:
             "- 存在 world.encounter_opportunity 时，只在人物关系和当前任务值得时与 other_agent_id 交谈；否则保持原任务",
             "- 使用 world.conversation_state 和 conversation_diagnostics 推进话题，避免重复",
             "- recent_events 按事件历史理解，只引入与当前决策相关的信息",
+            "- 如果出现 rule_proposal_opportunity，先判断提案是否能解决重复制度问题；只有理由和模板匹配时才提出规则",
             "",
             "## 标准动作",
             "- move: 移动到指定地点（需提供 target_location_id，使用真实存在的地点 ID）",
