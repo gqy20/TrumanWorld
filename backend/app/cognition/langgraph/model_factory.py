@@ -51,10 +51,6 @@ def build_langgraph_chat_model(
     if not resolved_model_name or not api_key:
         return None
 
-    wants_one_million_context = resolved_model_name.endswith("[1m]")
-    if wants_one_million_context:
-        resolved_model_name = resolved_model_name.removesuffix("[1m]")
-
     model_kwargs: dict[str, Any] = {
         "model": resolved_model_name,
         "api_key": api_key,
@@ -86,8 +82,6 @@ def build_langgraph_chat_model(
         model_kwargs.setdefault("default_headers", {})["x-opencode-session"] = (
             f"trumanworld-{uuid4().hex}"
         )
-        if wants_one_million_context:
-            model_kwargs["default_headers"]["anthropic-beta"] = "context-1m-2025-08-07"
 
     try:
         if provider == "openai":
