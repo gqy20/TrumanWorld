@@ -122,7 +122,7 @@ class AgentEconomicStateRepository:
         state = await self.get_for_agent(run_id, agent_id)
         if state is None:
             return None
-        state.cash = max(0.0, state.cash + amount)
+        state.cash = max(0.0, (state.cash or 0.0) + amount)
         await self.session.flush()
         await self.session.refresh(state)
         return state
@@ -149,7 +149,7 @@ class AgentEconomicStateRepository:
         state = await self.get_for_agent(run_id, agent_id)
         if state is None:
             return None
-        state.cash = max(0.0, state.cash - amount)
+        state.cash = max(0.0, (state.cash or 0.0) - amount)
         await self.session.flush()
         await self.session.refresh(state)
         return state
@@ -384,7 +384,7 @@ class LedgerEntryRepository:
         await self.session.refresh(entry)
         return entry
 
-    async def add(self, **kwargs) -> LedgerEntry:
+    async def add(self, **kwargs: Any) -> LedgerEntry:
         entry = await self.add_no_commit(**kwargs)
         await self.session.commit()
         await self.session.refresh(entry)
