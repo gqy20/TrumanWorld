@@ -157,44 +157,53 @@ async def list_runs(
     session: AsyncSession = Depends(get_db_session),
 ) -> list[RunResponse]:
     logger.debug("Listing all runs")
-    repo = RunRepository(session)
-    runs = await repo.list()
-    logger.debug(f"Found {len(runs)} runs")
-
-    if not runs:
-        return []
-
-    run_ids = [run.id for run in runs]
-
-    agent_counts_result = await session.execute(
-        select(Agent.run_id, func.count(Agent.id).label("cnt"))
-        .where(Agent.run_id.in_(run_ids))
+    agent_counts = (
+        select(
+            Agent.run_id.label("run_id"),
+            func.count(Agent.id).label("agent_count"),
+        )
         .group_by(Agent.run_id)
+        .subquery()
     )
-    agent_counts: dict[str, int] = {row.run_id: row.cnt for row in agent_counts_result}
-
-    location_counts_result = await session.execute(
-        select(Location.run_id, func.count(Location.id).label("cnt"))
-        .where(Location.run_id.in_(run_ids))
+    location_counts = (
+        select(
+            Location.run_id.label("run_id"),
+            func.count(Location.id).label("location_count"),
+        )
         .group_by(Location.run_id)
+        .subquery()
     )
-    location_counts: dict[str, int] = {row.run_id: row.cnt for row in location_counts_result}
-
-    event_counts_result = await session.execute(
-        select(Event.run_id, func.count(Event.id).label("cnt"))
-        .where(Event.run_id.in_(run_ids))
+    event_counts = (
+        select(
+            Event.run_id.label("run_id"),
+            func.count(Event.id).label("event_count"),
+        )
         .group_by(Event.run_id)
+        .subquery()
     )
-    event_counts: dict[str, int] = {row.run_id: row.cnt for row in event_counts_result}
-
+    result = await session.execute(
+        select(
+            SimulationRun,
+            func.coalesce(agent_counts.c.agent_count, 0),
+            func.coalesce(location_counts.c.location_count, 0),
+            func.coalesce(event_counts.c.event_count, 0),
+        )
+        .outerjoin(agent_counts, agent_counts.c.run_id == SimulationRun.id)
+        .outerjoin(location_counts, location_counts.c.run_id == SimulationRun.id)
+        .outerjoin(event_counts, event_counts.c.run_id == SimulationRun.id)
+        .order_by(SimulationRun.updated_at.desc(), SimulationRun.created_at.desc())
+        .limit(20)
+    )
+    rows = result.all()
+    logger.debug(f"Found {len(rows)} runs")
     return [
         build_run_response(
             run,
-            agent_count=agent_counts.get(run.id, 0),
-            location_count=location_counts.get(run.id, 0),
-            event_count=event_counts.get(run.id, 0),
+            agent_count=agent_count,
+            location_count=location_count,
+            event_count=event_count,
         )
-        for run in runs
+        for run, agent_count, location_count, event_count in rows
     ]
 
 
