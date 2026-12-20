@@ -34,6 +34,8 @@ export function RunsProvider({ children, initialResult }: RunsProviderProps) {
       refreshInterval: isWorldPage && hasActiveModal ? 0 : 10000,
       fallbackData: initialResult,
       keepPreviousData: true,
+      dedupingInterval: 10000,
+      revalidateOnMount: false,
       revalidateOnFocus: false,
     },
   );
