@@ -90,3 +90,5 @@ art/generated/*
 .claude/
 .claude-sdk-home/
 recordings/
+
+.zcodeignore
