@@ -27,6 +27,9 @@ from app.store.models import (
     MarketListing,
     Memory,
     Relationship,
+    RuleDecisionLog,
+    RuleOverlay,
+    RuleProposal,
     SimulationRun,
 )
 
@@ -54,6 +57,9 @@ __all__ = [
     "MarketListing",
     "Memory",
     "Relationship",
+    "RuleDecisionLog",
+    "RuleOverlay",
+    "RuleProposal",
     "Select",
     "Sequence",
     "SimulationRun",

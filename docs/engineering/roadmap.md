@@ -6,7 +6,7 @@
 
 Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实测已完成，但成本/延迟尚未成为实际瓶颈，优先级后移。重启条件见 §2。
 
-当前焦点：**Phase 8 心智模型情感层**，首轮完成（M1–M3 含三轮基线对照与调参；情绪系统健康、行为分布层效应未证实），设计文档见 [product/FEATURE_MENTAL_STATE.md](../product/FEATURE_MENTAL_STATE.md)，实验结果见 [operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)（暴露并修复 3 个存量 bug；动力学经离线回放校准为目标逼近式）。
+当前焦点：**Phase 11 动态世界规则更新体系的 M2 实现准备**。M1 的动态规则数据模型、生命周期服务、白名单模板校验和审计日志已完成。下一步接入基础规则与 active overlay 的运行时合并，不改变场景 bundle 中的基础规则。
 
 2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
 
@@ -16,9 +16,8 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 当前基线：
 
-- 后端全量测试通过：`897 passed, 9 deselected`（含经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
+- 后端全量测试通过：`905 passed, 9 deselected`（含动态规则 M1、经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
 - 前端全量测试最近通过：`59 suites / 287 tests passed`。
-- 前端全量测试最近通过：`57 suites / 280 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
 
 ## 2. Roadmap
@@ -152,6 +151,112 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 排期关系：N1 / N2 不依赖经济 M2，可先行；经济 M2 启动前需 N2 完成（动机侧接口）。推荐顺序 **N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）**。
 
+### Phase 11：动态世界规则更新体系
+
+状态：**M1 已完成，M2 实现准备中（2026-12-20）**。
+
+#### 设计决策
+
+Phase 11 解决的问题是“世界规则能否在运行中演化”，不是让 Agent 直接改写规则文件或执行任意规则代码。
+
+- 场景 bundle 中的 `rules.yml`、`policies/default.yml` 和 `constitution.md` 是**不可变基础规则层**，用于基线、复现和跨 run 一致性。
+- 每个 run 增加**动态规则覆盖层**，只保存经过校验的白名单模板和参数。
+- Agent 可以提交规则提案，但不能直接启用、删除基础规则或创建新的动作类型 / fact 类型。
+- 默认由导演智能体审核中高风险提案；低风险、短 TTL 的模板可以在显式实验开关下自动审核。
+- 动态规则只影响生效后的 tick，必须可过期、可撤销、可审计，不能追溯改写历史事件。
+
+动态规则的第一批允许范围：
+
+- 临时关闭或开放地点
+- 临时停电和设施限制
+- 指定动作的风险等级调整
+- 观察、警告、阻止阈值的有限调整
+- 角色 / 地点 / 时间范围内的临时限制
+- 活动可用性和资源限制
+
+第一阶段明确不做：
+
+- 任意 DSL 或 Python 规则执行
+- 动态创建新的 action type、fact namespace 或持久化字段
+- Agent 直接修改其他 Agent 的状态
+- 规则追溯生效或永久写入基础 bundle
+- 无审核的大范围经济、身份、世界时间修改
+
+#### M1：动态规则数据模型与生命周期
+
+状态：**已完成**。
+
+目标：把当前 `world_effects` 的临时语义收敛到可审计的动态规则模型。
+
+- 新增 `RuleProposal`、`RuleOverlay`、`RuleDecisionLog` 持久化模型及 Alembic 迁移。
+- 定义 `draft → pending_review → approved / rejected → active → expired / revoked` 生命周期。
+- 每条 overlay 保存模板 ID、参数、scope、优先级、风险等级、start_tick、end_tick、来源事件和审批信息。
+- 基础规则只读，动态层只能追加或覆盖白名单 policy 语义。
+- 先实现关闭地点、停电、临时 action restriction 三个模板。
+
+已完成：三张生命周期表、Alembic 迁移、白名单模板校验、状态转换、TTL、scope、撤销、过期、审计日志和事务回滚测试。M1 服务只 flush，不拥有外部 commit。
+
+准入条件：模型校验、状态机、主键唯一性、过期和撤销测试，以及最终 commit 失败时的整组回滚测试。以上条件已满足。
+
+#### M2：规则合并与 tick 运行时接线
+
+目标：让动作裁决稳定地消费“基础规则 + 当前有效 overlay”。
+
+- 新增 `EffectiveWorldRules` 或等价的合并服务，明确基础规则、动态 policy 和 active overlay 的优先级。
+- rule evaluator 继续只消费统一 facts，不把 overlay 逻辑散落到各个 action resolver 分支。
+- overlay 必须按 run 隔离，不能污染其他 run 或全局 bundle cache。
+- 过期和撤销在每个 tick 读取时生效，不能改变历史事件。
+- 规则裁决 payload 增加 overlay ID / version，timeline 能解释命中的动态规则。
+- 保留现有 `world_effects` 读取兼容层，迁移完成后再逐步收口到 `policy.*`。
+
+准入条件：基础规则回归、overlay 优先级、冲突裁决、TTL、撤销、run 隔离、缓存失效和 heuristic 全链路测试。
+
+#### M3：Agent 提案与导演审核
+
+目标：把 Agent 行为转化为受控的制度提案，而不是直接改规则。
+
+- 新增 `propose_rule` 作为内部提案能力，不能作为直接世界状态动作执行。
+- 提案只能引用白名单模板，参数必须经过代码校验和范围裁剪。
+- Agent 的行为事件、治理记录、冲突频率和地点热度可以作为提案证据。
+- 导演智能体负责中高风险提案的审核、目标范围裁剪和有效期决定。
+- 人工导演 API 保留最终覆盖、拒绝、撤销和提前过期能力。
+- 低风险模板增加独立配置开关，默认关闭自动批准。
+
+准入条件：提案越权拒绝、风险等级路由、导演失败回落、重复提案限流、人工撤销和审计链测试。
+
+#### M4：可观测性、前端和实验评估
+
+目标：让规则变化可以被观察、解释和进行对照实验。
+
+- 增加 run 级动态规则查询、提案列表、审核记录和 active overlay API。
+- Director Console 增加提案审核、规则当前版本、剩余 TTL、影响范围和撤销入口。
+- timeline 展示“哪个事件 / 哪个导演决策导致规则生效”。
+- run quality 增加 overlay 数量、批准率、平均持续时间、命中次数、阻断率和撤销率。
+- 完成 base-only、director-mediated、experimental-auto 三档对照 run。
+
+#### Phase 11 约束
+
+- 单个 run 设置活跃 overlay 数量、单 tick 变更数量和提案频率上限。
+- overlay 必须限制 scope、risk level 和最大 TTL，高风险规则不能自动批准。
+- 同一 scope 的冲突 overlay 必须有确定的优先级和拒绝理由。
+- 规则更新不能绕过现有 `ActionResolver`、治理执行和 tick persistence 事务边界。
+- LLM 只负责提案理由和审核判断，规则匹配、范围裁剪、时间、计数和状态变更全部由确定性代码完成。
+- 所有动态规则写入都要有事件、审计记录和回滚测试。
+
+#### 规模与排期估算
+
+以下估算以现有规则引擎、director、governance 和 `world_effects` 复用为前提：
+
+- M1：后端约 800–1,500 行，含迁移和模型测试。
+- M2：后端约 1,200–2,000 行，含运行时合并和回归测试。
+- M3：后端约 1,000–1,800 行，含提案、审核和限流测试。
+- M4：后端与前端约 2,000–4,000 行，含 API、控制台和评估指标。
+- 测试、文档和迁移合计约 2,000–4,000 行。
+
+第一版总变更量预计约 **7,000–13,500 行**。先做 M1 + M2 可以在不引入 Agent 提案的情况下验证核心运行时，预计是 2–4 个工程周。M3 + M4 再增加约 3–6 个工程周，实际取决于导演智能体审核质量和前端审核流程范围。
+
+推荐执行顺序：**Phase 11 M1 → M2 → 经济 M3 → Phase 11 M3 →（Phase 11 M4 ∥ 经济 M4）**。M1、M2 不依赖 Jev，也不依赖认知层。
+
 ### 未排期候选（Phase 6 遗留）
 
 - 像素精灵升级为 MMX 管线生成的手绘风帧（当前为程序稿），或补 4 方向精灵。
@@ -187,6 +292,7 @@ P0:
 
 P1:
 
+- Phase 11 M2 动态规则运行时基础层（有效规则合并、优先级、TTL 读取和事务回滚），先于规则提案和企业经济闭环落地。
 - 经济 M2 前端收尾（agent 详情资产卡 + 市场挂牌视图，消费 `GET /runs/{run_id}/market`），随后启动 M3（企业与雇佣）。
 - 经济 M2 落地后跑一轮带市场的观察 run：验证挂牌/成交是否自然出现，为 M4 对照积累基线。
 - Phase 9 经济 M2 的启动前置已就绪：需求层范围评审完成（2026-10-06），住房/食物需求与买房/消费的动机接口定案为"经济调制只读 + dominant_need 上下文注入"；M2 等 N2 完成后开工。
@@ -232,3 +338,11 @@ Phase 7 完成的判断标准：
 - M3：reactor 走 Jev 的 A/B run 完成验收——action-type entropy 不低于 heuristic、相对 claude_sdk 基线下降不超过 15%、成本与延迟达标（门槛见特性文档 §1 / §6）。
 - M4：置信度路由与分片错峰上线，路由比例可经遥测观测。
 - 全程不新增持久化写入路径；每个新增外部调用保留失败回落并有测试。
+
+Phase 11 完成的判断标准：
+
+- M1：**已完成**。基础规则保持只读；动态 overlay 具备完整生命周期、scope、TTL、撤销和审计记录；写入失败会整组回滚。
+- M2：同一动作的有效裁决由基础规则与 active overlay 确定性合并得到；overlay 按 run 隔离，过期 / 撤销不影响历史事件；timeline 能指出命中的 overlay 版本。
+- M3：Agent 只能提交白名单模板提案；默认由导演智能体审核中高风险提案；导演失败会回落到拒绝或保持现状；人工导演可以撤销和提前过期。
+- M4：控制台可查看提案、审核、active overlay、TTL、影响范围和撤销记录；run quality 输出批准率、命中次数、阻断率和撤销率；base-only / director-mediated / experimental-auto 三档对照 run 可复现。
+- 全程：heuristic 后端可运行全部确定性路径；动态规则不能创建任意 action、fact 或代码执行路径；新增写入全部有事务回归测试。

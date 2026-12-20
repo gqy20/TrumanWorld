@@ -3,6 +3,11 @@
 from app.store.repository_modules.agents import AgentRepository
 from app.store.repository_modules.director_memories import DirectorMemoryRepository
 from app.store.repository_modules.director_directives import DirectorDirectiveRepository
+from app.store.repository_modules.dynamic_rules import (
+    RuleDecisionLogRepository,
+    RuleOverlayRepository,
+    RuleProposalRepository,
+)
 from app.store.repository_modules.economic import (
     AgentEconomicStateRepository,
     EconomicEffectLogRepository,
@@ -39,6 +44,9 @@ __all__ = [
     "MarketListingRepository",
     "MemoryRepository",
     "RelationshipRepository",
+    "RuleDecisionLogRepository",
+    "RuleOverlayRepository",
+    "RuleProposalRepository",
     "RunRepository",
     "WorldStatsRepository",
 ]

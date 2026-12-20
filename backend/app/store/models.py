@@ -323,6 +323,95 @@ class MarketListing(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class RuleProposal(Base):
+    """A validated request to change runtime policy for one simulation run.
+
+    Proposals are separate from ``rules.yml``. The scenario bundle remains the
+    immutable baseline and a proposal can only reference a whitelisted runtime
+    template.
+    """
+
+    __tablename__ = "rule_proposals"
+    __table_args__ = (
+        Index("ix_rule_proposals_run_id_status", "run_id", "status"),
+        Index("ix_rule_proposals_run_id_created_tick", "run_id", "created_tick"),
+        Index("ix_rule_proposals_proposer_agent_id", "proposer_agent_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    proposer_agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id"), nullable=True)
+    source_event_id: Mapped[str | None] = mapped_column(ForeignKey("events.id"), nullable=True)
+    template_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    scope: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    risk_level: Mapped[str] = mapped_column(String(20), default="low")
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="draft")
+    requested_start_tick: Mapped[int] = mapped_column(Integer, default=0)
+    requested_end_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_tick: Mapped[int] = mapped_column(Integer, default=0)
+    reviewed_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reviewed_by_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    reviewed_by_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    review_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RuleOverlay(Base):
+    """A runtime rule overlay approved for a single simulation run."""
+
+    __tablename__ = "rule_overlays"
+    __table_args__ = (
+        Index("ix_rule_overlays_run_id_status", "run_id", "status"),
+        Index("ix_rule_overlays_run_id_ticks", "run_id", "start_tick", "end_tick"),
+        Index("ix_rule_overlays_run_id_template", "run_id", "template_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    proposal_id: Mapped[str | None] = mapped_column(ForeignKey("rule_proposals.id"), nullable=True)
+    source_event_id: Mapped[str | None] = mapped_column(ForeignKey("events.id"), nullable=True)
+    template_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    scope: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(30), default="approved")
+    risk_level: Mapped[str] = mapped_column(String(20), default="low")
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    start_tick: Mapped[int] = mapped_column(Integer, default=0)
+    end_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    approved_by_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    approved_by_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    activated_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    revoked_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    revoke_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RuleDecisionLog(Base):
+    """Append-only audit trail for proposal and overlay lifecycle changes."""
+
+    __tablename__ = "rule_decision_logs"
+    __table_args__ = (
+        Index("ix_rule_decision_logs_run_id_tick_no", "run_id", "tick_no"),
+        Index("ix_rule_decision_logs_proposal_id", "proposal_id"),
+        Index("ix_rule_decision_logs_overlay_id", "overlay_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    proposal_id: Mapped[str | None] = mapped_column(ForeignKey("rule_proposals.id"), nullable=True)
+    overlay_id: Mapped[str | None] = mapped_column(ForeignKey("rule_overlays.id"), nullable=True)
+    tick_no: Mapped[int] = mapped_column(Integer, default=0)
+    decision: Mapped[str] = mapped_column(String(30), nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    actor_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column("metadata", JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class EconomicEffectLog(Base):
     """Logs economic effect events for an agent."""
 
