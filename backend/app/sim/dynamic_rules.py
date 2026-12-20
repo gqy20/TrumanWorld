@@ -12,7 +12,10 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.infra.logging import get_logger
 from app.store.models import Agent, RuleDecisionLog, RuleOverlay, RuleProposal, SimulationRun
+
+logger = get_logger(__name__)
 
 ALLOWED_RULE_TEMPLATES = frozenset(
     {
@@ -374,8 +377,33 @@ class DynamicRuleService:
                 reason=review.get("reason"),
             )
             if decision == "rejected" or overlay is None:
+                logger.info(
+                    "dynamic_rule_review_applied",
+                    extra={
+                        "event": "dynamic_rule_review_applied",
+                        "run_id": run_id,
+                        "proposal_id": proposal.id,
+                        "template_id": proposal.template_id,
+                        "decision": decision,
+                        "overlay_id": None,
+                        "tick_no": tick_no,
+                    },
+                )
                 continue
-            activated.append(await self.activate_overlay(overlay.id, tick_no=tick_no))
+            activated_overlay = await self.activate_overlay(overlay.id, tick_no=tick_no)
+            activated.append(activated_overlay)
+            logger.info(
+                "dynamic_rule_review_applied",
+                extra={
+                    "event": "dynamic_rule_review_applied",
+                    "run_id": run_id,
+                    "proposal_id": proposal.id,
+                    "template_id": proposal.template_id,
+                    "decision": decision,
+                    "overlay_id": activated_overlay.id,
+                    "tick_no": tick_no,
+                },
+            )
         run = await self.session.get(SimulationRun, run_id)
         if run is not None:
             remaining = await self.proposals.list_for_run(

@@ -7,10 +7,14 @@ activation remain deterministic in ``DynamicRuleService``.
 from __future__ import annotations
 
 import json
+from time import perf_counter
 from typing import Any
 
 from app.cognition.langgraph.model_factory import build_langgraph_chat_model
 from app.infra.settings import Settings, get_settings
+from app.infra.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class DirectorRuleReviewer:
@@ -19,8 +23,19 @@ class DirectorRuleReviewer:
         self._model = build_langgraph_chat_model(self.settings)
 
     async def review(self, proposal: Any) -> dict[str, str]:
+        started_at = perf_counter()
+        logger.info(
+            "dynamic_rule_review_started",
+            extra={
+                "event": "dynamic_rule_review_started",
+                "proposal_id": getattr(proposal, "id", None),
+                "template_id": proposal.template_id,
+                "risk_level": proposal.risk_level,
+                "review_backend": "llm",
+            },
+        )
         if self._model is None:
-            return self._fallback("director model unavailable")
+            return self._fallback("director model unavailable", proposal, started_at)
         prompt = self._build_prompt(proposal)
         try:
             response = await self._model.ainvoke(prompt)
@@ -37,9 +52,24 @@ class DirectorRuleReviewer:
             reason = data.get("reason")
             if not isinstance(reason, str) or not reason.strip():
                 reason = "director model decision"
-            return {"decision": decision, "reason": reason[:500]}
+            result = {"decision": decision, "reason": reason[:500]}
+            logger.info(
+                "dynamic_rule_review_completed",
+                extra={
+                    "event": "dynamic_rule_review_completed",
+                    "proposal_id": getattr(proposal, "id", None),
+                    "template_id": proposal.template_id,
+                    "risk_level": proposal.risk_level,
+                    "decision": decision,
+                    "fallback": False,
+                    "duration_ms": int((perf_counter() - started_at) * 1000),
+                },
+            )
+            return result
         except Exception as exc:
-            return self._fallback(f"director model fallback: {type(exc).__name__}")
+            return self._fallback(
+                f"director model fallback: {type(exc).__name__}", proposal, started_at
+            )
 
     @staticmethod
     def _build_prompt(proposal: Any) -> str:
@@ -71,6 +101,16 @@ class DirectorRuleReviewer:
             raise ValueError("director response is not an object")
         return data
 
-    @staticmethod
-    def _fallback(reason: str) -> dict[str, str]:
+    def _fallback(self, reason: str, proposal: Any, started_at: float) -> dict[str, str]:
+        logger.warning(
+            "dynamic_rule_review_fallback",
+            extra={
+                "event": "dynamic_rule_review_fallback",
+                "proposal_id": getattr(proposal, "id", None),
+                "template_id": getattr(proposal, "template_id", None),
+                "fallback": True,
+                "reason_code": reason,
+                "duration_ms": int((perf_counter() - started_at) * 1000),
+            },
+        )
         return {"decision": "approve", "reason": reason}
