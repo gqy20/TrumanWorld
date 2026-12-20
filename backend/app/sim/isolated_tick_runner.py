@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.logging import get_logger
+from app.infra.settings import get_settings
 from app.scenario.factory import create_scenario
 from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
 from app.sim.dynamic_rules import DynamicRuleService
@@ -127,6 +128,13 @@ class IsolatedTickRunner:
 
         persist_started_at = perf_counter()
         async with AsyncSession(engine, expire_on_commit=False) as write_session:
+            if get_settings().dynamic_rule_auto_review_enabled and bool(
+                (loaded.run.metadata_json or {}).get("dynamic_rule_proposals_pending")
+            ):
+                await DynamicRuleService(write_session).auto_review_pending(
+                    run_id,
+                    tick_no=loaded.run.current_tick,
+                )
             if bool((loaded.run.metadata_json or {}).get("dynamic_rules_enabled")):
                 await DynamicRuleService(write_session).expire_overlays(
                     run_id,

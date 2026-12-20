@@ -195,6 +195,38 @@ async def test_revoke_and_expire_update_proposal_and_audit(db_session, rule_run)
 
 
 @pytest.mark.asyncio
+async def test_auto_review_approves_low_risk_and_leaves_high_risk_pending(db_session, rule_run):
+    run, _ = rule_run
+    service = DynamicRuleService(db_session)
+    low = await service.create_proposal(
+        run_id=run.id,
+        created_tick=1,
+        template_id="power_outage",
+        parameters={"location_id": "loc-cafe"},
+        risk_level="low",
+        requested_end_tick=8,
+    )
+    high = await service.create_proposal(
+        run_id=run.id,
+        created_tick=1,
+        template_id="location_shutdown",
+        parameters={"location_id": "loc-hospital"},
+        risk_level="high",
+        requested_end_tick=8,
+    )
+    await service.submit_for_review(low.id, tick_no=1)
+    await service.submit_for_review(high.id, tick_no=1)
+
+    overlays = await service.auto_review_pending(run.id, tick_no=1)
+    await db_session.commit()
+
+    assert len(overlays) == 1
+    assert overlays[0].status == "active"
+    assert (await service.proposals.get(low.id)).status == "active"
+    assert (await service.proposals.get(high.id)).status == "pending_review"
+
+
+@pytest.mark.asyncio
 async def test_rule_lifecycle_rolls_back_as_one_transaction(db_session, rule_run):
     run, _ = rule_run
     run_id = run.id

@@ -206,6 +206,14 @@ class SimulationService:
             )
             self._configure_scenario_for_run(run)
 
+            if get_settings().dynamic_rule_auto_review_enabled and bool(
+                (run.metadata_json or {}).get("dynamic_rule_proposals_pending")
+            ):
+                await DynamicRuleService(self._require_session_bound()).auto_review_pending(
+                    run_id,
+                    tick_no=run.current_tick,
+                )
+
             world = await self._load_world(run_id, tick_minutes=run.tick_minutes)
             planner_plans: dict[str, dict[str, str]] = {}
             if intents is None:

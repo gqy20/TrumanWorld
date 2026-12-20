@@ -54,6 +54,8 @@ def anyio_backend() -> str:
 @pytest.fixture(autouse=True)
 def default_agent_backend(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("TRUMANWORLD_AGENT_BACKEND", "heuristic")
+    monkeypatch.setenv("TRUMANWORLD_DYNAMIC_RULE_PROPOSALS_ENABLED", "false")
+    monkeypatch.setenv("TRUMANWORLD_DYNAMIC_RULE_AUTO_REVIEW_ENABLED", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

@@ -22,7 +22,7 @@ ALLOWED_RULE_TEMPLATES = frozenset(
     }
 )
 ALLOWED_RISK_LEVELS = frozenset({"low", "medium", "high"})
-ALLOWED_REVIEWER_TYPES = frozenset({"director", "human", "system"})
+ALLOWED_REVIEWER_TYPES = frozenset({"director", "director_auto", "human", "system"})
 ALLOWED_SCOPE_KEYS = frozenset({"agent_id", "location_id", "role", "action_type"})
 MAX_OVERLAY_TTL_TICKS = 288  # 24 hours at the default five-minute tick
 MAX_OVERLAY_PRIORITY = 1000
@@ -329,6 +329,53 @@ class DynamicRuleService:
         if expired:
             await self.session.flush()
         return expired
+
+    async def auto_review_pending(
+        self,
+        run_id: str,
+        *,
+        tick_no: int,
+        max_proposals: int = 5,
+    ) -> list[RuleOverlay]:
+        """Apply the deterministic director safety gate to pending proposals.
+
+        Low and medium risk proposals are approved only when their template and
+        TTL have already passed validation. High-risk proposals remain pending
+        for an explicit human/director decision. This is intentionally a small
+        policy layer so an LLM reviewer can replace it without changing the
+        persistence contract.
+        """
+        pending = list(
+            await self.proposals.list_for_run(run_id, status="pending_review", limit=max_proposals)
+        )
+        activated: list[RuleOverlay] = []
+        for proposal in pending:
+            if proposal.risk_level == "high":
+                continue
+            _, overlay = await self.review_proposal(
+                proposal.id,
+                decision="approved",
+                reviewer_type="director_auto",
+                reviewer_id="director:auto",
+                tick_no=tick_no,
+                reason="approved by deterministic director safety gate",
+            )
+            if overlay is None:
+                continue
+            activated.append(await self.activate_overlay(overlay.id, tick_no=tick_no))
+        run = await self.session.get(SimulationRun, run_id)
+        if run is not None:
+            remaining = await self.proposals.list_for_run(
+                run_id,
+                status="pending_review",
+                limit=1,
+            )
+            run.metadata_json = {
+                **(run.metadata_json or {}),
+                "dynamic_rule_proposals_pending": bool(remaining),
+            }
+            await self.session.flush()
+        return activated
 
     async def _require_proposal(self, proposal_id: str) -> RuleProposal:
         proposal = await self.proposals.get(proposal_id)

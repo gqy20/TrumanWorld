@@ -134,6 +134,7 @@ class PersistenceManager:
 
     async def persist_tick_rule_proposals(self, run_id: str, events: list[Event]) -> None:
         """Turn accepted proposal intents into pending-review records atomically."""
+        created = False
         for event in events:
             if event.event_type != "propose_rule":
                 continue
@@ -157,6 +158,15 @@ class PersistenceManager:
                 proposal.id,
                 tick_no=event.tick_no,
             )
+            created = True
+        if created:
+            run = await self.run_repo.get(run_id)
+            if run is not None:
+                run.metadata_json = {
+                    **(run.metadata_json or {}),
+                    "dynamic_rule_proposals_pending": True,
+                }
+                await self.session.flush()
 
     async def persist_tick_governance_records(self, run_id: str, events: list[Event]) -> None:
         await self.governance_persistence.persist_tick_governance_records(run_id, events)

@@ -16,7 +16,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 当前基线：
 
-- 后端全量测试通过：`912 passed, 9 deselected`（含动态规则 M1–M2、规则提案链路、经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
+- 后端全量测试通过：`913 passed, 9 deselected`（含动态规则 M1–M2、自动审核和规则提案链路、经济账本 M1、需求层 N1/N2、资产市场 M2 测试）。
 - 前端全量测试最近通过：`59 suites / 287 tests passed`。
 - 后端全量测试无 coroutine `RuntimeWarning` summary。
 
@@ -228,7 +228,7 @@ Phase 11 解决的问题是“世界规则能否在运行中演化”，不是�
 - 人工导演 API 保留最终覆盖、拒绝、撤销和提前过期能力。
 - 低风险模板增加独立配置开关，默认关闭自动批准。
 
-已完成：`propose_rule` 事件意图、tick 事务内提案落库、pending review 状态、导演控制台查询 / 审核 / 激活 / 撤销 API，以及 `TRUMANWORLD_DYNAMIC_RULE_PROPOSALS_ENABLED` 显式开关。导演智能体自动审核和风险路由仍待补齐。
+已完成：`propose_rule` 事件意图、tick 事务内提案落库、pending review 状态、导演控制台查询 / 审核 / 激活 / 撤销 API，以及 `TRUMANWORLD_DYNAMIC_RULE_PROPOSALS_ENABLED` 显式开关。低 / 中风险提案的确定性导演安全门已接入 inline 和 isolated tick，使用 `TRUMANWORLD_DYNAMIC_RULE_AUTO_REVIEW_ENABLED` 控制。高风险提案仍需人工审核，LLM 导演审核和更细的风险路由仍待补齐。
 
 准入条件：提案越权拒绝、风险等级路由、导演失败回落、重复提案限流、人工撤销和审计链测试。
 
