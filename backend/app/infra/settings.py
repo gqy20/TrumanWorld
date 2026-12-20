@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     langgraph_reactor_structured_enabled: bool = False
     langgraph_reactor_prompt_cache_enabled: bool = True
     langgraph_reactor_max_concurrency: int = 4
+    day_boundary_planner_enabled: bool = True
+    day_boundary_planner_first_tick_enabled: bool = True
     anthropic_model: str | None = None
     log_level: str = "INFO"
     log_format: Literal["text", "json"] = "text"

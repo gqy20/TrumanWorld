@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
 from app.infra.logging import get_logger
+from app.infra.settings import get_settings
 from app.sim.day_boundary import (
     run_evening_reflection,
     run_morning_planning,
@@ -33,7 +34,14 @@ class DayBoundaryCoordinator:
 
         返回本轮已持久化的 agent 计划，供调用方直接更新决策上下文。
         """
-        if engine is None or not world.agents or not should_run_planner(world):
+        settings = get_settings()
+        if (
+            engine is None
+            or not world.agents
+            or not settings.day_boundary_planner_enabled
+            or (tick_no == 0 and not settings.day_boundary_planner_first_tick_enabled)
+            or not should_run_planner(world)
+        ):
             return {}
         try:
             return await run_morning_planning(
