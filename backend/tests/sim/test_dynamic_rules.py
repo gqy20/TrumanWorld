@@ -195,7 +195,7 @@ async def test_revoke_and_expire_update_proposal_and_audit(db_session, rule_run)
 
 
 @pytest.mark.asyncio
-async def test_auto_review_approves_low_risk_and_leaves_high_risk_pending(db_session, rule_run):
+async def test_auto_review_approves_all_validated_risk_levels(db_session, rule_run):
     run, _ = rule_run
     service = DynamicRuleService(db_session)
     low = await service.create_proposal(
@@ -220,10 +220,10 @@ async def test_auto_review_approves_low_risk_and_leaves_high_risk_pending(db_ses
     overlays = await service.auto_review_pending(run.id, tick_no=1)
     await db_session.commit()
 
-    assert len(overlays) == 1
-    assert overlays[0].status == "active"
+    assert len(overlays) == 2
+    assert all(overlay.status == "active" for overlay in overlays)
     assert (await service.proposals.get(low.id)).status == "active"
-    assert (await service.proposals.get(high.id)).status == "pending_review"
+    assert (await service.proposals.get(high.id)).status == "active"
 
 
 @pytest.mark.asyncio
