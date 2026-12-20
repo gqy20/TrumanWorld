@@ -13,6 +13,7 @@ from app.scenario.runtime.world_design_models import (
     WorldDesignRuntimePackage,
 )
 from app.sim.world import ListingState, WorldState
+from app.sim.dynamic_rules import DynamicRuleError, validate_rule_spec
 
 SUPPORTED_ACTIONS = frozenset(
     {
@@ -26,6 +27,7 @@ SUPPORTED_ACTIONS = frozenset(
         "list_asset",
         "cancel_listing",
         "buy_listing",
+        "propose_rule",
     }
 )
 
@@ -154,6 +156,14 @@ class ActionResolver:
                 governance_execution=governance_execution,
             )
 
+        if intent.action_type == "propose_rule":
+            return self._resolve_rule_proposal(
+                world,
+                intent,
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+
         if intent.action_type not in self.STANDARD_ACTIONS:
             return self._build_result(
                 accepted=False,
@@ -219,6 +229,76 @@ class ActionResolver:
         return self._resolve_standard(
             world,
             intent,
+            rule_evaluation=rule_evaluation,
+            governance_execution=governance_execution,
+        )
+
+    def _resolve_rule_proposal(
+        self,
+        world: WorldState,
+        intent: ActionIntent,
+        *,
+        rule_evaluation: RuleEvaluationResult | None,
+        governance_execution: GovernanceExecutionResult | None,
+    ) -> ActionResult:
+        agent = world.get_agent(intent.agent_id)
+        payload = dict(intent.payload)
+        template_id = payload.get("template_id")
+        parameters = payload.get("parameters")
+        scope = payload.get("scope")
+        duration_ticks = payload.get("duration_ticks", 12)
+        if not isinstance(duration_ticks, int) or duration_ticks <= 0:
+            return self._build_result(
+                False,
+                "propose_rule",
+                "invalid_duration_ticks",
+                event_payload={"agent_id": intent.agent_id, **payload},
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        if duration_ticks > 288:
+            return self._build_result(
+                False,
+                "propose_rule",
+                "duration_ticks_exceeds_limit",
+                event_payload={"agent_id": intent.agent_id, **payload},
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        try:
+            normalized_parameters, normalized_scope = validate_rule_spec(
+                template_id=template_id if isinstance(template_id, str) else "",
+                parameters=parameters if isinstance(parameters, dict) else None,
+                scope=scope if isinstance(scope, dict) else None,
+                start_tick=world.current_tick,
+                end_tick=world.current_tick + duration_ticks,
+                priority=payload.get("priority", 0),
+                risk_level=payload.get("risk_level", "low"),
+            )
+        except (DynamicRuleError, TypeError, ValueError) as exc:
+            return self._build_result(
+                False,
+                "propose_rule",
+                str(exc),
+                event_payload={"agent_id": intent.agent_id, **payload},
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
+        return self._build_result(
+            True,
+            "propose_rule",
+            "proposal_submitted",
+            event_payload={
+                "agent_id": intent.agent_id,
+                "location_id": agent.location_id if agent else None,
+                "template_id": template_id,
+                "parameters": normalized_parameters,
+                "scope": normalized_scope,
+                "reason": str(payload.get("reason") or ""),
+                "risk_level": payload.get("risk_level", "low"),
+                "priority": payload.get("priority", 0),
+                "duration_ticks": duration_ticks,
+            },
             rule_evaluation=rule_evaluation,
             governance_execution=governance_execution,
         )

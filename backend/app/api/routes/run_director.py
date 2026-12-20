@@ -23,11 +23,17 @@ from app.api.schemas.simulation import (
     GovernanceCasesResponse,
     GovernanceRestrictionResponse,
     GovernanceRestrictionsResponse,
+    RuleOverlayRevokeRequest,
+    RuleOverlayResponse,
+    RuleProposalReviewRequest,
+    RuleProposalResponse,
+    RuleProposalsResponse,
     StatusResponse,
 )
 from app.director.service import DirectorEventService
 from app.infra.db import get_db_session
 from app.sim.service import SimulationService
+from app.sim.dynamic_rules import DynamicRuleError, DynamicRuleService
 from app.store.repositories import (
     AgentRepository,
     DirectorMemoryRepository,
@@ -388,6 +394,174 @@ async def get_director_directive(
         agent_name_map={agent.id: agent.name for agent in agents},
         location_name_map={location.id: location.name for location in locations},
     )
+
+
+def _serialize_rule_proposal(proposal) -> RuleProposalResponse:
+    return RuleProposalResponse(
+        id=proposal.id,
+        run_id=proposal.run_id,
+        proposer_agent_id=proposal.proposer_agent_id,
+        source_event_id=proposal.source_event_id,
+        template_id=proposal.template_id,
+        parameters=proposal.parameters or {},
+        scope=proposal.scope or {},
+        reason=proposal.reason,
+        risk_level=proposal.risk_level,
+        priority=proposal.priority,
+        status=proposal.status,
+        requested_start_tick=proposal.requested_start_tick,
+        requested_end_tick=proposal.requested_end_tick,
+        created_tick=proposal.created_tick,
+        reviewed_tick=proposal.reviewed_tick,
+        reviewed_by_type=proposal.reviewed_by_type,
+        reviewed_by_id=proposal.reviewed_by_id,
+        review_reason=proposal.review_reason,
+        created_at=proposal.created_at,
+    )
+
+
+def _serialize_rule_overlay(overlay) -> RuleOverlayResponse:
+    return RuleOverlayResponse(
+        id=overlay.id,
+        run_id=overlay.run_id,
+        proposal_id=overlay.proposal_id,
+        source_event_id=overlay.source_event_id,
+        template_id=overlay.template_id,
+        parameters=overlay.parameters or {},
+        scope=overlay.scope or {},
+        status=overlay.status,
+        risk_level=overlay.risk_level,
+        priority=overlay.priority,
+        start_tick=overlay.start_tick,
+        end_tick=overlay.end_tick,
+        approved_by_type=overlay.approved_by_type,
+        approved_by_id=overlay.approved_by_id,
+        activated_tick=overlay.activated_tick,
+        revoked_tick=overlay.revoked_tick,
+        revoke_reason=overlay.revoke_reason,
+        created_at=overlay.created_at,
+    )
+
+
+@router.get(
+    "/{run_id}/director/rule-proposals",
+    response_model=RuleProposalsResponse,
+    summary="获取动态规则提案和覆盖层",
+    responses=COMMON_RESPONSES,
+)
+async def get_rule_proposals(
+    run_id: UUID,
+    proposal_status: str | None = Query(None, alias="status"),
+    session: AsyncSession = Depends(get_db_session),
+) -> RuleProposalsResponse:
+    await get_required_run(session, run_id)
+    run_id_text = str(run_id)
+    service = DynamicRuleService(session)
+    proposals = await service.proposals.list_for_run(run_id_text, status=proposal_status)
+    overlays = await service.overlays.list_for_run(run_id_text)
+    return RuleProposalsResponse(
+        run_id=run_id_text,
+        proposals=[_serialize_rule_proposal(item) for item in proposals],
+        overlays=[_serialize_rule_overlay(item) for item in overlays],
+        total=len(proposals),
+    )
+
+
+@router.post(
+    "/{run_id}/director/rule-proposals/{proposal_id}/review",
+    response_model=RuleProposalsResponse,
+    summary="审核动态规则提案",
+    responses=COMMON_RESPONSES,
+)
+async def review_rule_proposal(
+    run_id: UUID,
+    proposal_id: str,
+    payload: RuleProposalReviewRequest,
+    _: None = Depends(require_demo_admin_access),
+    session: AsyncSession = Depends(get_db_session),
+) -> RuleProposalsResponse:
+    run = await get_required_run(session, run_id)
+    service = DynamicRuleService(session)
+    proposal = await service.proposals.get(proposal_id)
+    if proposal is None or proposal.run_id != str(run_id):
+        raise api_error(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Rule proposal not found",
+            code="RULE_PROPOSAL_NOT_FOUND",
+            context={"run_id": str(run_id), "proposal_id": proposal_id},
+        )
+    try:
+        reviewed, overlay = await service.review_proposal(
+            proposal_id,
+            decision=payload.decision,
+            reviewer_type="human",
+            reviewer_id="demo_admin",
+            tick_no=run.current_tick,
+            reason=payload.reason,
+        )
+        if overlay is not None:
+            await service.activate_overlay(overlay.id, tick_no=run.current_tick)
+        await session.commit()
+    except DynamicRuleError as exc:
+        await session.rollback()
+        raise api_error(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            code="RULE_PROPOSAL_REVIEW_INVALID",
+            context={"run_id": str(run_id), "proposal_id": proposal_id},
+        ) from exc
+
+    proposals = await service.proposals.list_for_run(str(run_id))
+    overlays = await service.overlays.list_for_run(str(run_id))
+    return RuleProposalsResponse(
+        run_id=str(run_id),
+        proposals=[_serialize_rule_proposal(item) for item in proposals],
+        overlays=[_serialize_rule_overlay(item) for item in overlays],
+        total=len(proposals),
+    )
+
+
+@router.post(
+    "/{run_id}/director/rule-overlays/{overlay_id}/revoke",
+    response_model=RuleOverlayResponse,
+    summary="撤销动态规则覆盖层",
+    responses=COMMON_RESPONSES,
+)
+async def revoke_rule_overlay(
+    run_id: UUID,
+    overlay_id: str,
+    payload: RuleOverlayRevokeRequest,
+    _: None = Depends(require_demo_admin_access),
+    session: AsyncSession = Depends(get_db_session),
+) -> RuleOverlayResponse:
+    run = await get_required_run(session, run_id)
+    service = DynamicRuleService(session)
+    overlay = await service.overlays.get(overlay_id)
+    if overlay is None or overlay.run_id != str(run_id):
+        raise api_error(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Rule overlay not found",
+            code="RULE_OVERLAY_NOT_FOUND",
+            context={"run_id": str(run_id), "overlay_id": overlay_id},
+        )
+    try:
+        revoked = await service.revoke_overlay(
+            overlay_id,
+            tick_no=run.current_tick,
+            actor_type="human",
+            actor_id="demo_admin",
+            reason=payload.reason,
+        )
+        await session.commit()
+    except DynamicRuleError as exc:
+        await session.rollback()
+        raise api_error(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            code="RULE_OVERLAY_REVOKE_INVALID",
+            context={"run_id": str(run_id), "overlay_id": overlay_id},
+        ) from exc
+    return _serialize_rule_overlay(revoked)
 
 
 @router.post(

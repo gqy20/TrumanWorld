@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     director_backend: Literal["heuristic", "claude_sdk", "langgraph"] = "claude_sdk"
     director_agent_model: str | None = None
     director_decision_interval: int = 5
+    dynamic_rule_proposals_enabled: bool = False
     scheduler_interval_seconds: float = 1.0
     # 连续失败多少次后自动暂停（0 表示不限制）
     scheduler_max_consecutive_errors: int = 5

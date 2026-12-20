@@ -8,6 +8,7 @@ from app.scenario.bundle_world.module_registry import get_bundle_world_module_re
 from app.scenario.bundle_world.state import build_alert_state_semantics
 from app.scenario.runtime_config import build_scenario_runtime_config
 from app.scenario.types import AgentProfile, ScenarioGuidance
+from app.infra.settings import get_settings
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,7 +98,10 @@ class BundleWorldScenario(Scenario):
         return BundleWorldScenario(session, scenario_id=self.scenario_id)
 
     def configure_runtime(self, agent_runtime: AgentRuntime) -> None:
-        self.allowed_actions_policy.configure_runtime(agent_runtime)
+        allowed_actions = self.allowed_actions_policy.allowed_actions()
+        if get_settings().dynamic_rule_proposals_enabled:
+            allowed_actions.append("propose_rule")
+        agent_runtime.configure_allowed_actions(allowed_actions)
         self.fallback_policy.configure_runtime(agent_runtime)
         self.configure_agent_context(agent_runtime.context_builder)
 

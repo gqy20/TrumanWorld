@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sim.economic_persistence import EconomicPersistence
+from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.event_utils import build_event
 from app.sim.market_persistence import MarketPersistence
 from app.sim.governance_persistence import GovernancePersistence
@@ -51,6 +52,7 @@ class PersistenceManager:
         self.governance_persistence = GovernancePersistence(session)
         self.memory_persistence = MemoryPersistence(session)
         self.relationship_persistence = RelationshipPersistence(session)
+        self.dynamic_rule_service = DynamicRuleService(session)
 
     async def persist_tick_results(
         self,
@@ -118,6 +120,7 @@ class PersistenceManager:
         events = self._build_tick_events(run_id, result)
         if events:
             persisted = await self.event_repo.add_many(events)
+            await self.persist_tick_rule_proposals(run_id, persisted)
             await self.persist_tick_governance_records(run_id, persisted)
             await self.persist_tick_governance_cases(run_id, result, world)
             # Market settles BEFORE consumption so purchases clear against the
@@ -128,6 +131,32 @@ class PersistenceManager:
             await self.persist_tick_relationships(run_id, persisted)
             return persisted
         return []
+
+    async def persist_tick_rule_proposals(self, run_id: str, events: list[Event]) -> None:
+        """Turn accepted proposal intents into pending-review records atomically."""
+        for event in events:
+            if event.event_type != "propose_rule":
+                continue
+            payload = event.payload or {}
+            duration_ticks = int(payload.get("duration_ticks", 12))
+            proposal = await self.dynamic_rule_service.create_proposal(
+                run_id=run_id,
+                created_tick=event.tick_no,
+                template_id=str(payload["template_id"]),
+                parameters=payload.get("parameters"),
+                scope=payload.get("scope"),
+                reason=payload.get("reason"),
+                risk_level=str(payload.get("risk_level", "low")),
+                priority=int(payload.get("priority", 0)),
+                requested_start_tick=event.tick_no,
+                requested_end_tick=event.tick_no + duration_ticks,
+                proposer_agent_id=event.actor_agent_id,
+                source_event_id=event.id,
+            )
+            await self.dynamic_rule_service.submit_for_review(
+                proposal.id,
+                tick_no=event.tick_no,
+            )
 
     async def persist_tick_governance_records(self, run_id: str, events: list[Event]) -> None:
         await self.governance_persistence.persist_tick_governance_records(run_id, events)

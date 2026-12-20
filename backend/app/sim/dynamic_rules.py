@@ -13,11 +13,6 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.store.models import Agent, RuleDecisionLog, RuleOverlay, RuleProposal, SimulationRun
-from app.store.repositories import (
-    RuleDecisionLogRepository,
-    RuleOverlayRepository,
-    RuleProposalRepository,
-)
 
 ALLOWED_RULE_TEMPLATES = frozenset(
     {
@@ -97,6 +92,14 @@ class DynamicRuleService:
     """
 
     def __init__(self, session: AsyncSession) -> None:
+        # Import lazily because ActionResolver uses the validation helpers from
+        # this module and store repository modules import ActionResolver.
+        from app.store.repositories import (
+            RuleDecisionLogRepository,
+            RuleOverlayRepository,
+            RuleProposalRepository,
+        )
+
         self.session = session
         self.proposals = RuleProposalRepository(session)
         self.overlays = RuleOverlayRepository(session)

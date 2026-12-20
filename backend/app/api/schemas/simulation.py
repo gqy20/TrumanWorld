@@ -552,6 +552,65 @@ class DirectorGovernanceRecordsResponse(BaseModel):
     total: int = Field(0, description="返回记录数", ge=0)
 
 
+class RuleProposalResponse(BaseModel):
+    id: str
+    run_id: str
+    proposer_agent_id: str | None = None
+    source_event_id: str | None = None
+    template_id: str
+    parameters: dict = Field(default_factory=dict)
+    scope: dict = Field(default_factory=dict)
+    reason: str | None = None
+    risk_level: str
+    priority: int
+    status: str
+    requested_start_tick: int
+    requested_end_tick: int | None = None
+    created_tick: int
+    reviewed_tick: int | None = None
+    reviewed_by_type: str | None = None
+    reviewed_by_id: str | None = None
+    review_reason: str | None = None
+    created_at: datetime
+
+
+class RuleOverlayResponse(BaseModel):
+    id: str
+    run_id: str
+    proposal_id: str | None = None
+    source_event_id: str | None = None
+    template_id: str
+    parameters: dict = Field(default_factory=dict)
+    scope: dict = Field(default_factory=dict)
+    status: str
+    risk_level: str
+    priority: int
+    start_tick: int
+    end_tick: int | None = None
+    approved_by_type: str | None = None
+    approved_by_id: str | None = None
+    activated_tick: int | None = None
+    revoked_tick: int | None = None
+    revoke_reason: str | None = None
+    created_at: datetime
+
+
+class RuleProposalsResponse(BaseModel):
+    run_id: str
+    proposals: list[RuleProposalResponse] = Field(default_factory=list)
+    overlays: list[RuleOverlayResponse] = Field(default_factory=list)
+    total: int = 0
+
+
+class RuleProposalReviewRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    reason: str | None = Field(None, max_length=500)
+
+
+class RuleOverlayRevokeRequest(BaseModel):
+    reason: str | None = Field(None, max_length=500)
+
+
 # ============================================================================
 # Governance Cases & Restrictions
 # ============================================================================
