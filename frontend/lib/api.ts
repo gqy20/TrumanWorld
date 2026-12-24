@@ -465,10 +465,29 @@ export async function fetchApiResult<T>(
   return fetchResultUrl<T>(url, { timeoutMs });
 }
 
+function sumMetricLines(
+  metricsText: string,
+  metricName: string,
+  labels: Record<string, string> | null,
+): number {
+  // 指标可能带额外 label（backend/provider/task_type），需按子集匹配并求和
+  const linePattern = new RegExp(`^${metricName}(?:\\{([^}]*)\\})?\\s+([0-9.eE+-]+)$`, "gm");
+  let total = 0;
+  for (const match of metricsText.matchAll(linePattern)) {
+    const labelText = match[1] ?? "";
+    if (
+      labels &&
+      !Object.entries(labels).every(([key, value]) => labelText.includes(`${key}="${value}"`))
+    ) {
+      continue;
+    }
+    total += Number(match[2]);
+  }
+  return total;
+}
+
 function readMetricValue(metricsText: string, metricName: string): number {
-  const pattern = new RegExp(`^${metricName}\\s+([0-9.eE+-]+)$`, "m");
-  const match = metricsText.match(pattern);
-  return match ? Number(match[1]) : 0;
+  return sumMetricLines(metricsText, metricName, null);
 }
 
 function readLabeledMetricValue(
@@ -476,12 +495,7 @@ function readLabeledMetricValue(
   metricName: string,
   labels: Record<string, string>,
 ): number {
-  const labelsPattern = Object.entries(labels)
-    .map(([key, value]) => `${key}="${value}"`)
-    .join(",");
-  const pattern = new RegExp(`^${metricName}\\{${labelsPattern}\\}\\s+([0-9.eE+-]+)$`, "m");
-  const match = metricsText.match(pattern);
-  return match ? Number(match[1]) : 0;
+  return sumMetricLines(metricsText, metricName, labels);
 }
 
 export async function getSystemMetrics(): Promise<SystemMetrics | null> {

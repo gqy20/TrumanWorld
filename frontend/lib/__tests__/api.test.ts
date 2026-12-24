@@ -11,6 +11,7 @@ import {
   getDirectorGovernanceRecordsResult,
   deleteRunResult,
   restoreAllRunsResult,
+  getSystemMetrics,
   type RunSummary,
   type TimelineEvent,
 } from '@/lib/api'
@@ -483,5 +484,40 @@ describe('API', () => {
         status: 200,
       })
     })
+  })
+})
+
+describe('getSystemMetrics', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('sums labeled series instead of requiring an exact label set', async () => {
+    const metricsText = [
+      'process_resident_memory_bytes 123456',
+      'trumanworld_active_runs 1.0',
+      'trumanworld_tick_total{mode="inline",status="success"} 23.0',
+      'trumanworld_llm_call_total{backend="langgraph",provider="anthropic",status="success",task_type="reactor"} 135.0',
+      'trumanworld_llm_call_total{backend="langgraph",provider="anthropic",status="success",task_type="planner"} 6.0',
+      'trumanworld_llm_tokens_total{backend="langgraph",provider="anthropic",task_type="reactor",token_type="input"} 700000.0',
+      'trumanworld_llm_tokens_total{backend="langgraph",provider="anthropic",task_type="planner",token_type="input"} 46000.0',
+      'trumanworld_llm_tokens_total{backend="langgraph",provider="anthropic",task_type="reactor",token_type="output"} 50000.0',
+      'trumanworld_llm_tokens_total{backend="langgraph",provider="anthropic",task_type="reactor",token_type="cache_read"} 23000.0',
+    ].join('\n')
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => metricsText,
+    } as unknown as Response)
+
+    const metrics = await getSystemMetrics()
+    expect(metrics).not.toBeNull()
+    expect(metrics?.processResidentMemoryBytes).toBe(123456)
+    expect(metrics?.tickTotal.inlineSuccess).toBe(23)
+    expect(metrics?.llmCallTotal).toBe(141)
+    expect(metrics?.llmTokensTotal.input).toBe(746000)
+    expect(metrics?.llmTokensTotal.output).toBe(50000)
+    expect(metrics?.llmTokensTotal.cacheRead).toBe(23000)
+    expect(metrics?.llmTokensTotal.cacheCreation).toBe(0)
   })
 })
