@@ -32,6 +32,7 @@ from app.api.schemas.simulation import (
 )
 from app.director.service import DirectorEventService
 from app.infra.db import get_db_session
+from app.infra.read_cache import invalidate_world_reads
 from app.sim.service import SimulationService
 from app.sim.dynamic_rules import DynamicRuleError, DynamicRuleService
 from app.store.repositories import (
@@ -609,6 +610,7 @@ async def inject_director_event(
             code="DIRECTOR_EVENT_INVALID",
             context={"run_id": str(run_id), "event_type": payload.event_type},
         ) from exc
+    invalidate_world_reads(str(run_id))
     return StatusResponse(run_id=str(run_id), status="queued")
 
 

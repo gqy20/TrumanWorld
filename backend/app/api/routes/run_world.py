@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.presenters.world import (
     build_timeline_event_response,
@@ -43,6 +43,11 @@ from app.api.schemas.simulation import (
 )
 from app.infra.db import get_db_session
 from app.infra.logging import get_logger
+from app.infra.read_cache import (
+    WORLD_READ_CACHE,
+    world_pulse_key,
+    world_snapshot_key,
+)
 from app.scenario.bundle_registry import (
     load_ui_config_for_scenario,
     load_world_config_for_scenario,
@@ -503,10 +508,30 @@ async def get_world_pulse(
     run_id: UUID,
     session: AsyncSession = Depends(get_db_session),
 ) -> WorldPulseResponse:
-    logger.debug(f"Getting world pulse for run {run_id}")
-    run = await get_required_run(session, run_id)
+    run = await RunRepository(session).get(str(run_id))
+    if run is None:
+        return await _load_world_pulse(session, run_id)
+    # tick/status 入键：run 行任何变化都会自然失效，无需依赖写者钩子
+    key = f"{world_pulse_key(str(run_id))}:{run.current_tick}:{run.status}"
+    return await WORLD_READ_CACHE.get_or_load(key, lambda: _load_world_pulse(session, run_id))
 
-    stats = await WorldStatsRepository(session).get_for_run(str(run_id))
+
+async def _load_world_pulse(session: AsyncSession, run_id: UUID) -> WorldPulseResponse:
+    logger.debug(f"Getting world pulse for run {run_id}")
+    if session.bind is not None and session.bind.dialect.name != "sqlite":
+        # 独立会话并行取 run 与统计，避免两次串行跨网络往返
+        session_factory = async_sessionmaker(
+            bind=session.bind, class_=AsyncSession, expire_on_commit=False
+        )
+
+        async def load_stats():
+            async with session_factory() as isolated:
+                return await WorldStatsRepository(isolated).get_for_run(str(run_id))
+
+        run, stats = await asyncio.gather(get_required_run(session, run_id), load_stats())
+    else:
+        run = await get_required_run(session, run_id)
+        stats = await WorldStatsRepository(session).get_for_run(str(run_id))
     all_time_event_counts = stats.event_counts
     token_totals = stats.token_totals
 
@@ -550,6 +575,14 @@ async def get_world_snapshot(
     run_id: UUID,
     session: AsyncSession = Depends(get_db_session),
 ) -> WorldSnapshotResponse:
+    run = await RunRepository(session).get(str(run_id))
+    if run is None:
+        return await _load_world_snapshot(session, run_id)
+    key = f"{world_snapshot_key(str(run_id))}:{run.current_tick}:{run.status}"
+    return await WORLD_READ_CACHE.get_or_load(key, lambda: _load_world_snapshot(session, run_id))
+
+
+async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnapshotResponse:
     logger.debug(f"Getting world snapshot for run {run_id}")
     snapshot_data = await load_world_snapshot_data(
         session,

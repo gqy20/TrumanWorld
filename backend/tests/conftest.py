@@ -66,3 +66,12 @@ def default_agent_backend(monkeypatch: pytest.MonkeyPatch):
 async def cleanup_scheduler():
     yield
     await get_scheduler().stop_all()
+
+
+@pytest.fixture(autouse=True)
+def clear_world_read_cache():
+    from app.infra.read_cache import WORLD_READ_CACHE
+
+    WORLD_READ_CACHE.invalidate_prefix("world:")
+    yield
+    WORLD_READ_CACHE.invalidate_prefix("world:")

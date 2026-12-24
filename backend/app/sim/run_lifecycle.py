@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cognition.registry import get_cognition_registry
 from app.infra.logging import get_logger
+from app.infra.read_cache import invalidate_world_reads
 from app.sim.bootstrap import RunExecutionBootstrapper
 from app.sim.scheduler import get_scheduler
 from app.store.models import SimulationRun
@@ -16,7 +17,9 @@ async def ensure_run_started(session: AsyncSession, run: SimulationRun) -> Simul
     scheduler = get_scheduler()
     if scheduler.is_running(run.id):
         if run.status != "running" or run.started_at is None:
-            return await RunRepository(session).update_status(run, "running")
+            updated = await RunRepository(session).update_status(run, "running")
+            invalidate_world_reads(run.id)
+            return updated
         return run
 
     plan = await RunExecutionBootstrapper().prepare(session, run)
@@ -30,7 +33,9 @@ async def ensure_run_started(session: AsyncSession, run: SimulationRun) -> Simul
     await scheduler.start_run(run.id, **start_kwargs)
 
     if run.status != "running" or run.started_at is None:
-        return await RunRepository(session).update_status(run, "running")
+        updated = await RunRepository(session).update_status(run, "running")
+        invalidate_world_reads(run.id)
+        return updated
     return run
 
 
@@ -39,3 +44,4 @@ async def pause_run_execution(run_id: str) -> None:
     logger.info(f"Pause run requested for {run_id}, stopping scheduler")
     await scheduler.stop_run(run_id)
     await get_cognition_registry().cleanup_run(run_id)
+    invalidate_world_reads(run_id)

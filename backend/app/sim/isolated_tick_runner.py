@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.logging import get_logger
+from app.infra.read_cache import invalidate_world_reads
 from app.infra.settings import get_settings
 from app.scenario.factory import create_scenario
 from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
@@ -162,6 +163,7 @@ class IsolatedTickRunner:
             # 无条件提交：update_state_from_events（subject_alert / mental_state）只 flush，
             # 普通 tick 没有导演计划/指令结果时也必须提交，否则状态更新被静默回滚。
             await write_session.commit()
+        invalidate_world_reads(run_id)
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=persist_tick duration_ms=%s "
             "persisted_event_count=%s llm_call_count=%s",

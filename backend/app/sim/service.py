@@ -11,6 +11,7 @@ from app.agent.runtime import AgentRuntime
 from app.director.observer import DirectorAssessment
 from app.infra.logging import bind_log_context, get_logger, reset_log_context
 from app.infra.metrics import observe_database_operation, observe_llm_records, observe_tick
+from app.infra.read_cache import invalidate_world_reads
 from app.infra.settings import get_settings
 from app.infra.sql_observability import SqlQueryStats, track_sql_queries
 from app.scenario.base import Scenario
@@ -178,6 +179,7 @@ class SimulationService:
                 try:
                     result = await self._run_tick_unlocked(run_id, intents)
                     await session.commit()
+                    invalidate_world_reads(run_id)
                     observe_llm_records(self._inline_llm_records)
                     self._inline_llm_records = []
                     return result
@@ -302,6 +304,7 @@ class SimulationService:
         await repo.apply_results(run_id, tick_no, results)
         await repo.expire_stale(run_id, tick_no)
         await session.commit()
+        invalidate_world_reads(run_id)
 
     async def _persist_tick_writes(
         self,
