@@ -171,7 +171,6 @@ export function SystemStatusModal({
           isOpen={isOpen}
           onClose={onClose}
           variant="workspace"
-          showCloseButton={false}
           title="系统状态"
         >
           {!metrics && !overview ? (

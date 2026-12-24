@@ -34,9 +34,11 @@ export function HomeView() {
             }`}
           >
             <div className="flex items-end justify-between">
-              <div>
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h1 className="text-2xl font-bold tracking-tight text-ink">Truman World</h1>
-                <p className="mt-1 text-sm text-slate-400">观察、记录、创造条件——让 Truman 真实地生活</p>
+                <p className="truncate text-sm text-slate-400" title="观察、记录、创造条件——让 Truman 真实地生活">
+                  观察、记录、创造条件——让 Truman 真实地生活
+                </p>
               </div>
               <div className="flex items-center gap-3">
                 {hasRuns && (

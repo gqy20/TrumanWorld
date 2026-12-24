@@ -51,17 +51,17 @@ export function AppShell({ children }: AppShellProps) {
       {/* 侧边栏 - 完全折叠时隐藏 */}
       <nav
         className={`fixed inset-y-0 left-0 z-[60] flex shrink-0 flex-col border-r border-white/60 bg-[linear-gradient(180deg,rgba(255,255,255,0.96),rgba(247,249,252,0.92))] backdrop-blur-xl transition-all duration-300 lg:static lg:z-auto lg:bg-[linear-gradient(180deg,rgba(255,255,255,0.88),rgba(247,249,252,0.72))] ${
-          isCollapsed ? "w-0 opacity-0 overflow-hidden" : "w-[272px] opacity-100"
+          isCollapsed ? "w-0 overflow-hidden opacity-0" : "w-[272px] opacity-100"
         }`}
       >
         <div className="flex items-center justify-between border-b border-white/60 px-4 py-3">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl shadow-md shadow-slate-900/10">
               <Image src="/logo.svg" alt="楚门世界 Logo" width={36} height={36} priority />
             </div>
-            <div className="overflow-hidden">
-              <h1 className="text-sm font-semibold text-ink">楚门世界</h1>
-              <p className="text-[11px] text-slate-400">你就是导演</p>
+            <div className="flex min-w-0 items-baseline gap-2 overflow-hidden">
+              <h1 className="truncate text-sm font-semibold text-ink">楚门世界</h1>
+              <p className="truncate text-[11px] text-slate-400">你就是导演</p>
             </div>
           </div>
 
@@ -126,18 +126,17 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       </nav>
 
-      {/* 展开按钮 - 轻量贴边入口，尽量不遮挡主视图 */}
+      {/* 展开把手 - 贴左缘居中的抽屉拉手，不占用主视图空间 */}
       {isCollapsed && (
         <button
           type="button"
           onClick={() => setIsCollapsed(false)}
-          className="absolute left-3 top-[88px] z-50 flex h-8 w-8 items-center justify-center rounded-full border border-white/70 bg-white/72 text-slate-400 shadow-sm shadow-slate-900/8 backdrop-blur-md transition-all hover:scale-105 hover:bg-white/92 hover:text-slate-600 active:scale-95"
+          className="group fixed left-0 top-1/2 z-50 flex h-16 w-4 -translate-y-1/2 items-center justify-center rounded-r-full border border-l-0 border-white/70 bg-white/60 text-slate-400 shadow-sm shadow-slate-900/8 backdrop-blur-md transition-all hover:w-5 hover:bg-white/90 hover:text-slate-600"
           title="展开侧边栏"
           aria-label="展开侧边栏"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3.5 w-3.5">
             <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M5 5.5v13" strokeLinecap="round" opacity="0.45" />
           </svg>
         </button>
       )}

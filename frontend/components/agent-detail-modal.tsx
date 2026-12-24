@@ -105,7 +105,6 @@ export function AgentDetailModal({ isOpen, onClose, runId, agentId }: AgentDetai
       isOpen={isOpen}
       onClose={onClose}
       variant="inspector"
-      showCloseButton
       // 规范：标题直接显示 agent 名字，副标题显示职业，不重复弹窗外已有信息
       title={agent.name}
       subtitle={agent.occupation || "居民"}

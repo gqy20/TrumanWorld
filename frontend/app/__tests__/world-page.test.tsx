@@ -224,6 +224,7 @@ describe("WorldPage", () => {
     expect(screen.getByText("Narrative World")).toBeInTheDocument();
     expect(screen.getByText("第1天 周一 08:00")).toBeInTheDocument();
     expect(screen.getByText("时间步 24")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "舞台视图" }));
     expect(screen.getByTestId("voxel-stage-container")).toBeInTheDocument();
     expect(screen.getAllByText("Cafe").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Mei Lin").length).toBeGreaterThan(0);
@@ -234,7 +235,7 @@ describe("WorldPage", () => {
     expect(screen.getByTestId("world-inspector")).not.toHaveClass("hidden");
     expect(screen.getByRole("button", { name: "折叠世界信息面板" })).toBeInTheDocument();
     expect(screen.getByTestId("voxel-camera-focus")).toHaveTextContent("location:library:1");
-    expect(window.location.search).toBe("?loc=library&modal=location");
+    expect(window.location.search).toBe("?view=stage&loc=library&modal=location");
 
     fireEvent.click(screen.getByTitle("放大查看地点详情"));
     expect(await screen.findByText("Location modal library")).toBeInTheDocument();
@@ -243,13 +244,17 @@ describe("WorldPage", () => {
 
     expect(await screen.findByText("Agent modal agent-1")).toBeInTheDocument();
     expect(screen.getByTestId("voxel-camera-focus")).toHaveTextContent("agent:agent-1:2");
-    expect(window.location.search).toBe("?loc=library&modal=agent&agent=agent-1");
+    expect(window.location.search).toBe("?view=stage&loc=library&modal=agent&agent=agent-1");
   });
 
-  it("switches from voxel to SVG renderer and keeps SVG click flows wired", async () => {
+  it("defaults to the director map and keeps SVG click flows wired", async () => {
     renderWorldPage({ initialWorld: world });
 
-    expect(await screen.findByText("当前视图 stage")).toBeInTheDocument();
+    expect(await screen.findByText("当前视图 director")).toBeInTheDocument();
+    expect(screen.getByTestId("town-map")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "舞台视图" }));
+    expect(screen.getByText("当前视图 stage")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "导演地图" }));
 
@@ -285,7 +290,7 @@ describe("WorldPage", () => {
   it("keeps the world full width and toggles its contextual inspector", async () => {
     renderWorldPage({ initialWorld: world });
 
-    await screen.findByTestId("voxel-stage-container");
+    await screen.findByTestId("town-map");
     const layout = screen.getByTestId("world-stage-layout");
     const inspector = screen.getByTestId("world-inspector");
     const inspectorButton = screen.getByRole("button", { name: "打开世界信息" });

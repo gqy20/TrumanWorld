@@ -52,7 +52,7 @@ export function WorldCanvas({ runId }: Props) {
   const selectedAgentId = searchParams.get("agent");
   const selectedLocationIdFromQuery = searchParams.get("loc");
   const requestedView = searchParams.get("view");
-  const mapView: WorldView = isWorldView(requestedView) ? requestedView : "stage";
+  const mapView: WorldView = isWorldView(requestedView) ? requestedView : "director";
   const isStreamExpanded = modal === "stream";
   const isLocationExpanded = modal === "location";
   const isTimelineExpanded = modal === "timeline";

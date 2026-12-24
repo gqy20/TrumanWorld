@@ -39,7 +39,7 @@ export function Modal({
   onClose,
   children,
   variant = "panel",
-  showCloseButton = true,
+  showCloseButton = false,
   title,
   subtitle,
   headerActions,
@@ -71,7 +71,7 @@ export function Modal({
             className={`flex max-h-[94vh] w-full ${variantClasses[variant]} flex-col overflow-hidden rounded-3xl border border-white/20 bg-white shadow-2xl`}
             onClick={(e) => e.stopPropagation()}
           >
-            {(title || showCloseButton || headerActions) && (
+            {(title || subtitle || showCloseButton || headerActions) && (
               <div className="flex items-center justify-between bg-linear-to-r from-slate-50 to-white px-6 py-4">
                 <div className="flex min-w-0 items-baseline gap-3">
                   {title && (

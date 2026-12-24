@@ -236,7 +236,6 @@ export function DirectorInterventionModal({
           isOpen={isOpen}
           onClose={onClose}
           variant="workspace"
-          showCloseButton={false}
           title="🎬 导演干预控制台"
           subtitle="管理导演注入，并观察其待消费、已消费与过期状态"
         >

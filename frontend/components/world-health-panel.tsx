@@ -269,7 +269,7 @@ interface ActivityDetailModalProps {
 
 function ActivityDetailModal({ isOpen, onClose, title, agents }: ActivityDetailModalProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} variant="panel" showCloseButton={false} title={title}>
+    <Modal isOpen={isOpen} onClose={onClose} variant="panel" title={title}>
       <ScrollArea className="max-h-[60vh] overflow-y-auto pr-1 pb-1">
         {agents.length === 0 ? (
           <p className="py-8 text-center text-sm text-slate-400">暂无{title}的智能体</p>

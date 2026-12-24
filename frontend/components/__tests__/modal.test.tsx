@@ -72,19 +72,9 @@ describe("Modal", () => {
     expect(screen.getByText("Modal description")).toBeInTheDocument();
   });
 
-  it("renders close button by default", () => {
+  it("does not render a close button by default (ESC/backdrop close)", () => {
     render(
       <Modal isOpen onClose={onClose}>
-        <div>Content</div>
-      </Modal>
-    );
-
-    expect(screen.getByRole("button")).toBeInTheDocument();
-  });
-
-  it("hides close button when showCloseButton is false", () => {
-    render(
-      <Modal isOpen onClose={onClose} showCloseButton={false}>
         <div>Content</div>
       </Modal>
     );
@@ -92,10 +82,20 @@ describe("Modal", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("renders close button when showCloseButton is true", () => {
+    render(
+      <Modal isOpen onClose={onClose} showCloseButton>
+        <div>Content</div>
+      </Modal>
+    );
+
+    expect(screen.getByRole("button")).toBeInTheDocument();
+  });
+
   it("calls onClose when close button is clicked", () => {
     const handleClose = jest.fn();
     render(
-      <Modal isOpen onClose={handleClose}>
+      <Modal isOpen onClose={handleClose} showCloseButton>
         <div>Content</div>
       </Modal>
     );
