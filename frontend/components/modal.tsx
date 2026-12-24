@@ -73,12 +73,14 @@ export function Modal({
           >
             {(title || showCloseButton || headerActions) && (
               <div className="flex items-center justify-between bg-linear-to-r from-slate-50 to-white px-6 py-4">
-                <div>
+                <div className="flex min-w-0 items-baseline gap-3">
                   {title && (
-                    <h2 className="text-xl font-semibold text-ink">{title}</h2>
+                    <h2 className="truncate text-xl font-semibold text-ink">{title}</h2>
                   )}
                   {subtitle && (
-                    <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
+                    <p className="truncate text-sm text-slate-500" title={subtitle}>
+                      {subtitle}
+                    </p>
                   )}
                 </div>
                 <div className="flex items-center gap-3">
