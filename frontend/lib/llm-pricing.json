@@ -4,7 +4,8 @@
   "sources": {
     "aliyun_qwen": "https://help.aliyun.com/zh/model-studio/model-pricing",
     "aliyun_cache": "https://help.aliyun.com/zh/model-studio/context-cache",
-    "minimax": "https://platform.minimaxi.com/docs/guides/pricing-paygo"
+    "minimax": "https://platform.minimaxi.com/docs/guides/pricing-paygo",
+    "deepseek": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing"
   },
   "models": {
     "qwen3.5-flash": {
@@ -34,6 +35,20 @@
       "output": 16.8,
       "cache_read": 0.42,
       "cache_creation": 2.625
+    },
+    "deepseek/deepseek-v4.1-flash": {
+      "display_name": "DeepSeek V4.1 Flash（官方空闲价，高峰翻倍）",
+      "input": 1.0,
+      "output": 4.0,
+      "cache_read": 0.02,
+      "cache_creation": 1.0
+    },
+    "deepseek-flash": {
+      "display_name": "DeepSeek V4.1 Flash（官方空闲价，高峰翻倍）",
+      "input": 1.0,
+      "output": 4.0,
+      "cache_read": 0.02,
+      "cache_creation": 1.0
     }
   }
 }
