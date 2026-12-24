@@ -315,11 +315,11 @@ export async function getRunEventsResult(
 }
 
 export async function getWorldResult(runId: string): Promise<ApiResult<WorldSnapshot>> {
-  return fetchResult<WorldSnapshot>(`/runs/${runId}/world`, { timeoutMs: 15000 });
+  return fetchResult<WorldSnapshot>(`/runs/${runId}/world`, { timeoutMs: 30000 });
 }
 
 export async function getWorldPulseResult(runId: string): Promise<ApiResult<WorldPulse>> {
-  return fetchResult<WorldPulse>(`/runs/${runId}/world/pulse`);
+  return fetchResult<WorldPulse>(`/runs/${runId}/world/pulse`, { timeoutMs: 15000 });
 }
 
 export async function getDirectorMemoriesResult(
@@ -362,7 +362,7 @@ export async function getAgentResult(
 ): Promise<ApiResult<AgentDetails>> {
   const params = buildAgentDetailParams(filter);
   const query = params.toString() ? `?${params.toString()}` : "";
-  return fetchResult<AgentDetails>(`/runs/${runId}/agents/${agentId}${query}`);
+  return fetchResult<AgentDetails>(`/runs/${runId}/agents/${agentId}${query}`, { timeoutMs: 20000 });
 }
 
 export async function listAgentsResult(

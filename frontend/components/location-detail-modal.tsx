@@ -60,6 +60,7 @@ export function LocationDetailModal({
       variant="panel"
       showCloseButton={false}
       title={location.name}
+      subtitle={`${location.occupants.length} / ${location.capacity} 人 · ${locationEvents.length} 个相关事件${beat ? ` · ${beat.label}` : ""}`}
       headerActions={
         <div className="flex items-center gap-1">
           <button
@@ -97,23 +98,8 @@ export function LocationDetailModal({
       }
     >
 
-        <div className="grid grid-cols-3 gap-4 border-b border-slate-100 bg-slate-50/50 px-6 py-3">
-          <div className="text-center">
-            <p className="text-2xl font-semibold text-ink">{location.occupants.length}</p>
-            <p className="text-xs text-slate-400">当前人数</p>
-          </div>
-          <div className="text-center">
-            <p className="text-2xl font-semibold text-ink">{location.capacity}</p>
-            <p className="text-xs text-slate-400">容量</p>
-          </div>
-          <div className="text-center">
-            <p className="text-2xl font-semibold text-ink">{locationEvents.length}</p>
-            <p className="text-xs text-slate-400">相关事件</p>
-          </div>
-        </div>
-
         <ScrollArea className="flex-1 overflow-y-auto">
-          <div className="border-b border-slate-100 p-6">
+          <div className="p-6">
             <div className="mb-3 flex items-center gap-2">
               <h3 className="text-sm font-medium text-ink">当前居民</h3>
               {beat && (

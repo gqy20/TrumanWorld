@@ -86,78 +86,74 @@ export function TownMap({
           : "border-white/70 bg-white/80"
       }`}
     >
-      <div
-        className={`mb-3 flex flex-wrap items-start justify-between gap-3 ${
-          hasStageControls ? "pt-12 sm:pt-0" : ""
-        }`}
-      >
-        <div />
-        <div className={`flex flex-col items-end gap-1.5 text-xs ${timeStyle.isDark ? "text-slate-400" : "text-slate-500"}`}>
-          {/* 热力等级 + 夜晚灯光 + 控制按钮 */}
-          <div className="flex items-center gap-1.5">
-            {/* 热力等级图例 - 背景色已说明状态，无需小圆点 */}
-            <span className={`hidden rounded-full px-2 py-0.5 sm:inline ${
-              timeStyle.isDark ? "bg-red-900/40 text-red-300" : "bg-red-50 text-red-700"
-            }`}>
-              非常活跃
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        {/* 左侧留白对应悬浮的视图切换/世界信息按钮，图例与缩放与其同行 */}
+        <div className="hidden w-[300px] shrink-0 sm:block" />
+        <div className={`ml-auto flex flex-wrap items-center gap-1.5 text-xs ${timeStyle.isDark ? "text-slate-400" : "text-slate-500"}`}>
+          <span className={`hidden rounded-full px-2 py-0.5 sm:inline ${
+            timeStyle.isDark ? "bg-red-900/40 text-red-300" : "bg-red-50 text-red-700"
+          }`}>
+            非常活跃
+          </span>
+          <span className={`hidden rounded-full px-2 py-0.5 sm:inline ${
+            timeStyle.isDark ? "bg-amber-900/40 text-amber-300" : "bg-amber-50 text-amber-700"
+          }`}>
+            较活跃
+          </span>
+          <span className={`hidden rounded-full px-2 py-0.5 sm:inline ${
+            timeStyle.isDark ? "bg-emerald-900/40 text-emerald-300" : "bg-emerald-50 text-emerald-700"
+          }`}>
+            一般
+          </span>
+          {timeStyle.isDark && (
+            <span className="rounded-full bg-amber-100/20 px-2 py-0.5 text-amber-300">
+              灯亮
             </span>
-            <span className={`hidden rounded-full px-2 py-0.5 sm:inline ${
-              timeStyle.isDark ? "bg-amber-900/40 text-amber-300" : "bg-amber-50 text-amber-700"
-            }`}>
-              较活跃
-            </span>
-            <span className={`hidden rounded-full px-2 py-0.5 sm:inline ${
-              timeStyle.isDark ? "bg-emerald-900/40 text-emerald-300" : "bg-emerald-50 text-emerald-700"
-            }`}>
-              一般
-            </span>
-            {/* 夜晚灯光图例 */}
-            {timeStyle.isDark && (
-              <span className="rounded-full bg-amber-100/20 px-2 py-0.5 text-amber-300">
-                灯亮
-              </span>
-            )}
-            {/* 分隔线 */}
-            <span
-              className={`hidden h-3.5 w-px sm:block ${
-                timeStyle.isDark ? "bg-slate-600" : "bg-slate-200"
-              }`}
-            />
-            {/* 控制按钮 */}
-            <button
-              type="button"
-              onClick={() => zoomMap(0.85)}
-              className={`rounded-full border px-2 py-0.5 transition hover:border-moss hover:text-moss ${
-                timeStyle.isDark
-                  ? "border-slate-600 bg-slate-700 text-slate-300"
-                  : "border-slate-200 bg-white text-slate-600"
-              }`}
-            >
-              放大
-            </button>
-            <button
-              type="button"
-              onClick={() => zoomMap(1.15)}
-              className={`rounded-full border px-2 py-0.5 transition hover:border-moss hover:text-moss ${
-                timeStyle.isDark
-                  ? "border-slate-600 bg-slate-700 text-slate-300"
-                  : "border-slate-200 bg-white text-slate-600"
-              }`}
-            >
-              缩小
-            </button>
-            <button
-              type="button"
-              onClick={resetView}
-              className={`rounded-full border px-2 py-0.5 transition hover:border-moss hover:text-moss ${
-                timeStyle.isDark
-                  ? "border-slate-600 bg-slate-700 text-slate-300"
-                  : "border-slate-200 bg-white text-slate-600"
-              }`}
-            >
-              重置
-            </button>
-          </div>
+          )}
+          <span
+            className={`hidden h-3.5 w-px sm:block ${
+              timeStyle.isDark ? "bg-slate-600" : "bg-slate-200"
+            }`}
+          />
+          <button
+            type="button"
+            onClick={() => zoomMap(0.85)}
+            aria-label="放大"
+            title="放大"
+            className={`flex h-7 w-7 items-center justify-center rounded-full border text-sm leading-none transition hover:border-moss hover:text-moss ${
+              timeStyle.isDark
+                ? "border-slate-600 bg-slate-700 text-slate-300"
+                : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomMap(1.15)}
+            aria-label="缩小"
+            title="缩小"
+            className={`flex h-7 w-7 items-center justify-center rounded-full border text-sm leading-none transition hover:border-moss hover:text-moss ${
+              timeStyle.isDark
+                ? "border-slate-600 bg-slate-700 text-slate-300"
+                : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={resetView}
+            aria-label="重置视图"
+            title="重置"
+            className={`flex h-7 w-7 items-center justify-center rounded-full border text-sm leading-none transition hover:border-moss hover:text-moss ${
+              timeStyle.isDark
+                ? "border-slate-600 bg-slate-700 text-slate-300"
+                : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            ↺
+          </button>
         </div>
       </div>
       {/* 小地图 - 贴着内层地图容器左上角（外层定位，不受 overflow-hidden 裁切） */}

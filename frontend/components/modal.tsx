@@ -28,10 +28,10 @@ interface WorkspaceModalShellProps {
 }
 
 const variantClasses = {
-  panel: "max-w-3xl min-h-[28rem]",
-  workspace: "max-w-6xl h-[88vh]",
-  inspector: "max-w-[88vw] h-[90vh]",
-  fullscreen: "max-w-[92vw] h-[92vh]",
+  panel: "max-w-[1152px] min-h-[28rem]",
+  workspace: "max-w-[1728px] h-[88vh]",
+  inspector: "max-w-[96vw] h-[90vh]",
+  fullscreen: "max-w-[96vw] h-[92vh]",
 };
 
 export function Modal({
@@ -72,7 +72,7 @@ export function Modal({
             onClick={(e) => e.stopPropagation()}
           >
             {(title || showCloseButton || headerActions) && (
-              <div className="flex items-center justify-between border-b border-slate-100 bg-linear-to-r from-slate-50 to-white px-6 py-4">
+              <div className="flex items-center justify-between bg-linear-to-r from-slate-50 to-white px-6 py-4">
                 <div>
                   {title && (
                     <h2 className="text-xl font-semibold text-ink">{title}</h2>
@@ -133,9 +133,9 @@ export function WorkspaceModalShell({
         </aside>
       ) : null}
       <div className="min-w-0 flex-1 overflow-hidden bg-white">
-        {toolbar ? <div className="border-b border-slate-100 bg-slate-50/60 px-6 py-3">{toolbar}</div> : null}
+        {toolbar ? <div className="bg-slate-50/60 px-6 py-3">{toolbar}</div> : null}
         <ScrollArea className={`h-full overflow-auto ${contentClassName}`}>{children}</ScrollArea>
-        {footer ? <div className="border-t border-slate-100 bg-white px-6 py-3">{footer}</div> : null}
+        {footer ? <div className="bg-white px-6 py-3">{footer}</div> : null}
       </div>
     </div>
   );

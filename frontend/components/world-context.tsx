@@ -82,6 +82,7 @@ export function WorldProvider({ runId, initialData, children }: Props) {
       revalidateOnMount: initialData == null,
       // Keep previous data during revalidation to prevent full-screen flash
       keepPreviousData: true,
+      errorRetryCount: 3,
     },
   );
 
@@ -93,6 +94,7 @@ export function WorldProvider({ runId, initialData, children }: Props) {
       revalidateOnFocus: false,
       revalidateOnMount: true,
       keepPreviousData: true,
+      errorRetryCount: 3,
     },
   );
 

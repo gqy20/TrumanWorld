@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 
 import { AgentAvatar } from "@/components/agent-avatar";
 import { TownMap } from "@/components/town-map";
@@ -19,7 +18,6 @@ import { WorldHealthPanel } from "@/components/world-health-panel";
 import { StoryTimeline } from "@/components/story-timeline";
 import { TimelineModal } from "@/components/timeline-modal";
 import { AgentDetailModal } from "@/components/agent-detail-modal";
-import { ScrollArea } from "@/components/scroll-area";
 import { useWorld } from "@/components/world-context";
 import {
   calculateWorldHealthMetrics,
@@ -158,7 +156,7 @@ export function WorldCanvas({ runId }: Props) {
     if (selection.kind === "location") {
       setHighlightedLocationId(selection.id);
       setIsInspectorOpen(true);
-      replaceSearchParams({ loc: selection.id, modal: null });
+      replaceSearchParams({ loc: selection.id, modal: "location" });
       return;
     }
     if (selection.kind === "agent") {
@@ -170,13 +168,25 @@ export function WorldCanvas({ runId }: Props) {
     }
   };
 
+  const inspectorCollapseButton = (
+    <button
+      type="button"
+      onClick={() => setIsInspectorOpen(false)}
+      aria-label="折叠世界信息面板"
+      title="折叠世界信息（Esc）"
+      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors duration-200 hover:border-slate-300 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+    >
+      <PanelOpenIcon />
+    </button>
+  );
+
   return (
     <div className="flex min-h-0 flex-col gap-4 xl:h-full">
       <div
         data-testid="world-stage-layout"
         className="relative grid min-h-0 min-w-0 grid-cols-1 xl:h-full"
       >
-        <div className="min-w-0 sm:min-h-[620px] xl:h-full">
+        <div className={`min-w-0 sm:min-h-[620px] xl:h-full ${isInspectorOpen ? "md:pr-[526px]" : ""}`}>
           <div className="flex h-full min-h-0 min-w-0 flex-col sm:min-h-[460px]">
             <div className="relative min-h-0 min-w-0 flex-1">
               <div className="pointer-events-none absolute top-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 lg:left-12">
@@ -206,7 +216,7 @@ export function WorldCanvas({ runId }: Props) {
                     setHighlightedLocationId(locationId);
                     setIsInspectorOpen(true);
                     requestCameraFocus("location", locationId);
-                    replaceSearchParams({ loc: locationId, modal: null });
+                    replaceSearchParams({ loc: locationId, modal: "location" });
                   }}
                   onAgentClick={(agentId) => {
                     const targetLocationId =
@@ -229,7 +239,7 @@ export function WorldCanvas({ runId }: Props) {
                   onLocationClick={(locationId) => {
                     setHighlightedLocationId(locationId);
                     setIsInspectorOpen(true);
-                    replaceSearchParams({ loc: locationId, modal: null });
+                    replaceSearchParams({ loc: locationId, modal: "location" });
                   }}
                   onAgentClick={(agentId) => {
                     replaceSearchParams({ modal: "agent", agent: agentId });
@@ -255,31 +265,25 @@ export function WorldCanvas({ runId }: Props) {
           </div>
         </div>
 
-        {/* 右侧：世界状态、地点详情、故事线 */}
-        <ScrollArea
-          as="aside"
+        {/* 右侧：世界状态、地点详情、故事线（与地图卡片上下对齐，可滚动到底） */}
+        <aside
           id="world-inspector"
           data-testid="world-inspector"
           aria-label="世界信息"
           aria-hidden={!isInspectorOpen}
-          className={`absolute inset-y-3 right-3 z-30 w-[min(340px,calc(100%-1.5rem))] overflow-y-auto overflow-x-hidden rounded-2xl border border-[#d8d8d0] bg-[#f7f7f3] p-4 shadow-[0_12px_36px_rgba(23,32,51,0.18)] ${isInspectorOpen ? "flex flex-col gap-5" : "hidden"}`}
+          className={`scrollbar-soft absolute inset-y-0 right-0 z-30 w-[min(510px,calc(100%-1.5rem))] overflow-y-auto overflow-x-hidden rounded-2xl border border-[#d8d8d0] bg-[#f7f7f3] p-4 shadow-[0_12px_36px_rgba(23,32,51,0.18)] ${isInspectorOpen ? "flex flex-col gap-5" : "hidden"}`}
         >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">Director view</p>
-              <h2 className="mt-1 text-sm font-semibold text-ink">世界信息</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsInspectorOpen(false)}
-              aria-label="关闭世界信息"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors duration-200 hover:border-slate-300 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-            >
-              <CloseIcon />
-            </button>
-          </div>
-          {/* 世界健康度面板 */}
-          {healthMetrics && <WorldHealthPanel metrics={healthMetrics} runId={runId} world={world} />}
+          {/* 世界健康度面板（折叠按钮融入其头部） */}
+          {healthMetrics ? (
+            <WorldHealthPanel
+              metrics={healthMetrics}
+              runId={runId}
+              world={world}
+              headerAction={inspectorCollapseButton}
+            />
+          ) : (
+            <div className="flex justify-end">{inspectorCollapseButton}</div>
+          )}
 
           {/* 地点详情卡片 */}
           <div className="rounded-[28px] border border-slate-200 bg-white/80 p-4 shadow-xs">
@@ -341,10 +345,12 @@ export function WorldCanvas({ runId }: Props) {
                   <p className="rounded-2xl bg-slate-50 px-4 py-4 text-sm text-slate-500">这里暂时没有居民。</p>
                 ) : (
                     selectedLocation.occupants.map((agent) => (
-                      <Link
+                      <button
+                        type="button"
                         key={agent.id}
-                        href={`/runs/${runId}/agents/${agent.id}`}
-                        className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-3 transition hover:border-moss hover:shadow-xs"
+                        onClick={() => replaceSearchParams({ modal: "agent", agent: agent.id })}
+                        title={`查看 ${agent.name} 的互动与记忆`}
+                        className="group flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-3 text-left transition hover:border-moss hover:shadow-xs"
                       >
                         <AgentAvatar
                           agentId={agent.id}
@@ -361,7 +367,7 @@ export function WorldCanvas({ runId }: Props) {
                         <span className="text-[10px] uppercase tracking-[0.18em] text-slate-400">
                           {agent.occupation ?? "居民"}
                         </span>
-                      </Link>
+                      </button>
                     ))
                   )}
                 </div>
@@ -373,7 +379,7 @@ export function WorldCanvas({ runId }: Props) {
             onExpand={() => replaceSearchParams({ modal: "timeline" })}
           />
 
-        </ScrollArea>
+        </aside>
 
         <IntelligenceStreamModal
           isOpen={isStreamExpanded}
@@ -417,20 +423,6 @@ export function WorldCanvas({ runId }: Props) {
         )}
       </div>
     </div>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
-      <path
-        d="m6 6 8 8m0-8-8 8"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 

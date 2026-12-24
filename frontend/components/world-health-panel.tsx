@@ -20,6 +20,7 @@ interface WorldHealthPanelProps {
   metrics: WorldHealthMetrics;
   runId: string;
   world?: WorldSnapshot;
+  headerAction?: React.ReactNode;
 }
 
 type ActivityType = "working" | "socializing" | "resting" | "commuting";
@@ -30,7 +31,7 @@ interface ActivityModalState {
   agents: { id: string; name: string; location?: string }[];
 }
 
-export function WorldHealthPanel({ metrics, runId, world }: WorldHealthPanelProps) {
+export function WorldHealthPanel({ metrics, runId, world, headerAction }: WorldHealthPanelProps) {
   const { searchParams, replaceSearchParams } = useUiSearchParams();
   const [activityModal, setActivityModal] = useState<ActivityModalState>({
     isOpen: false,
@@ -138,10 +139,13 @@ export function WorldHealthPanel({ metrics, runId, world }: WorldHealthPanelProp
     <div className="rounded-[28px] border border-white/70 bg-white/80 p-4 shadow-xs backdrop-blur-sm">
       <div className="flex items-center justify-between">
         <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-ink">🌍 世界健康度</h2>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-600">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-          实时
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-600">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            实时
+          </span>
+          {headerAction}
+        </div>
       </div>
 
       <div className="mt-4 space-y-3">
@@ -206,48 +210,44 @@ export function WorldHealthPanel({ metrics, runId, world }: WorldHealthPanelProp
         />
       </div>
 
-      <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50/50 p-3">
-        <div className="text-[11px] font-medium tracking-[0.04em] text-slate-500">当前活动分布</div>
-        <div className="mt-2 grid grid-cols-4 gap-2">
-          <ActivityBadge
-            icon="⚒️"
-            label="在岗中"
-            count={metrics.activitySummary.working}
-            color="amber"
-            onClick={() => handleActivityClick("working", "在岗中")}
-          />
-          <ActivityBadge
-            icon="💬"
-            label="对话中"
-            count={metrics.activitySummary.socializing}
-            color="emerald"
-            onClick={() => handleActivityClick("socializing", "对话中")}
-          />
-          <ActivityBadge
-            icon="😴"
-            label="休息中"
-            count={metrics.activitySummary.resting}
-            color="slate"
-            onClick={() => handleActivityClick("resting", "休息中")}
-          />
-          <ActivityBadge
-            icon="🚶"
-            label="通勤中"
-            count={metrics.activitySummary.commuting}
-            color="blue"
-            onClick={() => handleActivityClick("commuting", "通勤中")}
-          />
-        </div>
-        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-200/60 pt-3">
-          <StatItem icon="💬" value={metrics.recentTalkCount} label="对话" />
-          <StatItem icon="🚶" value={metrics.recentMoveCount} label="移动" />
-          <StatItem
-            icon="⚠️"
-            value={metrics.rejectionCount}
-            label="拒绝动作"
-            highlight={metrics.rejectionCount > 0}
-          />
-        </div>
+      <div className="mt-4 flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-100 bg-slate-50/50 px-1.5 py-1.5">
+        <ActivityBadge
+          icon="⚒️"
+          label="在岗"
+          count={metrics.activitySummary.working}
+          color="amber"
+          onClick={() => handleActivityClick("working", "在岗中")}
+        />
+        <ActivityBadge
+          icon="💬"
+          label="对话"
+          count={metrics.activitySummary.socializing}
+          color="emerald"
+          onClick={() => handleActivityClick("socializing", "对话中")}
+        />
+        <ActivityBadge
+          icon="😴"
+          label="休息"
+          count={metrics.activitySummary.resting}
+          color="slate"
+          onClick={() => handleActivityClick("resting", "休息中")}
+        />
+        <ActivityBadge
+          icon="🚶"
+          label="通勤"
+          count={metrics.activitySummary.commuting}
+          color="blue"
+          onClick={() => handleActivityClick("commuting", "通勤中")}
+        />
+        <span className="mx-0.5 h-3.5 w-px bg-slate-200" />
+        <StatItem icon="💬" value={metrics.recentTalkCount} label="对话" />
+        <StatItem icon="🚶" value={metrics.recentMoveCount} label="移动" />
+        <StatItem
+          icon="⚠️"
+          value={metrics.rejectionCount}
+          label="拒绝"
+          highlight={metrics.rejectionCount > 0}
+        />
       </div>
 
       <ActivityDetailModal
@@ -364,13 +364,13 @@ function ActivityBadge({ icon, label, count, color, onClick }: ActivityBadgeProp
   return (
     <Component
       onClick={onClick}
-      className={`flex flex-col items-center rounded-lg border px-2 py-2 transition-colors ${colorClasses[color]} ${
+      className={`flex items-center gap-0.5 rounded-full border px-1 py-0.5 transition-colors ${colorClasses[color]} ${
         onClick ? "cursor-pointer" : ""
       }`}
     >
-      <span className="text-[15px]">{icon}</span>
-      <span className="text-[15px] font-semibold tabular-nums">{count}</span>
-      <span className="text-[11px] text-slate-500">{label}</span>
+      <span className="text-[11px]">{icon}</span>
+      <span className="text-[11px] font-semibold tabular-nums">{count}</span>
+      <span className="text-[10px] text-slate-500">{label}</span>
     </Component>
   );
 }
@@ -385,15 +385,15 @@ interface StatItemProps {
 function StatItem({ icon, value, label, highlight }: StatItemProps) {
   return (
     <div
-      className={`flex flex-col items-center rounded-lg px-2 py-1.5 ${
+      className={`flex items-center gap-0.5 rounded-full px-1 py-0.5 ${
         highlight ? "border border-amber-100 bg-amber-50" : "bg-slate-100/50"
       }`}
     >
-      <span className="text-[15px]">{icon}</span>
-      <span className={`text-[15px] font-semibold tabular-nums ${highlight ? "text-amber-700" : "text-slate-700"}`}>
+      <span className="text-[11px]">{icon}</span>
+      <span className={`text-[11px] font-semibold tabular-nums ${highlight ? "text-amber-700" : "text-slate-700"}`}>
         {value}
       </span>
-      <span className="text-[11px] text-slate-500">{label}</span>
+      <span className="text-[10px] text-slate-500">{label}</span>
     </div>
   );
 }

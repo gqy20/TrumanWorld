@@ -155,7 +155,7 @@ function ChapterCard({
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="border-t border-slate-100 px-2.5 pb-2.5">
+            <div className="px-2.5 pb-2.5">
               {/* 事件列表 - 更紧凑 */}
               <div className="mt-2 space-y-1">
                 {chapter.events.map((event) => (

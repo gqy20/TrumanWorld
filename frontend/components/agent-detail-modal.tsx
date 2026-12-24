@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Modal } from "@/components/modal";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { AgentSignalsPanel } from "@/components/agent-signals-panel";
@@ -108,6 +109,15 @@ export function AgentDetailModal({ isOpen, onClose, runId, agentId }: AgentDetai
       // 规范：标题直接显示 agent 名字，副标题显示职业，不重复弹窗外已有信息
       title={agent.name}
       subtitle={agent.occupation || "居民"}
+      headerActions={
+        <Link
+          href={`/runs/${runId}/agents/${agentId}`}
+          className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] text-slate-600 transition hover:border-moss hover:text-moss"
+          title="打开完整档案：全部互动、记忆与关系历史"
+        >
+          完整互动档案 ↗
+        </Link>
+      }
     >
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* ── 左侧：身份档案 ── */}

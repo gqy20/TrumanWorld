@@ -232,9 +232,9 @@ describe("WorldPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Voxel Library" }));
 
     expect(screen.getByTestId("world-inspector")).not.toHaveClass("hidden");
-    expect(screen.getByRole("button", { name: "关闭世界信息" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "折叠世界信息面板" })).toBeInTheDocument();
     expect(screen.getByTestId("voxel-camera-focus")).toHaveTextContent("location:library:1");
-    expect(window.location.search).toBe("?loc=library");
+    expect(window.location.search).toBe("?loc=library&modal=location");
 
     fireEvent.click(screen.getByTitle("放大查看地点详情"));
     expect(await screen.findByText("Location modal library")).toBeInTheDocument();
@@ -259,7 +259,7 @@ describe("WorldPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "SVG Cafe" }));
 
     expect(screen.getByTestId("world-inspector")).not.toHaveClass("hidden");
-    expect(window.location.search).toBe("?view=director&loc=cafe");
+    expect(window.location.search).toBe("?view=director&loc=cafe&modal=location");
   });
 
   it("opens the official 3D world and keeps Godot selections in shared URL state", async () => {
@@ -274,7 +274,7 @@ describe("WorldPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Godot Library" }));
     expect(screen.getByTestId("world-inspector")).not.toHaveClass("hidden");
     expect(screen.getByTestId("godot-focus")).toHaveTextContent("location:library");
-    expect(window.location.search).toBe("?view=3d&loc=library");
+    expect(window.location.search).toBe("?view=3d&loc=library&modal=location");
 
     fireEvent.click(screen.getByRole("button", { name: "Godot Mei" }));
     expect(await screen.findByText("Agent modal agent-1")).toBeInTheDocument();

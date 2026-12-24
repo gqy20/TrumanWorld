@@ -58,11 +58,23 @@ export function DirectorStats({ stats, onClick }: DirectorStatsProps) {
       onClick={onClick}
       className="w-full rounded-xl bg-slate-50 p-3 text-left transition hover:bg-slate-100"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-[13px] font-medium text-slate-700">🎬 导演干预</span>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-[13px] font-medium text-slate-700">🎬 导演干预</span>
+        <span className="flex items-baseline gap-1 text-[11px] text-slate-500">
+          <span className="text-[13px] font-semibold text-slate-800">{stats.total}</span>
+          计划
+        </span>
+        <span className="flex items-baseline gap-1 text-[11px] text-slate-500">
+          <span className="text-[13px] font-semibold text-emerald-600">{stats.executed}</span>
+          已消费
+        </span>
+        <span className="flex items-baseline gap-1 text-[11px] text-slate-500">
+          <span className={`text-[13px] font-semibold ${hasIssue ? "text-amber-600" : "text-slate-600"}`}>
+            {queuedCount}
+          </span>
+          待消费
+        </span>
+        <span className="ml-auto flex items-center gap-2">
           <span className={`text-[11px] font-medium ${hasIssue ? "text-amber-600" : "text-slate-500"}`}>
             {stats.executionRate}% 消费率
           </span>
@@ -75,26 +87,7 @@ export function DirectorStats({ stats, onClick }: DirectorStatsProps) {
           >
             <path d="M9 5l7 7-7 7" />
           </svg>
-        </div>
-      </div>
-
-      <div className="mt-2 flex items-center gap-4">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[15px] font-semibold text-slate-800">{stats.total}</span>
-          <span className="text-[11px] text-slate-500">计划</span>
-        </div>
-        <div className="h-4 w-px bg-slate-200" />
-        <div className="flex items-center gap-1.5">
-          <span className="text-[15px] font-semibold text-emerald-600">{stats.executed}</span>
-          <span className="text-[11px] text-slate-500">已消费</span>
-        </div>
-        <div className="h-4 w-px bg-slate-200" />
-        <div className="flex items-center gap-1.5">
-          <span className={`text-[15px] font-semibold ${hasIssue ? "text-amber-600" : "text-slate-600"}`}>
-            {queuedCount}
-          </span>
-          <span className="text-[11px] text-slate-500">待消费</span>
-        </div>
+        </span>
       </div>
 
       {hasIssue && (

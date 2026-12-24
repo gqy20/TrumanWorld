@@ -55,19 +55,23 @@ export function SystemStatusPanel({
     <button
       type="button"
       onClick={onClick}
+      title={llmModel ?? undefined}
       className="w-full rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-left transition hover:bg-slate-100/80"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="text-[13px] font-medium text-slate-700">🖥️ 系统状态</div>
-        <div className="flex items-center gap-2">
-          {llmModel ? (
-            <div className="hidden rounded-full bg-white px-2 py-0.5 text-[10px] text-slate-500 md:block">
-              {llmModel}
-            </div>
-          ) : null}
-          <div className="text-[10px] text-slate-400">
+        <span className="flex items-baseline gap-1 text-[11px] text-slate-500">
+          {memoryLabel}
+          <span className="text-[13px] font-semibold text-slate-800">{memoryValue ?? "—"}</span>
+        </span>
+        <span className="flex items-baseline gap-1 text-[11px] text-slate-500">
+          CPU
+          <span className="text-[13px] font-semibold text-emerald-700">{cpuValue ?? "—"}</span>
+        </span>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="text-[10px] text-slate-400">
             刷新于 {refreshedAt ? formatAge(refreshedAt) : "—"}
-          </div>
+          </span>
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -77,12 +81,7 @@ export function SystemStatusPanel({
           >
             <path d="M9 5l7 7-7 7" />
           </svg>
-        </div>
-      </div>
-
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <StatusStat label={memoryLabel} value={memoryValue ?? "—"} />
-        <StatusStat label="CPU" value={cpuValue ?? "—"} highlight />
+        </span>
       </div>
     </button>
   );
@@ -174,7 +173,6 @@ export function SystemStatusModal({
           variant="workspace"
           showCloseButton={false}
           title="系统状态"
-          subtitle="查看运行时资源消耗和累计调用统计"
         >
           {!metrics && !overview ? (
             <div className="py-8 text-center text-sm text-slate-400">指标加载中</div>
@@ -182,7 +180,7 @@ export function SystemStatusModal({
             <WorkspaceModalShell
               sidebar={
                 <>
-                  <div className="border-b border-slate-100 p-4">
+                  <div className="p-4">
                     <h3 className="text-sm font-semibold text-slate-700">🖥️ 资源摘要</h3>
                     <div className="mt-3 rounded-2xl bg-white p-4 shadow-xs">
                       <div className="grid grid-cols-2 gap-3">
