@@ -41,13 +41,13 @@ export function EventLine({
         </span>
         <p
           className={`min-w-0 flex-1 truncate text-[13px] leading-5 ${
-            muted ? "text-slate-400" : "text-slate-700"
+            muted ? "text-slate-500" : "text-slate-700"
           }`}
         >
           {description}
         </p>
         {timeLabel && (
-          <span className="shrink-0 text-[10px] tabular-nums text-slate-400">{timeLabel}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-slate-500">{timeLabel}</span>
         )}
       </div>
       {hasSecondLine && (

@@ -70,7 +70,7 @@ describe("WorldProvider polling", () => {
       throw new Error("Expected polling configuration");
     }
     expect(worldConfig.refreshInterval(failedSnapshot)).toBe(15000);
-    expect(pulseConfig.refreshInterval(failedSnapshot)).toBe(5000);
+    expect(pulseConfig.refreshInterval(failedSnapshot)).toBe(15000);
     expect(worldConfig).toHaveProperty("revalidateOnMount", false);
     expect(worldConfig).not.toHaveProperty("compare");
   });

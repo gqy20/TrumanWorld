@@ -72,6 +72,7 @@ export function LocationDetailModal({
             }}
             className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-moss hover:text-moss"
             title="上一个地点"
+            aria-label="上一个地点"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4">
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -89,6 +90,7 @@ export function LocationDetailModal({
             }}
             className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-moss hover:text-moss"
             title="下一个地点"
+            aria-label="下一个地点"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4">
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   EVENT_CONVERSATION_JOINED,
   EVENT_CONVERSATION_STARTED,
@@ -46,6 +46,7 @@ export function EventCard({
   // 描述句已含主体/地点/动作，chips 只补句中未出现的增量实体
   const showTargetTag = Boolean(targetName) && !description.includes(targetName as string);
   const isLowImportance = event.event_type === "work" || event.event_type === "rest";
+  const reduceMotion = useReducedMotion();
 
   const badges =
     showTargetTag || explanations.length > 0 || (importance != null && importance >= 0.8) ? (
@@ -69,15 +70,19 @@ export function EventCard({
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: 8 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{
-        delay: index * 0.03,
-        type: "spring",
-        stiffness: 400,
-        damping: 28,
-      }}
+      exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+      transition={
+        reduceMotion
+          ? { duration: 0 }
+          : {
+              delay: index * 0.03,
+              type: "spring",
+              stiffness: 400,
+              damping: 28,
+            }
+      }
       className={`
         relative rounded-xl border px-3 py-2 text-sm
         transition-shadow hover:shadow-xs

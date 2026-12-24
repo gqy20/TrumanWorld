@@ -350,12 +350,15 @@ export function tickToSimDayTime(
   if (clockIso) {
     const offsetMinutes = (tickNo - currentTick) * tickMinutes;
     const targetDate = new Date(new Date(clockIso).getTime() + offsetMinutes * 60 * 1000);
-    const month = (targetDate.getUTCMonth() + 1).toString().padStart(2, "0");
-    const day = targetDate.getUTCDate().toString().padStart(2, "0");
+    // 世界起始 = 当前时钟回推 currentTick 个步长，保证天数与状态栏一致
+    const startDate = new Date(new Date(clockIso).getTime() - currentTick * tickMinutes * 60 * 1000);
+    const startDay = Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate());
+    const targetDay = Date.UTC(targetDate.getUTCFullYear(), targetDate.getUTCMonth(), targetDate.getUTCDate());
+    const dayNumber = Math.max(1, Math.floor((targetDay - startDay) / 86400000) + 1);
     const weekday = WEEKDAY_NAMES_CN[(targetDate.getUTCDay() + 6) % 7];
     const hh = targetDate.getUTCHours().toString().padStart(2, "0");
     const mm = targetDate.getUTCMinutes().toString().padStart(2, "0");
-    return `${month}-${day} ${weekday} ${hh}:${mm}`;
+    return `第${dayNumber}天 ${weekday} ${hh}:${mm}`;
   }
   return `时间步 ${tickNo}`;
 }

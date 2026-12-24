@@ -5,6 +5,7 @@ import { useState, useTransition, useCallback } from "react";
 import { useDemoAccess } from "@/components/demo-access-provider";
 import { deleteRunResult } from "@/lib/api";
 import { useRuns } from "@/components/runs-provider";
+import { EmptyState } from "@/components/ui-states";
 import { useScenarioCatalog } from "@/hooks/use-scenario-catalog";
 import { formatScenarioLabel } from "@/lib/scenario";
 import { formatRelativeTime } from "@/lib/time";
@@ -78,17 +79,7 @@ export function RunList({ runs }: RunListProps) {
   };
 
   if (runs.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-[28px] border border-dashed border-slate-200 bg-white py-16 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-50">
-          <svg className="h-8 w-8 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-          </svg>
-        </div>
-        <p className="mt-4 text-base font-medium text-slate-600">还没有运行</p>
-        <p className="mt-1 text-sm text-slate-400">在上方创建第一个模拟运行</p>
-      </div>
-    );
+    return <EmptyState title="还没有运行" hint="在上方创建第一个模拟运行" />;
   }
 
   return (

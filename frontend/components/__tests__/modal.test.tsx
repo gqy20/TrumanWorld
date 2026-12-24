@@ -3,6 +3,7 @@ import { Modal, WorkspaceModalShell } from "@/components/modal";
 
 // Mock framer-motion
 jest.mock("framer-motion", () => ({
+  useReducedMotion: () => false,
   motion: {
     div: ({ children, className, style, onClick }: { children: React.ReactNode; className?: string; style?: React.CSSProperties; onClick?: () => void }) => (
       <div className={className} style={style} onClick={onClick}>

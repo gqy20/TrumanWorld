@@ -5,6 +5,7 @@ import * as eventUtils from "@/lib/event-utils";
 
 // Mock framer-motion to avoid animation issues in tests
 jest.mock("framer-motion", () => ({
+  useReducedMotion: () => false,
   motion: {
     div: ({ children, className, style }: { children: React.ReactNode; className?: string; style?: React.CSSProperties }) => (
       <div className={className} style={style}>

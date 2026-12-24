@@ -3,6 +3,7 @@
 import { WorldCanvas } from "@/components/world-canvas";
 import { WorldOpeningAnimation } from "@/components/world-opening-animation";
 import { WorldStatusBar } from "@/components/world-status-bar";
+import { ErrorState } from "@/components/ui-states";
 import { useWorld } from "@/components/world-context";
 import { useScenarioCatalog } from "@/hooks/use-scenario-catalog";
 import { formatScenarioLabel } from "@/lib/scenario";
@@ -14,21 +15,11 @@ export default function WorldPage() {
   if (error && !world) {
     return (
       <div className="flex h-full flex-col overflow-hidden bg-[radial-gradient(circle_at_top,#f7f3e8,#eef5f1_48%,#f8fafc)]">
-        <div className="flex flex-1 items-center justify-center px-6">
-          <div className="max-w-md rounded-2xl border border-amber-200 bg-white/80 p-6 text-center shadow-xs">
-            <h1 className="text-xl font-semibold text-ink">世界加载失败</h1>
-            <p className="mt-2 text-sm text-slate-600">
-              {error === "network_error" ? "后端当前不可达，请确认 API 服务已启动。" : "未能获取世界快照。"}
-            </p>
-            <button
-              type="button"
-              onClick={refresh}
-              className="mt-4 rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700"
-            >
-              重试
-            </button>
-          </div>
-        </div>
+        <ErrorState
+          title="世界加载失败"
+          hint={error === "network_error" ? "后端当前不可达，请确认 API 服务已启动。" : "未能获取世界快照。"}
+          onRetry={refresh}
+        />
       </div>
     );
   }

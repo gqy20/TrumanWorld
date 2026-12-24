@@ -169,6 +169,7 @@ export function TownMap({
               type="button"
               onClick={() => setMiniMapCollapsed(false)}
               title="展开小地图"
+              aria-label="展开小地图"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -207,6 +208,7 @@ export function TownMap({
                 type="button"
                 onClick={() => setMiniMapCollapsed(true)}
                 title="折叠小地图"
+                aria-label="折叠小地图"
                 className={`absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-tl-md border-l border-t text-[9px] transition-colors ${
                   timeStyle.isDark
                     ? "border-slate-600 bg-slate-800/90 text-slate-400 hover:text-slate-200"

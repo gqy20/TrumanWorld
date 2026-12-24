@@ -90,7 +90,8 @@ export function WorldProvider({ runId, initialData, children }: Props) {
     isClient ? `/runs/${runId}/world/pulse` : null,
     () => getWorldPulseResult(runId),
     {
-      refreshInterval: (snapshot) => pollingInterval(snapshot, 5000),
+      // 事件实时性由 SSE 流承担，pulse 只做低频兜底（统计/时钟随 tick 变化）
+      refreshInterval: (snapshot) => pollingInterval(snapshot, 15000),
       revalidateOnFocus: false,
       revalidateOnMount: true,
       keepPreviousData: true,

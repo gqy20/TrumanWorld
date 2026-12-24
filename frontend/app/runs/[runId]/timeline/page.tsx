@@ -9,6 +9,7 @@ import { getTimelineResult, listAgentsResult } from "@/lib/api";
 import type { AgentSummary, TimelineEvent, TimelineFilter, TimelineResponse } from "@/lib/types";
 import { describeTimelineEvent, getEventExplanations, getEventMeta } from "@/lib/event-utils";
 import { EventLine } from "@/components/event-line";
+import { EmptyState } from "@/components/ui-states";
 import { simDayLabelFromIso } from "@/lib/world-utils";
 
 const EVENT_TYPE_OPTIONS = [
@@ -76,8 +77,13 @@ export default function TimelinePage() {
 
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
+  useEffect(() => {
+    setVisibleGroups(10);
+  }, [timeline]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 长列表增量渲染：先渲染前 10 个时间步分组，按需加载更多
+  const [visibleGroups, setVisibleGroups] = useState(10);
   const requestSequence = useRef(0);
 
   // 加载角色列表
@@ -354,15 +360,18 @@ export default function TimelinePage() {
                 {error}
               </div>
             ) : !timeline || timeline.events.length === 0 ? (
-              <div className="rounded-[28px] border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500">
-                {hasFilter
-                  ? "当前过滤条件下没有匹配的事件，请调整检索条件。"
-                  : "暂无事件。世界运行后，居民的行为和导演注入都会在这里出现。"}
-              </div>
+              <EmptyState
+                title={hasFilter ? "没有匹配的事件" : "暂无事件"}
+                hint={
+                  hasFilter
+                    ? "当前过滤条件下没有匹配的事件，请调整检索条件。"
+                    : "世界运行后，居民的行为和导演注入都会在这里出现。"
+                }
+              />
             ) : (
               <>
                 <div className="space-y-6">
-                  {groups.map(([tick, events]) => {
+                  {groups.slice(0, visibleGroups).map(([tick, events]) => {
                     const tickNo = Number(tick);
                     // 取该 tick 组第一个事件的世界时间
                     const firstEvent = events[0];
@@ -454,6 +463,16 @@ export default function TimelinePage() {
                     );
                   })}
                 </div>
+
+                {groups.length > visibleGroups && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleGroups((n) => n + 10)}
+                    className="mt-4 w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs text-slate-600 transition hover:bg-slate-50"
+                  >
+                    加载更多时间步（剩余 {groups.length - visibleGroups} 组）
+                  </button>
+                )}
 
                 {/* 分页控制 */}
                 {paginationTotal > PAGE_SIZE && (

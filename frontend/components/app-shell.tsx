@@ -263,6 +263,7 @@ function RunListItem({ run, index, onDelete }: { run: RunSummary; index: number;
             isDeleting ? "opacity-50" : "opacity-0 group-hover:opacity-100"
           }`}
           title="删除世界"
+          aria-label={`删除世界 ${run.name}`}
         >
           {isDeleting ? (
             <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">

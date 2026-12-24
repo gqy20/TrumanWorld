@@ -1,7 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ScrollArea } from "@/components/scroll-area";
 import { useModal } from "@/lib/hooks";
 
@@ -52,6 +52,7 @@ export function Modal({
     closeOnEscape,
     closeOnBackdrop,
   });
+  const reduceMotion = useReducedMotion();
 
   const modal = (
     <AnimatePresence>
@@ -67,7 +68,7 @@ export function Modal({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
+            transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
             className={`flex max-h-[94vh] w-full ${variantClasses[variant]} flex-col overflow-hidden rounded-3xl border border-white/20 bg-white shadow-2xl`}
             onClick={(e) => e.stopPropagation()}
           >
