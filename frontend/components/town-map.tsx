@@ -86,7 +86,7 @@ export function TownMap({
           : "border-white/70 bg-white/80"
       }`}
     >
-      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+      <div className={`mb-3 flex flex-wrap items-center gap-1.5 ${hasStageControls ? "pt-12 sm:pt-0" : ""}`}>
         {/* 左侧留白对应悬浮的视图切换/世界信息按钮，图例与缩放与其同行 */}
         <div className="hidden w-[300px] shrink-0 sm:block" />
         <div className={`ml-auto flex flex-wrap items-center gap-1.5 text-xs ${timeStyle.isDark ? "text-slate-400" : "text-slate-500"}`}>

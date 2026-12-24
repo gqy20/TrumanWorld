@@ -51,8 +51,8 @@ describe("TimelinePage", () => {
     expect(screen.getByText("重要事件")).toBeInTheDocument();
     expect(await screen.findByText("时间步 24")).toBeInTheDocument();
     expect(screen.getByText("时间步 23")).toBeInTheDocument();
-    expect(screen.getAllByText("Mei Lin").length).toBeGreaterThan(0);
-    expect(screen.getByText("Jon Park")).toBeInTheDocument();
+    expect(screen.getAllByText(/Mei Lin/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Jon Park/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Cafe/).length).toBeGreaterThan(0);
 
     expect(getTimelineResult).toHaveBeenCalledWith(

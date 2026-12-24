@@ -74,18 +74,18 @@ export function CreateRunForm() {
         });
       }}
     >
-      {/* 第一行：名称输入 + 创建按钮（主操作） */}
-      <div className="flex items-center gap-2">
+      {/* 第一行：名称输入 + 创建按钮（主操作），窄屏按钮独占一行 */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
-          className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-ink placeholder:text-slate-400 outline-hidden transition focus:border-moss focus:ring-2 focus:ring-moss/20"
+          className="w-full flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-ink placeholder:text-slate-400 outline-hidden transition focus:border-moss focus:ring-2 focus:ring-moss/20"
           placeholder="输入模拟运行名称"
         />
         <button
           type="submit"
           disabled={isPending || !scenarioType}
-          className="inline-flex items-center gap-2 rounded-xl bg-moss px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-moss/90 disabled:opacity-60 whitespace-nowrap"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-moss px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-moss/90 disabled:opacity-60 whitespace-nowrap sm:w-auto"
         >
           {isPending ? (
             <>
@@ -107,8 +107,8 @@ export function CreateRunForm() {
       <div className="flex flex-wrap items-center gap-3">
         {/* 场景选择器 */}
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-medium text-slate-400">场景</span>
-          <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+          <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-slate-400">场景</span>
+          <div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
             {scenarios.length > 0 ? (
               scenarios.map((scenario) => (
                 <button
@@ -131,11 +131,11 @@ export function CreateRunForm() {
         </div>
 
         {/* 分隔线 */}
-        <div className="h-4 w-px bg-slate-200" />
+        <div className="hidden h-4 w-px bg-slate-200 sm:block" />
 
         {/* 时间速度选择器 */}
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-medium text-slate-400">步长</span>
+          <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-slate-400">步长</span>
           <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
             {([5, 15, 30, 60] as const).map((min) => (
               <button
@@ -155,11 +155,11 @@ export function CreateRunForm() {
         </div>
 
         {/* 分隔线 */}
-        <div className="h-4 w-px bg-slate-200" />
+        <div className="hidden h-4 w-px bg-slate-200 sm:block" />
 
         {/* 推荐命名 */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] text-slate-400">推荐</span>
+          <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-400">推荐</span>
           {suggestions.map((suggestion) => (
             <button
               key={suggestion}

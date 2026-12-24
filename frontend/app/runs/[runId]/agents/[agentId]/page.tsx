@@ -11,6 +11,15 @@ import { MetricChip } from "@/components/metric-chip";
 import { getAgentResult, getWorldResult } from "@/lib/api";
 import type { AgentDetailFilter } from "@/lib/types";
 
+// 状态中文映射
+const STATUS_LABELS: Record<string, string> = {
+  talking: "对话中",
+  working: "工作中",
+  resting: "休息中",
+  moving: "移动中",
+  idle: "空闲",
+};
+
 // 人格特质中文映射
 const PERSONALITY_LABELS: Record<string, string> = {
   openness: "开放性",
@@ -127,8 +136,10 @@ export default async function AgentPage({ params, searchParams }: AgentPageProps
                 </p>
               </div>
               <div className="rounded-3xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-right">
-                <p className="text-xs uppercase tracking-[0.22em] text-slate-400">当前状态标签</p>
-                <p className="mt-1 text-sm font-medium text-ink">{status}</p>
+                <p className="text-xs uppercase tracking-[0.22em] text-slate-400">当前状态</p>
+                <p className="mt-1 text-sm font-medium text-ink">
+                  {STATUS_LABELS[status] ?? status}
+                </p>
               </div>
             </div>
 

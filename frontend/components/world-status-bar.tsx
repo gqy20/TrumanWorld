@@ -110,7 +110,7 @@ export function WorldStatusBar() {
   };
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
       {/* 模拟时间 - 移到暂停按钮左侧 */}
       <span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600">
         {activeWorldClock
@@ -125,7 +125,7 @@ export function WorldStatusBar() {
           type="button"
           onClick={handleToggleRun}
           disabled={isToggling}
-          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition ${
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-medium transition ${
             isRunning
               ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
               : "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"

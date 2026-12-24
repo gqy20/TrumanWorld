@@ -393,7 +393,7 @@ export function AgentSignalsPanel({
                     <EventLine
                       icon={meta.icon}
                       color={meta.color}
-                      typeLabel={event.event_type}
+                      typeLabel={meta.label}
                       description={description}
                       timeLabel={timeLabel ?? `T${event.tick_no}`}
                       badges={

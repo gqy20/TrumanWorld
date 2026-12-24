@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollArea } from "@/components/scroll-area";
 import { getTimelineResult, listAgentsResult } from "@/lib/api";
 import type { AgentSummary, TimelineEvent, TimelineFilter, TimelineResponse } from "@/lib/types";
-import { describeTimelineEvent, getEventMeta } from "@/lib/event-utils";
+import { describeTimelineEvent, getEventExplanations, getEventMeta } from "@/lib/event-utils";
+import { EventLine } from "@/components/event-line";
 import { simDayLabelFromIso } from "@/lib/world-utils";
 
 const EVENT_TYPE_OPTIONS = [
@@ -422,49 +423,60 @@ export default function TimelinePage() {
                         <div className="space-y-3">
                           {events.map((event) => {
                             const meta = getEventMeta(event.event_type);
+                            const description = describeTimelineEvent(event);
+                            const explanations = getEventExplanations(event);
+                            const targetName = event.payload.target_name
+                              ? String(event.payload.target_name)
+                              : null;
+                            const showTarget =
+                              Boolean(targetName) && !description.includes(targetName as string);
+                            const badges =
+                              showTarget ||
+                              explanations.length > 0 ||
+                              (event.importance != null && event.importance >= 0.8) ? (
+                                <>
+                                  {showTarget && (
+                                    <span className="shrink-0 rounded-full border border-rose-100 bg-rose-50 px-2 py-0.5 text-[10px] text-rose-700">
+                                      → {targetName}
+                                    </span>
+                                  )}
+                                  {explanations.map((item, idx) => (
+                                    <span
+                                      key={`${item.kind}-${idx}`}
+                                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
+                                        item.tone === "rose"
+                                          ? "border border-rose-100 bg-rose-50 text-rose-700"
+                                          : item.tone === "amber"
+                                            ? "border border-amber-100 bg-amber-50 text-amber-700"
+                                            : "border border-sky-100 bg-sky-50 text-sky-700"
+                                      }`}
+                                    >
+                                      {item.text}
+                                    </span>
+                                  ))}
+                                  {event.importance != null && event.importance >= 0.8 && (
+                                    <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                                      ⭐ {event.importance}
+                                    </span>
+                                  )}
+                                </>
+                              ) : undefined;
                             return (
                               <article
                                 key={event.id}
-                                className="rounded-[24px] border border-slate-200 bg-white px-4 py-4 shadow-xs"
+                                className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xs"
                               >
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex items-start gap-3">
-                                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-50 text-lg shadow-xs">
-                                      {meta.icon}
-                                    </span>
-                                    <div>
-                                      <p className="text-sm font-medium leading-6 text-ink">
-                                        {describeTimelineEvent(event)}
-                                      </p>
-                                      <div className="mt-2 flex flex-wrap gap-1.5">
-                                        {event.payload.actor_name ? (
-                                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
-                                            {String(event.payload.actor_name)}
-                                          </span>
-                                        ) : null}
-                                        {event.payload.target_name ? (
-                                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
-                                            {String(event.payload.target_name)}
-                                          </span>
-                                        ) : null}
-                                        {event.payload.location_name ? (
-                                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
-                                            📍 {String(event.payload.location_name)}
-                                          </span>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex flex-col items-end gap-1">
-                                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${meta.chip}`}>
-                                      {meta.label}
-                                    </span>
-                                    {event.importance != null ? (
-                                      <span className="text-[11px] text-slate-400">重要度 {event.importance}</span>
-                                    ) : null}
-                                  </div>
-                                </div>
+                                <EventLine
+                                  icon={meta.icon}
+                                  color={meta.color}
+                                  typeLabel={meta.label}
+                                  description={description}
+                                  timeLabel={`T${event.tick_no}`}
+                                  badges={badges}
+                                  muted={
+                                    event.event_type === "work" || event.event_type === "rest"
+                                  }
+                                />
                               </article>
                             );
                           })}

@@ -189,7 +189,7 @@ export function WorldCanvas({ runId }: Props) {
         <div className={`min-w-0 sm:min-h-[620px] xl:h-full ${isInspectorOpen ? "md:pr-[526px]" : ""}`}>
           <div className="flex h-full min-h-0 min-w-0 flex-col sm:min-h-[460px]">
             <div className="relative min-h-0 min-w-0 flex-1">
-              <div className="pointer-events-none absolute top-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 lg:left-12">
+              <div className="pointer-events-none absolute top-3 left-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 lg:left-12">
                 <div className="pointer-events-auto">
                   <WorldViewToggle currentView={mapView} onToggle={selectWorldView} />
                 </div>

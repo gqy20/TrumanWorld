@@ -25,7 +25,7 @@ export function HomeView() {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[radial-gradient(circle_at_top,#f7f3e8,#eef5f1_48%,#f8fafc)]">
       <ScrollArea className="flex-1 overflow-y-auto">
-        <div className="px-8 py-10">
+        <div className="px-4 py-6 sm:px-8 sm:py-10">
 
           {/* 品牌标题区 */}
           <div
@@ -47,7 +47,7 @@ export function HomeView() {
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                       <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                     </span>
-                    <span className="text-xs font-medium text-emerald-700">{runningCount} 个运行中</span>
+                    <span className="whitespace-nowrap text-xs font-medium text-emerald-700">{runningCount} 个运行中</span>
                   </div>
                 )}
                 <a
@@ -92,16 +92,16 @@ export function HomeView() {
 
             {/* 运行列表区 */}
             <div className="px-6 py-5">
-              <div className="mb-4 flex items-center justify-between gap-4">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">模拟运行</p>
+                  <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">模拟运行</p>
                   {hasRuns && (
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
                       {runs.length}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {canWrite ? <RunControls runs={runs} /> : null}
                   {canWrite && runs.length > 1 ? <DeleteAllButton runs={runs} /> : null}
                 </div>
