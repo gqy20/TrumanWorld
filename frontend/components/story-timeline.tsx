@@ -3,6 +3,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { useState, useEffect } from "react";
 import { ScrollArea } from "@/components/scroll-area";
+import { EventLine } from "@/components/event-line";
 import type { StoryChapter, StoryEvent } from "@/lib/world-insights";
 
 interface StoryTimelineProps {
@@ -244,25 +245,30 @@ function CompactEventItem({ event }: CompactEventItemProps) {
   // 低重要性事件：单行展示
   if (isLowImportance) {
     return (
-      <div className="flex items-center gap-2 rounded-r border-l-2 border-slate-200 py-1 pl-2 pr-2 text-xs text-slate-500">
-        <span className="text-xs opacity-70">{event.icon}</span>
-        <span className="truncate">{event.description}</span>
-      </div>
+      <EventLine
+        icon={event.icon}
+        description={event.description}
+        timeLabel={event.time}
+        muted
+        className="border-l-2 border-slate-200 py-0.5"
+      />
     );
   }
 
-  // 高重要性事件：保留一定视觉层次
+  // 高重要性事件：主信息一行 + 增量徽章第二行
   return (
-    <div className={`flex items-start gap-2 rounded-r-lg border-l-2 py-1.5 pl-2.5 pr-2 ${typeClasses[event.type]}`}>
-      <span className="text-sm">{event.icon}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-slate-700 leading-tight">{event.description}</p>
-        {visibleExplanations.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1">
+    <EventLine
+      icon={event.icon}
+      description={event.description}
+      timeLabel={event.time}
+      className={`rounded-r-lg border-l-2 py-1 ${typeClasses[event.type]}`}
+      badges={
+        visibleExplanations.length > 0 ? (
+          <>
             {visibleExplanations.map((explanation, index) => (
               <span
                 key={`${event.id}-explanation-${index}`}
-                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
                   explanation.tone === "amber"
                     ? "bg-amber-100 text-amber-700"
                     : explanation.tone === "rose"
@@ -273,17 +279,10 @@ function CompactEventItem({ event }: CompactEventItemProps) {
                 {explanation.text}
               </span>
             ))}
-          </div>
-        )}
-        {event.locationName && (
-          <p className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400">
-            <span className="inline-block h-1 w-1 rounded-full bg-slate-300" />
-            {event.locationName}
-          </p>
-        )}
-      </div>
-      <span className="text-[10px] text-slate-400 shrink-0">{event.time}</span>
-    </div>
+          </>
+        ) : undefined
+      }
+    />
   );
 }
 

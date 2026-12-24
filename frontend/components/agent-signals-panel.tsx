@@ -10,7 +10,8 @@ import {
   parseMentalState,
   type AgentMentalState,
 } from "@/lib/agent-utils";
-import { describeAgentEvent } from "@/lib/event-utils";
+import { describeAgentEvent, getEventMeta } from "@/lib/event-utils";
+import { EventLine } from "@/components/event-line";
 import { tickToSimDayTime } from "@/lib/world-utils";
 import type { AgentDetailFilter, AgentDetails, AgentMemory, AgentRecentEvent, WorldSnapshot } from "@/lib/types";
 
@@ -374,7 +375,7 @@ export function AgentSignalsPanel({
                   );
                 }
 
-                // 非例行：带颜色的卡片
+                // 非例行：紧凑两行（主信息 + 增量）
                 const cardStyle = isTalk
                   ? "border-sky-100 bg-sky-50/60"
                   : isSystem
@@ -382,40 +383,27 @@ export function AgentSignalsPanel({
                     : isAction
                       ? "border-amber-100 bg-amber-50/50"
                       : "border-slate-100 bg-white";
-
-                const typeTagStyle = isTalk
-                  ? "text-sky-500"
-                  : isSystem
-                    ? "text-red-500"
-                    : isAction
-                      ? "text-amber-600"
-                      : "text-slate-400";
+                const meta = getEventMeta(event.event_type);
+                const description = describeAgentEvent(event);
+                const showTarget =
+                  Boolean(event.target_name) && !description.includes(event.target_name as string);
 
                 return (
                   <article key={event.id} className={`rounded-xl border px-3 py-2 ${cardStyle}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className={`text-[10px] uppercase tracking-wider ${typeTagStyle}`}>{event.event_type}</p>
-                        <p className="mt-0.5 text-xs leading-snug text-slate-700">{describeAgentEvent(event)}</p>
-                      </div>
-                      <span className="shrink-0 text-[10px] text-slate-400">
-                        {timeLabel ?? `T${event.tick_no}`}
-                      </span>
-                    </div>
-                    {(event.target_name || event.location_name) && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {event.target_name && (
-                          <span className="rounded-full border border-rose-100 bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-600">
+                    <EventLine
+                      icon={meta.icon}
+                      color={meta.color}
+                      typeLabel={event.event_type}
+                      description={description}
+                      timeLabel={timeLabel ?? `T${event.tick_no}`}
+                      badges={
+                        showTarget ? (
+                          <span className="shrink-0 rounded-full border border-rose-100 bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-600">
                             → {event.target_name}
                           </span>
-                        )}
-                        {event.location_name && (
-                          <span className="rounded-full border border-slate-100 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-500">
-                            📍 {event.location_name}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                        ) : undefined
+                      }
+                    />
                   </article>
                 );
               })}

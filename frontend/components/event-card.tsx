@@ -9,6 +9,7 @@ import {
 } from "@/lib/simulation-protocol";
 import type { WorldEvent } from "@/lib/types";
 import { describeWorldEvent, getEventExplanations, getEventMeta } from "@/lib/event-utils";
+import { EventLine } from "@/components/event-line";
 
 interface EventCardProps {
   event: WorldEvent;
@@ -39,6 +40,31 @@ export function EventCard({
   const hasMessage = typeof messageText === "string" && messageText.length > 0;
   const showTalkHint =
     (event.event_type === EVENT_TALK || event.event_type === EVENT_SPEECH) && !hasMessage;
+  const targetName = event.target_agent_id
+    ? agentNameMap[event.target_agent_id] || event.target_agent_id
+    : null;
+  // 描述句已含主体/地点/动作，chips 只补句中未出现的增量实体
+  const showTargetTag = Boolean(targetName) && !description.includes(targetName as string);
+  const isLowImportance = event.event_type === "work" || event.event_type === "rest";
+
+  const badges =
+    showTargetTag || explanations.length > 0 || (importance != null && importance >= 0.8) ? (
+      <>
+        {showTargetTag && (
+          <span className="shrink-0 rounded-full border border-rose-100 bg-rose-50 px-2 py-0.5 text-[10px] text-rose-700">
+            → {targetName}
+          </span>
+        )}
+        {explanations.map((item, idx) => (
+          <ExplanationBadge key={`${item.kind}-${idx}`} item={item} />
+        ))}
+        {importance != null && importance >= 0.8 && (
+          <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+            ⭐ {importance}
+          </span>
+        )}
+      </>
+    ) : undefined;
 
   return (
     <motion.div
@@ -53,7 +79,7 @@ export function EventCard({
         damping: 28,
       }}
       className={`
-        relative rounded-2xl border px-4 py-3 text-sm
+        relative rounded-xl border px-3 py-2 text-sm
         transition-shadow hover:shadow-xs
         ${
           isConversationStructure
@@ -67,102 +93,17 @@ export function EventCard({
           isLatest && !isConversationStructure ? `0 4px 14px ${config.color}18` : undefined,
       }}
     >
-      <div
-        className="absolute inset-y-3 left-0 w-1 rounded-r-full"
-        style={{ backgroundColor: isConversationStructure ? `${config.color}88` : config.color }}
+      <EventLine
+        icon={config.icon}
+        color={isConversationStructure ? `${config.color}88` : config.color}
+        typeLabel={config.label}
+        description={description}
+        timeLabel={`T${event.tick_no}${simTime ? ` · ${simTime}` : ""}`}
+        message={hasMessage ? (messageText as string) : showTalkHint ? "正在交谈中..." : undefined}
+        badges={badges}
+        muted={isLowImportance}
       />
-      <div className="relative pl-1">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2">
-            <span
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm ${
-                isConversationStructure ? "bg-white text-slate-500" : "bg-slate-50 shadow-xs"
-              }`}
-            >
-              {config.icon}
-            </span>
-            <div className="min-w-0">
-              <p className={isConversationStructure ? "text-slate-600" : "font-medium text-gray-900"}>
-                {description}
-              </p>
-              {hasMessage && (
-                <p className="mt-1 text-xs italic leading-5 text-gray-600">
-                  「{messageText}」
-                </p>
-              )}
-              {showTalkHint && (
-                <p className="mt-0.5 text-xs text-gray-400">
-                  💭 正在交谈中...
-                </p>
-              )}
-              {explanations.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {explanations.map((item, idx) => (
-                    <ExplanationBadge key={`${item.kind}-${idx}`} item={item} />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] ${
-                isConversationStructure ? "font-normal" : "font-medium"
-              }`}
-              style={{
-                backgroundColor: isConversationStructure ? "rgba(241, 245, 249, 0.95)" : `${config.color}20`,
-                color: isConversationStructure ? "#64748b" : config.color,
-              }}
-            >
-              {config.label}
-            </span>
-            <span className="text-[10px] text-gray-400">
-              T{event.tick_no}{simTime ? ` · ${simTime}` : ""}
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {event.actor_agent_id && (
-            <EventTag
-              label={agentNameMap[event.actor_agent_id] || event.actor_agent_id}
-              type="actor"
-            />
-          )}
-          {event.target_agent_id && (
-            <EventTag
-              label={`→ ${agentNameMap[event.target_agent_id] || event.target_agent_id}`}
-              type="target"
-            />
-          )}
-          {event.location_id && (
-            <EventTag
-              label={`📍 ${locationNameMap[event.location_id] || event.location_id}`}
-              type="location"
-            />
-          )}
-          {importance != null && importance >= 0.8 && (
-            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-              ⭐ {importance}
-            </span>
-          )}
-        </div>
-      </div>
     </motion.div>
-  );
-}
-
-function EventTag({ label, type }: { label: string; type: "actor" | "target" | "location" }) {
-  const colors = {
-    actor: "bg-sky-50 text-sky-700 border border-sky-100",
-    target: "bg-rose-50 text-rose-700 border border-rose-100",
-    location: "bg-emerald-50 text-emerald-700 border border-emerald-100",
-  };
-
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-[10px] ${colors[type]}`}>
-      {label}
-    </span>
   );
 }
 
@@ -178,7 +119,7 @@ function ExplanationBadge({
   };
 
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[10px] ${toneClasses[item.tone]}`}>
+    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${toneClasses[item.tone]}`}>
       {item.text}
     </span>
   );

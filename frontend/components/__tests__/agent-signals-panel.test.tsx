@@ -6,6 +6,12 @@ import type { AgentDetails } from "@/lib/types";
 jest.mock("@/lib/event-utils", () => ({
   describeAgentEvent: (event: { event_type: string; payload: Record<string, unknown> }) =>
     String(event.payload.message ?? `${event.event_type} event`),
+  getEventMeta: (type: string) => ({
+    icon: "•",
+    label: type,
+    chip: "",
+    color: "#64748b",
+  }),
 }));
 
 describe("AgentSignalsPanel", () => {

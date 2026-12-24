@@ -67,7 +67,7 @@ describe("EventCard", () => {
     expect(screen.getByText("Alice 移动到了 咖啡店")).toBeInTheDocument();
   });
 
-  it("renders event type label", () => {
+  it("conveys event type via icon title instead of a repeated badge", () => {
     render(
       <EventCard
         event={mockEvent}
@@ -78,7 +78,8 @@ describe("EventCard", () => {
       />
     );
 
-    expect(screen.getByText("移动")).toBeInTheDocument();
+    expect(screen.getByTitle(/移动 · Alice 移动到了 咖啡店/)).toBeInTheDocument();
+    expect(screen.queryByText("移动")).not.toBeInTheDocument();
   });
 
   it("renders tick number", () => {
@@ -110,7 +111,7 @@ describe("EventCard", () => {
     expect(screen.getByText(/T5 · 09:30/)).toBeInTheDocument();
   });
 
-  it("renders actor agent tag", () => {
+  it("does not repeat the actor as a tag (already in the description)", () => {
     render(
       <EventCard
         event={mockEvent}
@@ -121,7 +122,7 @@ describe("EventCard", () => {
       />
     );
 
-    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.queryByText("Alice")).not.toBeInTheDocument();
   });
 
   it("renders target agent tag when present", () => {
@@ -143,7 +144,7 @@ describe("EventCard", () => {
     expect(screen.getByText(/→ Bob/)).toBeInTheDocument();
   });
 
-  it("renders location tag when present", () => {
+  it("does not repeat the location as a tag (already in the description)", () => {
     render(
       <EventCard
         event={mockEvent}
@@ -154,7 +155,7 @@ describe("EventCard", () => {
       />
     );
 
-    expect(screen.getByText(/📍 咖啡店/)).toBeInTheDocument();
+    expect(screen.queryByText(/📍 咖啡店/)).not.toBeInTheDocument();
   });
 
   it("renders message when payload has message", () => {

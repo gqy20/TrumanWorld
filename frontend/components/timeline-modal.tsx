@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/modal";
 import { ScrollArea } from "@/components/scroll-area";
+import { EventLine } from "@/components/event-line";
 import { getApiBaseUrl } from "@/lib/api";
 import type { AgentSummary, TimelineEvent, TimelineResponse } from "@/lib/types";
 import { describeTimelineEvent, getEventExplanations, getEventMeta } from "@/lib/event-utils";
@@ -545,46 +546,15 @@ function EventCard({ event }: EventCardProps) {
   const meta = getEventMeta(event.event_type);
   const description = describeTimelineEvent(event);
   const explanations = getEventExplanations(event);
-  // 移动事件显示目的地，其他事件显示当前所在位置
-  const locationName =
-    event.event_type === "move"
-      ? (event.payload.to_location_name ?? event.payload.location_name)
-      : event.payload.location_name;
+  const importance = event.importance;
 
-  return (
-    <div className="rounded-xl border border-white bg-white p-3 shadow-xs transition hover:shadow-md">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-lg">{meta.icon}</span>
-          <span className="text-sm font-medium text-ink">{description}</span>
-        </div>
-        <span
-          className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] ${
-            meta.label === "对话"
-              ? "bg-emerald-50 text-emerald-600"
-              : meta.label === "移动"
-                ? "bg-blue-50 text-blue-600"
-                : meta.label === "工作"
-                  ? "bg-amber-50 text-amber-600"
-                  : meta.label === "休息"
-                    ? "bg-slate-100 text-slate-600"
-                    : "bg-violet-50 text-violet-600"
-          }`}
-        >
-          {meta.label}
-        </span>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {typeof locationName === "string" && locationName && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-            <span className="h-1 w-1 rounded-full bg-rose-400" />
-            {locationName}
-          </span>
-        )}
+  const badges =
+    explanations.length > 0 || (importance != null && importance >= 0.8) ? (
+      <>
         {explanations.map((item, idx) => (
           <span
             key={`${item.kind}-${idx}`}
-            className={`inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[10px] leading-4 ${
+            className={`inline-flex max-w-full shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] leading-4 ${
               item.tone === "rose"
                 ? "border border-rose-100 bg-rose-50 text-rose-700"
                 : item.tone === "amber"
@@ -595,10 +565,25 @@ function EventCard({ event }: EventCardProps) {
             {item.text}
           </span>
         ))}
-        <span className="ml-auto text-[10px] text-slate-400">
-          重要度 {event.importance ?? 0}
-        </span>
-      </div>
+        {importance != null && importance >= 0.8 && (
+          <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+            ⭐ {importance}
+          </span>
+        )}
+      </>
+    ) : undefined;
+
+  return (
+    <div className="rounded-xl border border-white bg-white px-3 py-2 shadow-xs transition hover:shadow-md">
+      <EventLine
+        icon={meta.icon}
+        color={meta.color}
+        typeLabel={meta.label}
+        description={description}
+        timeLabel={`T${event.tick_no}`}
+        badges={badges}
+        muted={event.event_type === "work" || event.event_type === "rest"}
+      />
     </div>
   );
 }
