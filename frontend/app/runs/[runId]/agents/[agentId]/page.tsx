@@ -7,7 +7,6 @@ import {
   inferAgentStatus,
   relationshipTone,
 } from "@/lib/agent-utils";
-import { MetricChip } from "@/components/metric-chip";
 import { getAgentResult, getWorldResult } from "@/lib/api";
 import type { AgentDetailFilter } from "@/lib/types";
 
@@ -143,12 +142,13 @@ export default async function AgentPage({ params, searchParams }: AgentPageProps
               </div>
             </div>
 
-            <div className="mt-6 grid gap-3 md:grid-cols-5">
-              <MetricChip label="姓名" value={agent.name} />
-              <MetricChip label="职业" value={agent.occupation ?? "-"} />
-              <MetricChip label="目标" value={agent.current_goal ?? "-"} />
-              <MetricChip label="事件" value={agent.recent_events.length} />
-              <MetricChip label="关系" value={agent.relationships.length} />
+            <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-slate-600">
+              <span>
+                事件 <span className="text-base font-semibold text-ink">{agent.recent_events.length}</span>
+              </span>
+              <span>
+                关系 <span className="text-base font-semibold text-ink">{agent.relationships.length}</span>
+              </span>
             </div>
           </section>
 

@@ -173,6 +173,20 @@ export function getEventMeta(eventType: EventType): EventMeta {
   return EVENT_META[eventType] ?? { ...DEFAULT_EVENT_META, label: eventType };
 }
 
+// 未单独建模的事件类型中文兜底，避免界面漏出原始枚举
+const EVENT_FALLBACK_LABELS: Record<string, string> = {
+  move_rejected: "移动被拒绝",
+  talk_rejected: "发言被拒绝",
+  conversation_closed: "对话结束",
+  encounter_resolved: "相遇结束",
+  propose_rule: "提出规则提案",
+  rule_review: "规则审核",
+};
+
+function fallbackEventLabel(eventType: string): string {
+  return EVENT_FALLBACK_LABELS[eventType] ?? getEventMeta(eventType as EventType).label;
+}
+
 export function describeWorldEvent(
   event: WorldEvent,
   nameMap: Record<string, string>,
@@ -227,7 +241,7 @@ export function describeWorldEvent(
     case EVENT_REFLECT:
       return `${actor} 陷入了沉思`;
     default:
-      return `${atPlace} 发生了一些事情`;
+      return `${atPlace} · ${fallbackEventLabel(event.event_type)}`;
   }
 }
 
@@ -285,7 +299,9 @@ export function describeTimelineEvent(event: Pick<TimelineEvent, "event_type" | 
     return `${actor} 进行了深度反思`;
   }
 
-  return event.event_type;
+  const actor = String(payload.actor_name ?? payload.actor_agent_id ?? "");
+  const label = fallbackEventLabel(event.event_type);
+  return actor ? `${actor} · ${label}` : label;
 }
 
 export function describeAgentEvent(event: AgentDetails["recent_events"][number]) {
@@ -317,7 +333,7 @@ export function describeAgentEvent(event: AgentDetails["recent_events"][number])
     return `收到导演消息：${String(event.payload.message ?? event.event_type)}`;
   }
 
-  return event.event_type;
+  return fallbackEventLabel(event.event_type);
 }
 
 function resolveRuleReasonLabel(reason: string): string {

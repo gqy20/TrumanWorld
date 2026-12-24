@@ -200,23 +200,19 @@ export default function TimelinePage() {
             {/* 摘要卡片 */}
             <section className="rounded-[28px] border border-white/70 bg-white/80 p-5 shadow-xs backdrop-blur-sm">
               <p className="text-xs uppercase tracking-[0.22em] text-moss">回放摘要</p>
-              <div className="mt-4 grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-mist px-3 py-3">
-                  <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400">数据库总事件</p>
-                  <p className="mt-2 text-lg font-semibold text-ink">{total}</p>
-                </div>
-                <div className="rounded-2xl bg-mist px-3 py-3">
-                  <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400">当前页展示</p>
-                  <p className="mt-2 text-lg font-semibold text-ink">{timeline?.events.length ?? 0}</p>
-                </div>
-                <div className="rounded-2xl bg-mist px-3 py-3">
-                  <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400">重要事件</p>
-                  <p className="mt-2 text-lg font-semibold text-ink">{importantCount}</p>
-                </div>
-                <div className="rounded-2xl bg-mist px-3 py-3">
-                  <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400">时间步分组</p>
-                  <p className="mt-2 text-lg font-semibold text-ink">{groups.length}</p>
-                </div>
+              <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-slate-600">
+                <span>
+                  数据库总事件 <span className="text-base font-semibold text-ink">{total}</span>
+                </span>
+                <span>
+                  当前页展示 <span className="text-base font-semibold text-ink">{timeline?.events.length ?? 0}</span>
+                </span>
+                <span>
+                  重要事件 <span className="text-base font-semibold text-ink">{importantCount}</span>
+                </span>
+                <span>
+                  时间步分组 <span className="text-base font-semibold text-ink">{groups.length}</span>
+                </span>
               </div>
               {hasFilter && (
                 <p className="mt-3 text-[11px] text-slate-400">
@@ -235,43 +231,16 @@ export default function TimelinePage() {
               <p className="text-xs uppercase tracking-[0.22em] text-moss">检索过滤</p>
               <div className="mt-4 space-y-4">
 
-                {/* 世界日期时间范围 */}
+                {/* 世界时间：只读展示，范围筛选统一用时间步 */}
                 <div>
-                  <label className={labelCls} htmlFor="timeline-world-datetime-from">
-                    世界时间范围
-                  </label>
+                  <p className={labelCls}>世界时间</p>
                   {timeline?.run_info && (
-                    <p className="mt-0.5 text-[10px] text-slate-400">
-                      世界起始 {isoToDatetimeLocal(timeline.run_info.world_start_iso).replace("T", " ")}
-                      &nbsp;·&nbsp;
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      起始 {isoToDatetimeLocal(timeline.run_info.world_start_iso).replace("T", " ")}
+                      <br />
                       当前 {isoToDatetimeLocal(timeline.run_info.current_world_time_iso).replace("T", " ")}
                     </p>
                   )}
-                  <div className="mt-1 space-y-1.5">
-                    <input
-                      id="timeline-world-datetime-from"
-                      type="datetime-local"
-                      value={pendingFilters.worldDatetimeFrom}
-                      min={timeline?.run_info ? isoToDatetimeLocal(timeline.run_info.world_start_iso) : undefined}
-                      max={timeline?.run_info ? isoToDatetimeLocal(timeline.run_info.current_world_time_iso) : undefined}
-                      onChange={(e) => updatePending("worldDatetimeFrom", e.target.value)}
-                      className={inputCls}
-                    />
-                    <div className="flex items-center gap-1">
-                      <span className="h-px flex-1 bg-slate-200" />
-                      <span className="text-[10px] text-slate-400">至</span>
-                      <span className="h-px flex-1 bg-slate-200" />
-                    </div>
-                    <input
-                      aria-label="世界时间结束"
-                      type="datetime-local"
-                      value={pendingFilters.worldDatetimeTo}
-                      min={timeline?.run_info ? isoToDatetimeLocal(timeline.run_info.world_start_iso) : undefined}
-                      max={timeline?.run_info ? isoToDatetimeLocal(timeline.run_info.current_world_time_iso) : undefined}
-                      onChange={(e) => updatePending("worldDatetimeTo", e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
                 </div>
 
                 {/* 时间步范围 */}

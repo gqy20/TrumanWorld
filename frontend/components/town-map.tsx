@@ -34,7 +34,10 @@ export function TownMap({
   hasStageControls = false,
 }: TownMapProps) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
-  const [miniMapCollapsed, setMiniMapCollapsed] = useState(false);
+  // 窄屏默认折叠小地图，避免遮掉主地图
+  const [miniMapCollapsed, setMiniMapCollapsed] = useState(
+    () => typeof window !== "undefined" && !window.matchMedia("(min-width: 768px)").matches,
+  );
   const {
     viewBox,
     zoomMap,

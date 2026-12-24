@@ -172,7 +172,7 @@ export function TownLocationNode({
         x={node.svgX}
         y={node.svgY + outerRadius + 22 * NODE_SCALE}
         textAnchor="middle"
-        fontSize={13 * NODE_SCALE}
+        fontSize={17 * NODE_SCALE}
         fontWeight="700"
         fill="#334155"
       >
@@ -193,7 +193,7 @@ export function TownLocationNode({
             x={node.svgX + 22 * NODE_SCALE}
             y={node.svgY - 16 * NODE_SCALE}
             textAnchor="middle"
-            fontSize={10 * NODE_SCALE}
+            fontSize={12 * NODE_SCALE}
             fontWeight="700"
             fill="white"
           >
@@ -282,7 +282,7 @@ export function TownLocationNode({
                   x={agentX}
                   y={agentY + 4 * NODE_SCALE}
                   textAnchor="middle"
-                  fontSize={10 * NODE_SCALE}
+                  fontSize={12 * NODE_SCALE}
                   fontWeight="700"
                   fill="white"
                 >
@@ -376,6 +376,7 @@ function AgentSpeechBubble({
         fill={bgColor}
       />
       <foreignObject
+        className="hidden sm:block"
         x={clampedBubbleX + 6}
         y={bubbleY + 4}
         width={bubbleW - 12}
@@ -385,7 +386,7 @@ function AgentSpeechBubble({
           // @ts-expect-error xmlns required for SVG foreignObject
           xmlns="http://www.w3.org/1999/xhtml"
           style={{
-            fontSize: "9px",
+            fontSize: "11px",
             lineHeight: "1.3",
             color: textColor,
             wordBreak: "break-all",
