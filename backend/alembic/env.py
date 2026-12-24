@@ -51,5 +51,10 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     import asyncio
+    import sys
 
-    asyncio.run(run_migrations_online())
+    if sys.platform == "win32":
+        # psycopg async cannot use ProactorEventLoop, the Windows asyncio default.
+        asyncio.run(run_migrations_online(), loop_factory=asyncio.SelectorEventLoop)
+    else:
+        asyncio.run(run_migrations_online())

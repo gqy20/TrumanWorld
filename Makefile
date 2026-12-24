@@ -27,6 +27,13 @@ LOG_TIMESTAMP := $(shell date +%Y%m%d_%H%M%S)
 
 LOG_RETENTION_DAYS ?= 7
 
+# Windows 上 psycopg 异步连接要求 Selector 事件循环，uvicorn 默认使用 Proactor
+ifeq ($(OS),Windows_NT)
+UVICORN_LOOP := --loop app.infra.event_loop:new_event_loop
+else
+UVICORN_LOOP :=
+endif
+
 # 同步 agent logo 到前端 public 目录
 sync-agent-logos:
 	@echo "🔄 同步 agent logos..."
@@ -57,7 +64,7 @@ backend-dev:
 	@LOG_TIMESTAMP=$$(date +%Y%m%d_%H%M%S); \
 	LOG_FILE_BACKEND="$(CURDIR)/$(LOGS_DIR)/dev_$${LOG_TIMESTAMP}_backend.log"; \
 	echo "📝 后端日志: $${LOG_FILE_BACKEND}"; \
-	cd $(BACKEND_DIR) && env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL uv run uvicorn app.main:app --reload --reload-dir app --reload-exclude 'app/cli/**' --host 127.0.0.1 --port $(BACKEND_PORT) 2>&1 | tee "$${LOG_FILE_BACKEND}"
+	cd $(BACKEND_DIR) && env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL uv run uvicorn app.main:app --reload --reload-dir app --reload-exclude='app/cli/**' $(UVICORN_LOOP) --host 127.0.0.1 --port $(BACKEND_PORT) 2>&1 | tee "$${LOG_FILE_BACKEND}"
 
 frontend-dev: frontend-clean-port sync-agent-logos
 	@mkdir -p $(LOGS_DIR)
@@ -467,7 +474,7 @@ dev-services:
 	echo "================================"; \
 	echo "按 Ctrl+C 停止前后端（数据库会继续运行）"; \
 	echo ""; \
-	(cd $(BACKEND_DIR) && env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL uv run uvicorn app.main:app --host 127.0.0.1 --port $(BACKEND_PORT) 2>&1 | tee "$${LOG_FILE_BACKEND}") & \
+	(cd $(BACKEND_DIR) && env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL uv run uvicorn app.main:app $(UVICORN_LOOP) --host 127.0.0.1 --port $(BACKEND_PORT) 2>&1 | tee "$${LOG_FILE_BACKEND}") & \
 	BACKEND_PID=$$!; \
 	(cd $(FRONTEND_DIR) && INTERNAL_API_BASE_URL=http://127.0.0.1:$(BACKEND_PORT)/api NEXT_PUBLIC_API_BASE_URL=/api pnpm dev --port $(FRONTEND_PORT) --hostname 0.0.0.0 2>&1 | tee "$${LOG_FILE_FRONTEND}") & \
 	FRONTEND_PID=$$!; \
