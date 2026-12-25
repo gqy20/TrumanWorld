@@ -32,6 +32,8 @@ def palette():
 def import_mesh(source, folder, textured):
     manager = ue.InterchangeManager.get_interchange_manager_scripted()
     pipeline = ue.InterchangeGenericAssetsPipeline()
+    if "/Automation/LOD/" in folder:
+        pipeline.mesh_pipeline.build_nanite = False
     pipeline.mesh_pipeline.combine_static_meshes_behavior = (
         ue.InterchangeCombineStaticMeshesBehavior.ALL
     )
@@ -96,12 +98,13 @@ def connected_textures(mat):
         stack.extend(edit.get_inputs_for_material_expression(mat, node))
 
 
-def import_pbr(run, batch=False):
+def import_pbr(run, batch=False, baseline=False):
     plan = json.loads((run / "pbr.json").read_text(encoding="utf-8"))
     key = plan["sha256"]
     if not re.fullmatch("[0-9a-f]{64}", key):
         raise ValueError("invalid content hash")
-    folder = "/Game/Generated/Automation/PBR/P_" + key[:24]
+    group = "LOD/Original" if baseline else "PBR"
+    folder = f"/Game/Generated/Automation/{group}/P_" + key[:24]
     mesh = import_mesh(str(run / "candidate.glb"), folder, True)
     uv = mesh.get_num_tex_coords(0)
     slots = mesh.get_num_sections(0)
@@ -183,6 +186,51 @@ def import_pbr(run, batch=False):
     ue.log(f"TW_PBR_IMPORTED id={key} textures={len(textures)}")
 
 
+def attach_lods(run, originals):
+    # Commandlets don't initialize the interactive mesh editor. These operations act on mesh arguments.
+    subsystem = ue.get_default_object(ue.StaticMeshEditorSubsystem)
+    levels = json.loads((run / "lods.json").read_text(encoding="utf-8"))
+    meshes, report = {}, {}
+    for name, original in originals.items():
+        folder = (
+            "/Game/Generated/Automation/LOD/Classic_" + levels[name][0]["sha256"][:24]
+        )
+        for i in range(3):
+            source = run / name / f"LOD{i}" / "candidate.glb"
+            part = import_mesh(str(source), folder + f"/Level{i}", False)
+            part.set_material(0, original.get_material(0))
+            if i == 0:
+                mesh = part
+            elif subsystem.set_lod_from_static_mesh(mesh, i, part, 0, True) != i:
+                raise RuntimeError(f"failed to attach {name} LOD{i}")
+        if mesh.get_num_lods() != 3 or not subsystem.set_lod_screen_sizes(
+            mesh, [1.0, 0.22, 0.08]
+        ):
+            raise RuntimeError(f"invalid LOD chain: {name}")
+        counts = [mesh.get_num_triangles(i) for i in range(3)]
+        if counts != [level["triangles"] for level in levels[name]] or any(
+            mesh.get_num_tex_coords(i) < 1 or mesh.get_num_sections(i) != 1
+            for i in range(3)
+        ):
+            raise RuntimeError(f"invalid LOD geometry: {name} {counts}")
+        if len(mesh.get_editor_property("static_materials")) != 1 or mesh.get_material(
+            0
+        ) != original.get_material(0):
+            raise RuntimeError(f"invalid LOD material: {name}")
+        if not LIB.save_loaded_asset(mesh, only_if_is_dirty=False):
+            raise RuntimeError(folder)
+        meshes[name] = mesh
+        report[name] = dict(
+            mesh=mesh.get_path_name(),
+            original=original.get_num_triangles(0),
+            triangles=counts,
+            screen_sizes=list(subsystem.get_lod_screen_sizes(mesh)),
+        )
+        ue.log(f"TW_LOD_OK {name} {counts}")
+    (run / "ue-lods.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return meshes
+
+
 match = re.search(r"-TWPBR=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
 batch_match = re.search(r"-TWBatch=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
 if batch_match:
@@ -190,7 +238,16 @@ if batch_match:
 
     run = OUT / "runs" / batch_match[1]
     names = json.loads((run / "batch.json").read_text(encoding="utf-8"))
-    render_maps({name: import_pbr(run / name, True) for name in names})
+    lod_run = (run / "lods.json").exists()
+    originals = {name: import_pbr(run / name, True, lod_run) for name in names}
+    if lod_run and any(
+        mesh.get_num_triangles(0) != names[name]["triangles"]
+        for name, mesh in originals.items()
+    ):
+        raise RuntimeError("baseline triangle mismatch")
+    render_maps(originals)
+    if lod_run:
+        render_maps(attach_lods(run, originals), originals)
     ue.log("TW_BATCH_IMPORTED")
 elif match:
     import_pbr(OUT / "runs" / match[1])

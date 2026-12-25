@@ -11,6 +11,37 @@ from PIL import Image
 from pbr_sample import sample
 
 MAX_BYTES = 64 * 1024 * 1024
+LOD_BUDGETS = {
+    "coffee_machine": 12000,
+    "cup": 1500,
+    "chair": 5000,
+    "plant": 4000,
+    "tv": 8000,
+}
+
+
+def verify_lods(run, rows):
+    report = {}
+    for name, row in rows.items():
+        previous = row["triangles"]
+        levels = []
+        for level in range(3):
+            path = run / name / f"LOD{level}" / "candidate.glb"
+            data = path.read_bytes()
+            plan = validate(data)
+            if (
+                not 0 < plan["triangles"] < previous
+                or plan["triangles"] > LOD_BUDGETS[name] >> level
+            ):
+                raise ValueError(f"{name} LOD{level} exceeded budget")
+            if any(plan[k] != row[k] for k in ("bound", "materials", "textures")):
+                raise ValueError(f"{name} LOD{level} material mismatch")
+            previous = plan["triangles"]
+            levels.append(
+                {"triangles": previous, "sha256": hashlib.sha256(data).hexdigest()}
+            )
+        report[name] = levels
+    (run / "lods.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
 def at(rows, index):

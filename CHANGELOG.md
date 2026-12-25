@@ -9,15 +9,21 @@
 ## [Unreleased]
 
 ### Added
+- UE5 M2.3D 新增 [Blender 减面与 UE LOD 对照](docs/engineering/UNREAL_AUTOMATION.md#道具减面与-lod)。五件道具各生成三级网格，复用原始 PBR 贴图。关闭 Nanite 后校验 UE 读回面数、材质与 UV，输出固定级别对照图及咖啡馆双机位前后截图。每件各取一份，原版共 122,998 个三角面，LOD0、LOD1、LOD2 分别为 30,498、15,248、7,622。
+- UE5 M2.3C 新增 [咖啡机四组对照和咖啡馆独立预览](docs/engineering/UNREAL_AUTOMATION.md#本地批量复验)。`compare` 与 `cafe` 支持本地 GLB 校验、批内去重及可选 Studio 任务记录核对。五件 H3.5 道具合计 300 Studio 积分，另三组 P2.0 对照共 145 分，含两次试用。
+- 动态规则 M1–M2 增加提案、覆盖规则和审计记录的生命周期管理。按 run 合并生效规则，裁决结果包含 `matched_overlay_ids`，支持过期、撤销与事务回滚。
+- 动态规则 M3 接入 `propose_rule`、tick 内提案持久化、重复提案限制、导演审核日志及查询、审核、激活和撤销 API。自动审核和 LLM 审核可分别配置。模型不可用时存在自动批准的回退路径，高风险分流仍待验收。
+- 新增独立发行构建，支持 PyInstaller 启动器、SQLite 初始化和 FastAPI 托管静态前端。应用内设置可配置模型提供商、密钥、服务地址、模型和 tick 间隔。
+- 新增基于 COPY 的 PostgreSQL 实例间数据迁移脚本。
 - UE5 M2.3A/B 支持 Tripo 只读预算计划、任务与候选缓存，以及本地带贴图 GLB 的导入检查和独立渲染预览。
-- UE5 M2.2 实时观察。用 `python tools/unreal/ue.py live --run-id UUID` 接入真实世界，支持断线恢复、同 tick 暂停及倍速更新、请求追踪和限时离屏验收。
+- UE5 M2.2 实时观察。用 `uv run --project backend --no-sync python tools/unreal/ue.py live --run-id UUID` 接入真实世界，支持断线恢复、同 tick 暂停及倍速更新、请求追踪和限时离屏验收。
 - UE5 M2.15 工程加固。快照和回放证据迁入 `Saved/Automation/runs/<ID>/`，逐次校验帧序列、计划终态与截图。运行中增量记录引擎事件、进程心跳和告警来源。
 - UE5 客户端 M2.1 多帧回放：`tools/unreal/replay.py` 从 narrative fixture 合成相遇脚本并做帧序列校验（回放秒/tick 严格递增、Run/路网/地点/居民集合不变、两端暂停位移判错、速度超限告警、暂停交谈保持动画、移动朝向按位移推导）；C++ 侧 30Hz 按回放秒插值同一批 Actor，跨帧精确落位，动作/播放状态变化与落位偏差全程 `TW_` 诊断（偏差 >1cm 为 Error 级阻断）；`ue.py replay` 内部连跑两次逐字节比对最终状态保证确定性，并在 1.5/9/13.5s 采样三张截图；快照与回放共用 BuildWorld 构建路径
-- UE5 三维世界客户端线（Phase 12 立项，分支 `feat/ue-world-runtime`）：M0–M2.0 落地——`unreal/TrumanWorldUE` C++ 工程 + `tools/unreal/ue.py` 九阶段自动化 CLI（doctor/build/import/characters/generate/inspect/test/capture/snapshot）；Interchange 导入 5 个 Web GLB 为原生 StaticMesh（顶点色 + 盒碰撞）；Blender 5.2 生成 6 名骨骼角色并按骨架合并导入、108 段动画逐段校验、运行时播放/暂停/恢复抽测；FastAPI 测试客户端采集 narrative_world tick0 快照经 `snapshot.py` 投影（米→厘米轴映射、入口关联、重合偏移、地图版本拒载）后由 C++ 运行时在空关卡生成 7 地点/15 路段/6 居民并离屏截图；日志体系按 run 归档 `events.jsonl` 结构化事件（`TW_` 标记按 ID 贯穿 Blender→导入→场景→运行时），错误级行即使退出码 0 也判失败；后端契约测试锁定 UE fixture；新增 [UNREAL_AUTOMATION.md](docs/engineering/UNREAL_AUTOMATION.md) 与 [UNREAL_AI_NATIVE_WORKFLOW.md](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md)，roadmap 登记 Phase 12（M2.1 回放起规划中）
-- 对象经济系统 M2（资产与市场，后端）：`assets` / `market_listings` 表 + 迁移（PG17 双向验证）；`list_asset` / `cancel_listing` / `buy_listing` 三个确定性动作进 resolver（owner / open / 余额校验全在代码侧，LLM 只出意图与报价，同 tick 抢购先到先得）；`MarketPersistence` 在 tick 事务内结算（买方→卖方 ledger 转账 reason=purchase、所有权转移、listing 成交记录，排在消费结算之前保证余额与裁决一致，memories 失败整体回滚有测试）；购房更新 `Agent.home_location_id` 锚点并派生 housing_security（买方 1.0 / 卖方售出自住房 0.5 过渡值）；拥有车辆使移动速度 ×(1+speed_bonus)；`market_summary`（我的资产/现金 + 在售 top5 + 近期成交 top3）注入决策上下文 + prompt"市场"提示段 + system.md 经济决策规则；world.yml `assets:` 内容层 seed（narrative_world 预埋不对称：楚门的海滨公寓、无主镇中公寓、bob 的轿车）；`GET /runs/{run_id}/market` 端点；市场事件进 importance 表（buy_listing 0.72）与标准 allowed_actions；run 删除同步清理；被拒事件 `_rejected` 后缀自动联动情感/需求层。前端资产卡/市场视图随后补
+- UE5 三维世界客户端线（Phase 12 立项，分支 `feat/ue-world-runtime`）：M0–M2.0 落地——`unreal/TrumanWorldUE` C++ 工程 + `tools/unreal/ue.py` 九阶段自动化 CLI（doctor/build/import/characters/generate/inspect/test/capture/snapshot）；Interchange 导入 5 个 Web GLB 为原生 StaticMesh（顶点色 + 盒碰撞）；Blender 5.2 生成 6 名骨骼角色并按骨架合并导入、108 段动画逐段校验、运行时播放/暂停/恢复抽测；FastAPI 测试客户端采集 narrative_world tick0 快照经 `snapshot.py` 投影（米→厘米轴映射、入口关联、重合偏移、地图版本拒载）后由 C++ 运行时在空关卡生成 7 地点/15 路段/6 居民并离屏截图；日志体系按 run 归档 `events.jsonl` 结构化事件（`TW_` 标记按 ID 贯穿 Blender→导入→场景→运行时），错误级行即使退出码 0 也判失败；后端契约测试锁定 UE fixture；新增 [UNREAL_AUTOMATION.md](docs/engineering/UNREAL_AUTOMATION.md) 与 [UNREAL_AI_NATIVE_WORKFLOW.md](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md)
+- 对象经济系统 M2（资产与市场，后端）：`assets` / `market_listings` 表 + 迁移（PG17 双向验证）；`list_asset` / `cancel_listing` / `buy_listing` 三个确定性动作进 resolver（owner / open / 余额校验全在代码侧，LLM 只出意图与报价，同 tick 抢购先到先得）；`MarketPersistence` 在 tick 事务内结算（买方→卖方 ledger 转账 reason=purchase、所有权转移、listing 成交记录，排在消费结算之前保证余额与裁决一致，memories 失败整体回滚有测试）；购房更新 `Agent.home_location_id` 锚点并派生 housing_security（买方 1.0 / 卖方售出自住房 0.5 过渡值）；拥有车辆使移动速度 ×(1+speed_bonus)；`market_summary`（我的资产/现金 + 在售 top5 + 近期成交 top3）注入决策上下文 + prompt"市场"提示段 + system.md 经济决策规则；world.yml `assets:` 内容层 seed（narrative_world 预埋不对称：楚门的海滨公寓、无主镇中公寓、bob 的轿车）；`GET /runs/{run_id}/market` 端点；市场事件进 importance 表（buy_listing 0.72）与标准 allowed_actions；run 删除同步清理；被拒事件 `_rejected` 后缀自动联动情感/需求层
 - 心智模型需求层 N2（决策上下文注入）：`derive_mental_state_summary` 扩展 `dominant_need` / `dominant_need_satisfaction` / `need_pressure`（仅当 needs 数据存在时注入，旧 run 摘要不变），reactor 与日界 planner / reflector 经同一派生入口自动携带；决策 prompt"当前心理状态"提示段新增"最迫切需求"行（匮乏时附加行为倾向说明）；system.md 认知规则补需求条款（持续匮乏提高对应行动优先级，背景倾向而非强制指令）
 - 心智模型需求层 N1（Mental State Phase 1.2，`docs/product/FEATURE_NEEDS.md`）：`Agent.status["mental_state"]["needs"]` 5 维马斯洛满足度（零迁移）——慢衰减（半衰期以游戏日计）制造匮乏 + 目标逼近式有界满足（正向 α 单 tick 上限 0.5，情感层饱和教训直接适用）+ 匮乏事件直接扣减；衰减率受经济事实**只读**调制（food_security / housing_security / 现金缓冲 / suspended 雇佣，单次批量查询，封顶 ×2）；并入既有 `apply_mental_state` 事务链（两条 tick 路径自动继承），`capabilities.needs` 独立门控（关闭时保留既有数据不推进），seed 默认基线 0.7 + `initial.yml` 覆盖；`dominant_need` 派生（并列按马斯洛层次取低层）；衰减率/满足强度为回放校准前初值
-- 心智模型需求层（Mental State Phase 1.2）范围评审完成并立项 Phase 10：`docs/product/FEATURE_NEEDS.md` 落地设计稿（5 维马斯洛慢衰减 + 有界满足 + 经济事实只读调制、dominant_need 注入既有 self_mental_state 摘要、N1–N3 分阶段），经济 M2 启动前置解除，推荐排期 N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）
+- 心智模型需求层（Mental State Phase 1.2）范围评审完成并立项 Phase 10：`docs/product/FEATURE_NEEDS.md` 落地设计稿（5 维马斯洛慢衰减 + 有界满足 + 经济事实只读调制、dominant_need 注入既有 self_mental_state 摘要、N1–N3 分阶段），经济 M2 启动前置解除
 - 对象经济系统 Phase 9 立项：`docs/product/FEATURE_ECONOMY.md` 落地设计稿（账本 / 资产 / 市场 / 企业四层，M1–M4 分阶段交付），roadmap 登记 Phase 9，BACKLOG 与 WORLD_RULE_SYSTEM 内容层交叉引用接线
 - 经济账本 M1：`ledger_entries` 表（整数分、双账户 from/to、reason/ref 溯源、只追加），所有现金流动改为转账语义——工资 `system:external → agent`、消费 `agent → system:external`、初始资金 `seed_capital` 入账；`AgentEconomicState.cash`(Float) 迁移为 `cash_cents`(Integer)，`cash` 保留为 float 投影 property，API 零改动
 - 账本 settled 语义：agent 付款方按可用余额部分结算（现金永不为负），账本只记实际移动金额，"投影 == 账本净额"守恒不变式与回滚测试落地（`LedgerEntryRepository.net_for_account`）；余额不足从死代码警告变为 `food_insecurity_warning` 效果日志实际触发
@@ -45,6 +51,10 @@
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
+- 默认使用 LangGraph，Claude Agent SDK 改为可选依赖。开发环境 PostgreSQL 版本声明对齐 18.7。
+- 合并 run 列表计数查询，减少前端重复加载。世界快照和 pulse 合并并发请求，pulse 并行读取。日计划调度可配置。
+- 导演控制台优化地图、抽屉、事件卡片、筛选、长列表和无障碍交互，降低体素舞台渲染分辨率。
+- 仓库开发说明统一到 `AGENTS.md`，明确使用 uv 和 pnpm。
 - 世界舞台居民从程序化体素小人改为程序化像素精灵（16×22 手工像素稿 + 按居民稳定配色，idle/walk 帧动画 + 2Hz 离散呼吸 + 贴地阴影），正面视角与正南相机匹配
 - 世界舞台布局改为街区网格：地块吸附 4 单位粗网格、矩形地块/台地取代圆形草盘、道路统一走曼哈顿 A* 横平竖直（authored 导航只决定地块期望位置，不再直接决定道路形态）
 - 世界舞台相机从 45° 等距改为正南 3/4 俯视：世界横轴在屏幕上保持水平，呈现经典俯视角 RPG 的"横平竖直"读感
@@ -69,6 +79,9 @@
 - 移除未完成的自由动作 consequence / state delta 链：运行时动作收敛为 `move` / `talk` / `work` / `rest`，后续业务动作以确定性用例重新设计
 
 ### Fixed
+- 修复 Windows 后端启动和 Git Bash 改写前端 API 地址的问题，手动推进 tick 后正确显示暂停状态。
+- 修复 LLM 指标未汇总带标签的 Prometheus 序列的问题，更新 DeepSeek V4.1 Flash 的分时计价。
+- 修正首批咖啡杯减面后绿带拉伸的问题。专用 UV 修正仅匹配该原始 GLB 的哈希。
 - 修复经济扣款的两个存量缺陷：`add_cash` 的 `max(0.0, ...)` 钳制会让余额不足时的差额静默消失（现改为 settled 部分结算，账本只记实际移动金额）；`process_tick_consumption` 的 `food_insecurity_warning` 因钳制后现金永不小于 0 而成为不可达死代码（现按 `settled < total_cents` 触发）
 - 删除 run 时同步清理账本条目（`ledger_entries`）
 - 运行质量评估禁止与自动调度并发推进 tick，并将 agent 记忆快照合并为单次批量查询

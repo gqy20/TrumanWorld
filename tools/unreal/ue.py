@@ -245,6 +245,20 @@ def verify_replay(folder, frames):
     return data
 
 
+def blender_path():
+    repo = ROOT.parents[1]
+    blender = Path(os.getenv("BLENDER", repo / ".tools/blender/blender.exe"))
+    if not blender.is_file() and not os.getenv("BLENDER"):
+        blender = next(
+            (Path.home() / ".local/bin").glob("blender-5.2*/blender.exe"), blender
+        )
+    if not blender.is_file():
+        raise FileNotFoundError(
+            f"请将 BLENDER 设置为 Blender 5.2 的可执行文件路径: {blender}"
+        )
+    return blender.resolve()
+
+
 def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     if name == "tripo":
         import props
@@ -329,15 +343,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     ]
     if name == "characters":
         repo = ROOT.parents[1]
-        blender = Path(os.getenv("BLENDER", repo / ".tools/blender/blender.exe"))
-        if not blender.is_file() and not os.getenv("BLENDER"):
-            blender = next(
-                (Path.home() / ".local/bin").glob("blender-5.2*/blender.exe"), blender
-            )
-        if not blender.is_file():
-            raise FileNotFoundError(
-                f"请将 BLENDER 设置为 Blender 5.2 的可执行文件路径: {blender}"
-            )
+        blender = blender_path()
         execute(
             "blender",
             [
@@ -393,25 +399,50 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             "world": str(WORLD),
             "actors": len(json.loads(WORLD.read_text())["actors"]),
         }
-    if name in ("compare", "cafe"):
+    if name in ("compare", "cafe", "lod"):
         from pbr import batch
         from props import PROPS
 
         rows = batch(opts.folder, RUN, "ABCD" if name == "compare" else PROPS)
         event("batch.plan", assets=rows)
+        if name == "lod":
+            from pbr import LOD_BUDGETS, verify_lods
+
+            (RUN / "budgets.json").write_text(json.dumps(LOD_BUDGETS), encoding="utf-8")
+            execute(
+                "blender-lods",
+                [
+                    blender_path(),
+                    "--background",
+                    "--factory-startup",
+                    "--disable-autoexec",
+                    "--python-exit-code",
+                    "1",
+                    "--python",
+                    Path(__file__).with_name("blender_lods.py").resolve(),
+                    "--",
+                    RUN,
+                ],
+                ["TW_LODS_EXPORTED"],
+            )
+            verify_lods(RUN, rows)
+        script = ROOT / "Content/Python/import_world.py"
         execute(
             "batch-import",
             [
                 *args,
                 "-run=pythonscript",
-                f"-script={ROOT / 'Content/Python/import_world.py'}",
+                f"-script={script}",
                 f"-TWBatch={RUN.name}",
                 "-NullRHI",
             ],
             ["TW_BATCH_IMPORTED"],
         )
         images = []
-        for view in ("Front", "Reverse") if name == "compare" else ("Cafe", "Counter"):
+        views = ("Front", "Reverse") if name == "compare" else ("Cafe", "Counter")
+        if name == "lod":
+            views = ("LodGrid", "Cafe", "CafeLOD", "Counter", "CounterLOD")
+        for view in views:
             execute(
                 view,
                 [
@@ -670,6 +701,7 @@ def main():
             "check",
             "compare",
             "cafe",
+            "lod",
         ),
     )
     global RUN, CURRENT
@@ -690,7 +722,7 @@ def main():
         "--glb", type=Path, help="pbr: 本地内嵌贴图 GLB，默认使用校准样本"
     )
     parser.add_argument(
-        "--folder", type=Path, help="compare/cafe: 已命名的本地 GLB 目录"
+        "--folder", type=Path, help="compare/cafe/lod: 已命名的本地 GLB 目录"
     )
     parser.add_argument(
         "--references", type=Path, help="tripo: 五张本地 PNG 参考图目录，仅 dry-run"
@@ -700,7 +732,7 @@ def main():
     parser.add_argument("--prop", help="tripo: 任务对应的道具 ID")
     parser.add_argument("--credits", type=int, help="tripo: 登记已扣积分")
     opts = parser.parse_args()
-    if opts.command in ("compare", "cafe") and not opts.folder:
+    if opts.command in ("compare", "cafe", "lod") and not opts.folder:
         parser.error("需要 --folder")
     if opts.command == "tripo":
         if not opts.task_id and (opts.glb or opts.prop or opts.credits is not None):

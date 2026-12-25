@@ -172,3 +172,19 @@ uv run --project backend --no-sync python tools/unreal/ue.py cafe --folder unrea
 - cafe 读取 coffee_machine、cup、plant、chair、tv 同名 GLB。使用估算高度（厘米）摆放，输出 Cafe.png 和 Counter.png。预览关卡位于 /Game/Generated/Automation/Previews/，复跑覆盖同名生成关卡。不要在其中手工保存正式内容。
 - 文件名来自资产核对结果，不能按下载顺序指派。可选 studio.json 用资产名索引，每项含 task（UUID）、credits（非负整数）和 sha256。输入哈希不符或同批模型重复时停止。每次运行在 Saved/Automation/runs 下保留 batch.json、每项的 GLB 副本、导入报告和两张 1920×1080 截图。截图仍需目视检查朝向、遮挡和材质。
 - 兼容性检查仅覆盖官方压缩包元数据。Studio Unreal Bridge v1.0.4 的 UE5.9 Win64 模块与本机 BuildId 同为 61469031。Blender Bridge v1.1.0 声明最低 4.1，本机为 5.2.0 LTS。当前工作流无需安装插件。
+
+### 道具减面与 LOD
+
+同一份 cafe 输入目录可在本地重建五件道具的传统静态网格 LOD。使用 Blender 5.2，可用环境变量 `BLENDER` 指向 blender.exe。
+
+```powershell
+uv run --project backend --no-sync python tools/unreal/ue.py lod --folder unreal/TrumanWorldUE/Saved/Automation/HarborCafe
+```
+
+仅针对这批单网格、单材质、UV0 的静态 GLB。原件保留；Blender 从原件分别减面，合并位置重合的顶点、回投法线并复用原图。LOD0 目标为咖啡机 12000、杯子 1500、椅子 5000、盆栽 4000、电视 8000 个三角面，后两级目标为一半和四分之一。改变预算后须检查杯身条纹、叶片轮廓与细杆。
+
+首批杯子在减面后有绿带拉伸，脚本按该 GLB 的 SHA-256 匹配专用 UV 修正，将杯身高度映射到原图的连续色带。替换杯子或重新导出后不会自动套用这套坐标，需要重新检查。
+
+UE 在 `/Game/Generated/Automation/LOD/` 单独导入关闭 Nanite 的原版与优化版，避免把 Nanite 回退网格当作 LOD0。使用报告中的 Level0 资产，内含三个级别，共用一个原始 PBR 材质槽。屏幕尺寸阈值 1.0、0.22、0.08 是咖啡馆预览初值。命令会重建同名预览地图。
+
+每次运行的 `lods.json` 记录文件哈希及导出面数，`ue-lods.json` 记录 UE 读回面数、资产路径及切换阈值。LodGrid.png 按行固定原版和各级别。Cafe / CafeLOD、Counter / CounterLOD 分别为同机位原版及自动选择 LOD 的场景。离屏静帧用于目视验收，实际帧耗时需另做目标硬件测试。

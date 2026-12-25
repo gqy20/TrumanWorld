@@ -58,6 +58,34 @@ class PropTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mismatch"):
             pbr.batch(folder, self.run / "B", "A")
 
+    def test_lod_chain_requires_smaller_meshes_and_same_materials(self):
+        row = pbr.validate(self.glb.read_bytes())
+        for i in range(3):
+            folder = self.run / "cup" / f"LOD{i}"
+            folder.mkdir(parents=True)
+            (folder / "candidate.glb").write_bytes(self.glb.read_bytes())
+        rows = {"cup": dict(row, triangles=24000)}
+        for counts, error in [
+            ([1500, 750, 375], None),
+            ([1501], "budget"),
+            ([500, 500], "budget"),
+            ([500, 400, 376], "budget"),
+        ]:
+            with patch.object(
+                pbr, "validate", side_effect=[dict(row, triangles=n) for n in counts]
+            ):
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        pbr.verify_lods(self.run, rows)
+                else:
+                    pbr.verify_lods(self.run, rows)
+                    report = json.loads((self.run / "lods.json").read_text())
+                    self.assertEqual(
+                        [level["triangles"] for level in report["cup"]], counts
+                    )
+        with self.assertRaisesRegex(ValueError, "material mismatch"):
+            pbr.verify_lods(self.run, {"cup": dict(rows["cup"], bound=3)})
+
     def test_sample_and_rejected_geometry(self):
         plan = pbr.prepare(None, self.run)
         self.assertEqual(

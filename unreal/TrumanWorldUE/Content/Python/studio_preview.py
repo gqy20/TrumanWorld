@@ -61,6 +61,7 @@ def prop(mesh, x, y, z, height, yaw=0):
     scale = height / (2 * extent.z)
     obj.set_actor_scale3d(V(scale, scale, scale))
     obj.set_actor_location(V(x, y, z + height / 2) - center * scale, False, False)
+    return obj.static_mesh_component
 
 
 def gallery(models, reverse):
@@ -74,15 +75,43 @@ def gallery(models, reverse):
     return (-1000, 0, 320, 0, -14, 34)
 
 
-def render_maps(models):
-    maps = ue.EditorLoadingAndSavingUtils
-    for view in ("Front", "Reverse") if "A" in models else ("Cafe", "Counter"):
-        world = maps.new_blank_map(False)
-        x, y, z, yaw, pitch, fov = (
-            gallery(models, view == "Reverse")
-            if "A" in models
-            else cafe(models, view == "Counter")
+def lod_grid(models, originals):
+    box(180, 0, 0, 10, 1700, 1100, "Slate")
+    for row, label in enumerate(("Original", "LOD 0", "LOD 1", "LOD 2")):
+        z = (1.5 - row) * 110
+        text = spawn(ue.TextRenderActor, 0, -352, z + 10, 180).get_component_by_class(
+            ue.TextRenderComponent
         )
+        text.set_text(label)
+        text.set_world_size(21)
+        text.set_horizontal_alignment(ue.HorizTextAligment.EHTA_CENTER)
+        for col, (name, angle) in enumerate(
+            zip(
+                ("coffee_machine", "cup", "chair", "plant", "tv"),
+                (-24, 35, 145, 25, 158),
+            )
+        ):
+            mesh = (models if row else originals)[name]
+            component = prop(mesh, 0, -235 + col * 141, z - 45, 90, angle)
+            # UE uses zero for automatic selection, one for LOD0.
+            component.set_forced_lod_model(max(1, row))
+    return (-3200, 0, 0, 0, 0, 14.8)
+
+
+def render_maps(models, originals=None):
+    maps = ue.EditorLoadingAndSavingUtils
+    views = ("Front", "Reverse") if "A" in models else ("Cafe", "Counter")
+    if originals:
+        views = ("LodGrid", "CafeLOD", "CounterLOD")
+    for view in views:
+        world = maps.new_blank_map(False)
+        if view == "LodGrid":
+            camera = lod_grid(models, originals)
+        elif "A" in models:
+            camera = gallery(models, view == "Reverse")
+        else:
+            camera = cafe(models, view.startswith("Counter"))
+        x, y, z, yaw, pitch, fov = camera
         for angle, elevation, intensity in [
             (32, -46, 5),
             (-55, -15, 2.5),
@@ -95,7 +124,7 @@ def render_maps(models):
             light.set_mobility(ue.ComponentMobility.MOVABLE)
             light.set_intensity(intensity if "A" in models else intensity * 0.63)
             light.set_editor_property("light_source_angle", 4.0)
-            light.set_cast_shadows(intensity == 5)
+            light.set_cast_shadows(intensity == 5 and view != "LodGrid")
         cam = spawn(ue.CameraActor, x, y, z, yaw, pitch)
         cam.get_component_by_class(ue.CameraComponent).set_field_of_view(fov)
         cam.set_editor_property("tags", [ue.Name("sandbox_camera")])
