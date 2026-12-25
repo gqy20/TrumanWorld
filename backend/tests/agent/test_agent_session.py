@@ -11,6 +11,8 @@ import app.cognition.claude.decision_provider as provider_module
 from app.cognition.claude.decision_provider import ClaudeSDKDecisionProvider
 from app.infra.settings import get_settings
 
+from claude_agent_sdk import ResultMessage  # noqa: F401  (测试构造结果消息用)
+
 
 # ============================================================
 # Session Persistence Tests - 验证 SDK session 功能
@@ -31,7 +33,7 @@ async def test_sdk_returns_session_id_in_result_message(monkeypatch: pytest.Monk
 
     async def fake_query(*args, **kwargs):
         nonlocal captured_session_id
-        msg = provider_module.ResultMessage(
+        msg = ResultMessage(
             subtype="result",
             duration_ms=100,
             duration_api_ms=50,
@@ -43,7 +45,7 @@ async def test_sdk_returns_session_id_in_result_message(monkeypatch: pytest.Monk
         captured_session_id = msg.session_id
         yield msg
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
     invocation = RuntimeInvocation(
@@ -99,7 +101,7 @@ async def test_claude_provider_passes_resume_option_when_session_provided(
     async def fake_query(*args, **kwargs):
         nonlocal captured_options
         captured_options = kwargs.get("options") or (args[0] if args else None)
-        yield provider_module.ResultMessage(
+        yield ResultMessage(
             subtype="result",
             duration_ms=100,
             duration_api_ms=50,
@@ -109,7 +111,7 @@ async def test_claude_provider_passes_resume_option_when_session_provided(
             result='{"action_type":"rest"}',
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
 
@@ -149,7 +151,7 @@ async def test_claude_provider_no_resume_when_no_session(monkeypatch: pytest.Mon
     async def fake_query(*args, **kwargs):
         nonlocal captured_options
         captured_options = kwargs.get("options") or (args[0] if args else None)
-        yield provider_module.ResultMessage(
+        yield ResultMessage(
             subtype="result",
             duration_ms=100,
             duration_api_ms=50,
@@ -159,7 +161,7 @@ async def test_claude_provider_no_resume_when_no_session(monkeypatch: pytest.Mon
             result='{"action_type":"rest"}',
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
 
@@ -213,7 +215,7 @@ async def test_session_continuity_across_multiple_ticks(monkeypatch: pytest.Monk
         session_id = f"session-tick-{call_count}"
         captured_session_ids.append(session_id)
 
-        yield provider_module.ResultMessage(
+        yield ResultMessage(
             subtype="result",
             duration_ms=100,
             duration_api_ms=50,
@@ -223,7 +225,7 @@ async def test_session_continuity_across_multiple_ticks(monkeypatch: pytest.Monk
             result='{"action_type":"rest"}',
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
 
@@ -326,7 +328,7 @@ async def test_claude_provider_triggers_on_llm_call_callback_with_usage(
     fake_usage = {"input_tokens": 120, "output_tokens": 250, "cache_read_input_tokens": 500}
 
     async def fake_query(*args, **kwargs):
-        yield provider_module.ResultMessage(
+        yield ResultMessage(
             subtype="result",
             duration_ms=1234,
             duration_api_ms=1000,
@@ -338,7 +340,7 @@ async def test_claude_provider_triggers_on_llm_call_callback_with_usage(
             total_cost_usd=0.042,
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     captured_calls: list[dict] = []
 
@@ -386,7 +388,7 @@ async def test_claude_provider_does_not_call_callback_when_no_runtime_ctx(
     monkeypatch.setattr(provider_module.shutil, "which", lambda _: "/usr/bin/claude")
 
     async def fake_query(*args, **kwargs):
-        yield provider_module.ResultMessage(
+        yield ResultMessage(
             subtype="result",
             duration_ms=100,
             duration_api_ms=80,
@@ -398,7 +400,7 @@ async def test_claude_provider_does_not_call_callback_when_no_runtime_ctx(
             total_cost_usd=0.005,
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
     invocation = RuntimeInvocation(

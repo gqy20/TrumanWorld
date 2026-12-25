@@ -205,7 +205,7 @@ Key variables:
 - `TRUMANWORLD_LLM_PROVIDER`: `anthropic` (default) or `openai`
 - `TRUMANWORLD_LLM_API_KEY`: API key for LLM provider
 - `TRUMANWORLD_LLM_BASE_URL`: API endpoint (optional, defaults vary by provider)
-- `TRUMANWORLD_AGENT_BACKEND`: `heuristic`, `claude_sdk` (default), or `langgraph`
+- `TRUMANWORLD_AGENT_BACKEND`: `heuristic`, `langgraph` (default), or `claude_sdk`（可选依赖，未安装时需 `uv sync --group claude-sdk`）
 - `TRUMANWORLD_DATABASE_URL`: PostgreSQL connection URL (required)
 
 ## Coding Style

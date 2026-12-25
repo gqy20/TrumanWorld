@@ -26,6 +26,14 @@ REQUEST_ID_HEADER = "x-request-id"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler for startup and shutdown events."""
+    # Startup: 单机 SQLite 模式先建表（幂等），再重置 running 状态
+    try:
+        from app.infra.db import ensure_sqlite_schema
+
+        await ensure_sqlite_schema()
+    except Exception:
+        logger.exception("Failed to ensure sqlite schema", extra={"event": "startup_error"})
+
     # Startup: Reset all running runs to paused
     info("Application starting up, checking for running runs...")
     try:
@@ -196,6 +204,22 @@ Prometheus 指标暴露，供监控系统抓取。
     )
     app.state.settings = settings
     app.include_router(api_router, prefix=settings.api_prefix)
+
+    # 单机打包模式：同端口托管静态前端（API 路由已注册在前，catch-all 兜底其余路径）
+    if settings.static_dir is not None:
+        from pathlib import Path
+
+        static_dir = Path(settings.static_dir)
+        if static_dir.is_dir():
+            from app.infra.static_site import mount_static_site
+
+            mount_static_site(app, static_dir)
+            info(f"Serving static frontend from: {static_dir}")
+        else:
+            logger.warning(
+                "Static frontend directory not found, serving API only",
+                extra={"static_dir": str(static_dir)},
+            )
 
     @app.middleware("http")
     async def request_logging_middleware(request, call_next):

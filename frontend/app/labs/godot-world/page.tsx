@@ -1,11 +1,12 @@
+"use client";
+
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { GodotWorldHost } from "@/components/godot/godot-world-host";
 
-type Props = {
-  searchParams: Promise<{ runId?: string }>;
-};
-
-export default async function GodotWorldLabPage({ searchParams }: Props) {
-  const { runId } = await searchParams;
+function GodotWorldLabInner() {
+  const searchParams = useSearchParams();
+  const runId = searchParams.get("runId") ?? undefined;
   return (
     <main className="min-h-screen overflow-y-auto bg-[radial-gradient(circle_at_top_left,#dbe9df,#eef3ea_42%,#e8edf4)] p-4 sm:p-6 lg:h-full lg:min-h-0">
       <div className="mx-auto flex max-w-[1500px] flex-col gap-5">
@@ -30,5 +31,14 @@ export default async function GodotWorldLabPage({ searchParams }: Props) {
         <GodotWorldHost runId={runId} />
       </div>
     </main>
+  );
+}
+
+export default function GodotWorldLabPage() {
+  return (
+    // useSearchParams 在静态导出下必须包裹 Suspense
+    <Suspense fallback={<main className="min-h-screen bg-[#eef3ea]" />}>
+      <GodotWorldLabInner />
+    </Suspense>
   );
 }

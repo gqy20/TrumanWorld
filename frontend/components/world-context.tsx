@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import useSWR from "swr";
+import { useParams } from "next/navigation";
 import { buildApiUrl, fetchApiResult, getWorldPulseResult, type ApiResult } from "@/lib/api";
 import type { RunSummary, WorldEvent, WorldPulse, WorldSnapshot } from "@/lib/types";
 
@@ -37,12 +38,14 @@ export function useWorld() {
 }
 
 type Props = {
-  runId: string;
+  runId?: string;
   initialData?: WorldSnapshot | null;
   children: ReactNode;
 };
 
-export function WorldProvider({ runId, initialData, children }: Props) {
+export function WorldProvider({ runId: runIdProp, initialData, children }: Props) {
+  const pathParams = useParams<{ runId?: string }>();
+  const runId = runIdProp ?? pathParams?.runId ?? "";
   const [isClient, setIsClient] = useState(false);
   const lastKnownRunStatus = useRef(initialData?.run.status ?? null);
   const [streamedEvents, setStreamedEvents] = useState<WorldEvent[]>([]);

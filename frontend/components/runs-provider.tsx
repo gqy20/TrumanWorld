@@ -19,7 +19,7 @@ const RunsContext = createContext<RunsContextValue | null>(null);
 
 type RunsProviderProps = {
   children: ReactNode;
-  initialResult: ApiResult<RunSummary[]>;
+  initialResult?: ApiResult<RunSummary[]>;
 };
 
 export function RunsProvider({ children, initialResult }: RunsProviderProps) {
@@ -35,17 +35,17 @@ export function RunsProvider({ children, initialResult }: RunsProviderProps) {
       fallbackData: initialResult,
       keepPreviousData: true,
       dedupingInterval: 10000,
-      revalidateOnMount: false,
+      revalidateOnMount: initialResult === undefined,
       revalidateOnFocus: false,
     },
   );
 
   useEffect(() => {
-    void mutate(initialResult, false);
+    if (initialResult !== undefined) void mutate(initialResult, false);
   }, [initialResult, mutate]);
 
   const value: RunsContextValue = {
-    runs: data?.data ?? initialResult.data ?? [],
+    runs: data?.data ?? initialResult?.data ?? [],
     error: data?.error ?? null,
     status: data?.status ?? null,
     requestId: data?.requestId ?? null,

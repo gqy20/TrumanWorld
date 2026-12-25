@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     anthropic_api_key: str | None = None
     anthropic_base_url: str | None = None
-    agent_backend: Literal["heuristic", "claude_sdk", "langgraph"] = "claude_sdk"
+    agent_backend: Literal["heuristic", "claude_sdk", "langgraph"] = "langgraph"
     agent_budget_usd: float = 1.0
     llm_provider: Literal["anthropic", "openai"] = "anthropic"
     llm_model: str | None = None
@@ -51,13 +51,17 @@ class Settings(BaseSettings):
 
     # 导演智能体配置（实验性功能）
     director_auto_intervention_enabled: bool = False
-    director_backend: Literal["heuristic", "claude_sdk", "langgraph"] = "claude_sdk"
+    director_backend: Literal["heuristic", "claude_sdk", "langgraph"] = "langgraph"
     director_agent_model: str | None = None
     director_decision_interval: int = 5
     dynamic_rule_proposals_enabled: bool = False
     dynamic_rule_auto_review_enabled: bool = False
     dynamic_rule_llm_review_enabled: bool = False
     scheduler_interval_seconds: float = 1.0
+    # 单机打包模式：静态前端目录（设置后由 FastAPI 同端口托管前端）
+    static_dir: Path | None = None
+    # 前端设置界面持久化文件（launcher 注入；未设置时写到 project_root）
+    app_settings_file: Path | None = None
     # 连续失败多少次后自动暂停（0 表示不限制）
     scheduler_max_consecutive_errors: int = 5
 
@@ -92,6 +96,8 @@ class Settings(BaseSettings):
             "anthropic_model",
             "claude_sdk_home_dir",
             "director_agent_model",
+            "static_dir",
+            "app_settings_file",
         ):
             value = normalized.get(field_name)
             if isinstance(value, str) and not value.strip():
@@ -115,6 +121,11 @@ class Settings(BaseSettings):
 
         if self.llm_model is None:
             self.llm_model = self.anthropic_model
+        if self.llm_model is None:
+            # 只填 key 即可用：按 provider 给默认模型名（OpenAI 兼容端点可能仍需手选）
+            self.llm_model = (
+                "claude-sonnet-4-5" if self.llm_provider == "anthropic" else "gpt-4o-mini"
+            )
         if self.llm_provider == "anthropic":
             if self.anthropic_api_key is None:
                 self.anthropic_api_key = self.llm_api_key

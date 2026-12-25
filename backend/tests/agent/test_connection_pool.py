@@ -50,7 +50,7 @@ def fake_client_factory(monkeypatch: pytest.MonkeyPatch):
         created_clients.append(client)
         return client
 
-    monkeypatch.setattr(connection_pool_module, "ClaudeSDKClient", factory)
+    monkeypatch.setattr("claude_agent_sdk.ClaudeSDKClient", factory)
     return created_clients
 
 

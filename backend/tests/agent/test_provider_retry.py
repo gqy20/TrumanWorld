@@ -15,6 +15,8 @@ import app.cognition.claude.decision_provider as provider_module
 from app.cognition.claude.decision_provider import ClaudeSDKDecisionProvider
 from app.infra.settings import get_settings
 
+from claude_agent_sdk import ResultMessage  # noqa: F401  (测试构造结果消息用)
+
 
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
@@ -33,7 +35,7 @@ def _make_invocation() -> RuntimeInvocation:
 
 
 def _make_result_message(result: str, is_error: bool = False):
-    return provider_module.ResultMessage(
+    return ResultMessage(
         subtype="result",
         duration_ms=1,
         duration_api_ms=1,
@@ -74,7 +76,7 @@ async def test_retry_succeeds_on_second_attempt(monkeypatch):
             # 第2次：返回合法决策
             yield _make_result_message('{"action_type": "rest"}')
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     result = await provider.decide(invocation)
 
@@ -100,7 +102,7 @@ async def test_retry_exhausted_raises_last_error(monkeypatch):
         call_count += 1
         yield _make_result_message(f"error attempt {call_count}", is_error=True)
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     with pytest.raises(RuntimeError, match="error attempt 3"):
         await provider.decide(invocation)
@@ -129,7 +131,7 @@ async def test_retry_on_json_parse_failure(monkeypatch):
         else:
             yield _make_result_message('{"action_type": "work"}')
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     result = await provider.decide(invocation)
 
@@ -148,7 +150,7 @@ async def test_provider_accepts_valid_json_with_trailing_text(monkeypatch):
             '{"action_type":"talk","target_agent_id":"bob","message":"hi"} extra trailing text'
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     result = await provider.decide(invocation)
 
@@ -168,7 +170,7 @@ async def test_provider_extracts_first_valid_json_when_tail_contains_braces(monk
             '{"action_type":"rest"}\nextra notes with braces {"debug": true}'
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     result = await provider.decide(invocation)
 
@@ -197,7 +199,7 @@ async def test_cancelled_error_not_retried(monkeypatch):
         if False:
             yield None
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     with pytest.raises(asyncio.CancelledError):
         await provider.decide(invocation)
@@ -224,7 +226,7 @@ async def test_max_retries_zero_raises_immediately(monkeypatch):
         call_count += 1
         yield _make_result_message("fail immediately", is_error=True)
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     with pytest.raises(RuntimeError):
         await provider.decide(invocation)

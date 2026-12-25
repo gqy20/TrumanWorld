@@ -32,3 +32,12 @@ async def get_db_session_context() -> AsyncIterator[AsyncSession]:
     """Context manager version of get_db_session for use in lifespan events."""
     async with SessionLocal() as session:
         yield session
+
+
+async def ensure_sqlite_schema() -> None:
+    """单机 SQLite 模式的建表入口（幂等）；PostgreSQL 走 alembic 迁移。"""
+    url = str(async_engine.url)
+    if not url.startswith("sqlite"):
+        return
+    async with async_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)

@@ -16,9 +16,7 @@ class TtlReadCache:
         self._flights: dict[str, tuple[int, asyncio.Task[Any]]] = {}
         self._generations: dict[str, int] = {}
 
-    async def get_or_load(
-        self, key: str, loader: Callable[[], Awaitable[Any]]
-    ) -> Any:
+    async def get_or_load(self, key: str, loader: Callable[[], Awaitable[Any]]) -> Any:
         hit = self._values.get(key)
         if hit is not None and hit[0] > monotonic():
             return hit[1]

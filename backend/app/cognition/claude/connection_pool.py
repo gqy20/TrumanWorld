@@ -11,13 +11,15 @@ import os
 import signal
 import time
 from dataclasses import dataclass
-
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
+from typing import TYPE_CHECKING
 
 from app.agent.system_prompt import build_system_prompt
 from app.cognition.claude.sdk_options import build_sdk_options
 from app.infra.logging import get_logger
 from app.infra.settings import Settings
+
+if TYPE_CHECKING:
+    from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
 logger = get_logger(__name__)
 
@@ -73,6 +75,8 @@ class AgentConnectionPool:
         options = self._build_base_options()
 
         async def warmup_one(agent_id: str) -> bool:
+            from claude_agent_sdk import ClaudeSDKClient
+
             try:
                 client = ClaudeSDKClient(options=options)
                 await client.connect()
@@ -125,6 +129,8 @@ class AgentConnectionPool:
 
             if options is None:
                 options = self._build_base_options()
+
+            from claude_agent_sdk import ClaudeSDKClient
 
             client = ClaudeSDKClient(options=options)
             await client.connect()

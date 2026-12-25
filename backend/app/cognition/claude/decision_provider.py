@@ -6,9 +6,6 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-from claude_agent_sdk.types import McpSdkServerConfig
-
 from app.agent.system_prompt import build_system_prompt
 from app.cognition.claude.decision_utils import (
     RuntimeDecision,
@@ -21,6 +18,8 @@ from app.infra.logging import get_logger
 from app.infra.settings import Settings
 
 if TYPE_CHECKING:
+    from claude_agent_sdk import ClaudeAgentOptions
+
     from app.agent.runtime import RuntimeContext, RuntimeInvocation
     from app.cognition.claude.connection_pool import AgentConnectionPool
     from app.sim.types import RuntimeWorldContext
@@ -155,6 +154,8 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
             from app.agent.memory_mcp_server_cached import create_memory_mcp_server_cached
 
             memory_server = create_memory_mcp_server_cached(runtime_ctx.memory_cache)
+            from claude_agent_sdk.types import McpSdkServerConfig
+
             options.mcp_servers = {
                 "trumanworld-memory": McpSdkServerConfig(
                     type="sdk",
@@ -230,7 +231,7 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         invocation: RuntimeInvocation,
         runtime_ctx: RuntimeContext | None = None,
     ) -> RuntimeDecision:
-        from claude_agent_sdk import AssistantMessage
+        from claude_agent_sdk import AssistantMessage, ResultMessage
 
         result_decision: RuntimeDecision | None = None
         captured_session_id: str | None = None
@@ -362,6 +363,8 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         result_decision: RuntimeDecision | None = None
         captured_session_id: str | None = None
         gen = None
+
+        from claude_agent_sdk import ResultMessage, query
 
         try:
             gen = query(prompt=full_prompt, options=options)

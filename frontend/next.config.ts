@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 import path from "path";
 
+// 单机打包用：EXPORT_STATIC=1 next build 产出纯静态站点（out/），由 FastAPI 同端口托管
+const isStaticExport = process.env.EXPORT_STATIC === "1";
+
 const railwayInternalApiBaseUrl = process.env.RAILWAY_SERVICE_BACKEND_URL
   ? `https://${process.env.RAILWAY_SERVICE_BACKEND_URL.replace(/\/$/, "")}/api`
   : undefined;
@@ -16,6 +19,21 @@ const extraAllowedDevOrigins =
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   outputFileTracingRoot: path.join(__dirname, ".."),
+  ...(isStaticExport
+    ? {
+        output: "export" as const,
+        images: { unoptimized: true },
+      }
+    : {
+        async rewrites() {
+          return [
+            {
+              source: "/api/:path*",
+              destination: `${internalApiBaseUrl}/:path*`,
+            },
+          ];
+        },
+      }),
   allowedDevOrigins: [
     "127.0.0.1",
     "localhost",
@@ -27,14 +45,6 @@ const nextConfig: NextConfig = {
     "100.79.129.46",
     ...extraAllowedDevOrigins,
   ],
-  async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${internalApiBaseUrl}/:path*`,
-      },
-    ];
-  },
 };
 
 export default nextConfig;

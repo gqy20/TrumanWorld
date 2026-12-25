@@ -3,8 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from claude_agent_sdk import ResultMessage
-
 
 async def run_text_query(
     *,
@@ -12,7 +10,7 @@ async def run_text_query(
     options: Any,
     on_usage: Callable[[Any, float | None, int | None], None] | None = None,
 ) -> str:
-    from claude_agent_sdk import query
+    from claude_agent_sdk import ResultMessage, query
 
     gen = None
     try:

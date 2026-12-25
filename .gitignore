@@ -92,3 +92,9 @@ art/generated/*
 recordings/
 
 .zcodeignore
+
+# Packaging
+build/
+dist/
+.venv-build/
+backend/.packaged-smoke/

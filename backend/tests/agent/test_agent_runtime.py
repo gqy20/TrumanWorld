@@ -19,6 +19,8 @@ from app.cognition.errors import UpstreamApiUnavailableError
 from app.infra.settings import get_settings
 from app.scenario.bundle_world.scenario import BundleWorldScenario
 
+from claude_agent_sdk import ResultMessage  # noqa: F401  (测试构造结果消息用)
+
 
 @pytest.fixture
 def runtime(tmp_path: Path) -> AgentRuntime:
@@ -508,7 +510,7 @@ async def test_claude_provider_raises_on_cancelled_error(monkeypatch: pytest.Mon
         raise asyncio.CancelledError
         yield  # pragma: no cover
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
     invocation = RuntimeInvocation(
@@ -536,7 +538,7 @@ async def test_runtime_decide_intent_accepts_empty_message_when_llm_omits_it(
     monkeypatch.setattr(provider_module.shutil, "which", lambda _: "/usr/bin/claude")
 
     async def fake_query(*args, **kwargs):
-        yield provider_module.ResultMessage(
+        yield ResultMessage(
             subtype="result",
             duration_ms=1,
             duration_api_ms=1,
@@ -546,7 +548,7 @@ async def test_runtime_decide_intent_accepts_empty_message_when_llm_omits_it(
             result='{"action_type":"talk","target_agent_id":"bob"}',
         )
 
-    monkeypatch.setattr(provider_module, "query", fake_query)
+    monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     agent_dir = tmp_path / "demo_agent"
     agent_dir.mkdir(parents=True)
