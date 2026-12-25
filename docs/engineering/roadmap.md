@@ -1,6 +1,6 @@
 # Engineering Roadmap
 
-本文档只保留进行中与规划中的工程路线。已完成的工作统一记录到 [../CHANGELOG.md](../CHANGELOG.md)；tick persistence 原子性、`run_tick` 拆分、day boundary 写入语义、scenario updater 事务规范、测试质量清理、世界舞台像素化首轮改造与维护性审计治理结果均已归档在该文件的 Unreleased 段。
+本文档只保留进行中与规划中的工程路线。已完成的工作统一记录到 [CHANGELOG.md](../../CHANGELOG.md)；tick persistence 原子性、`run_tick` 拆分、day boundary 写入语义、scenario updater 事务规范、测试质量清理、世界舞台像素化首轮改造与维护性审计治理结果均已归档在该文件的 Unreleased 段。
 
 ## 1. 当前阶段
 
@@ -11,6 +11,8 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 2026-09-27 收敛决策：Phase 6 遗留的 Godot 线定案——**保留为 labs 隔离实验并冻结**，像素 voxel 舞台是主观察面（[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)）；[CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) 已更新至 cognition 包拆分与心智层现状。
 
 2026-10-06 立项：**Phase 9 对象经济系统**（账本 / 资产 / 市场 / 企业四层），设计文档 [product/FEATURE_ECONOMY.md](../product/FEATURE_ECONOMY.md)。定位是心智层之后的"传动轴"：接通经济 × 空间 × 心智 × 关系四个系统的交叉传导。M1（账本重构）不依赖需求层可先行；M2 启动前需完成 Phase 1.2 需求层范围评审。**M1 已于 2026-10-06 落地**（ledger_entries + cash_cents 迁移 + 转账语义，PG 迁移双向验证通过）。
+
+2026-12-25 立项：**Phase 12 UE5 三维世界客户端**（AI-Native），三维观察面从 Three.js voxel 舞台升级为 UE5.9 独立客户端。M0–M2.0 已在分支 `feat/ue-world-runtime` 完成（环境自动化、资产/角色导入、单帧快照驱动）；与 Phase 11 M3 并行推进，见 §2 Phase 12。
 
 同日完成需求层范围评审并立项 **Phase 10 心智模型需求层**（[product/FEATURE_NEEDS.md](../product/FEATURE_NEEDS.md)）：经济 M2 的启动前置已解除，推荐执行顺序 N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）。**N1 已于 2026-10-06 落地**（5 维慢衰减 + 有界满足 + 经济调制，并入 apply_mental_state 事务链）。
 
@@ -265,6 +267,50 @@ Phase 11 解决的问题是“世界规则能否在运行中演化”，不是�
 
 推荐执行顺序：**Phase 11 M1 → M2 → 经济 M3 → Phase 11 M3 →（Phase 11 M4 ∥ 经济 M4）**。M1、M2 不依赖 Jev，也不依赖认知层。
 
+### Phase 12：UE5 三维世界客户端（AI-Native）
+
+状态：**M0–M2.0 已完成（分支 `feat/ue-world-runtime`，2026-12-25），M2.1 起规划中**。操作手册见 [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md)，流程规范与架构决策见 [UNREAL_AI_NATIVE_WORKFLOW.md](UNREAL_AI_NATIVE_WORKFLOW.md)。
+
+#### 背景与定位
+
+- 三维观察面升级为 UE5.9 预编译引擎 + Windows C++ 客户端；**Python 仿真是唯一事实源，UE5 只做表现**——居民身份、记忆、关系、经济、活动、世界时间全部以后端为准，UE 不复制社会决策、不写数据库。
+- 开发方式定位 AI-Native：AI 经统一 CLI `tools/unreal/ue.py` 完成 编译 → 资产/角色导入 → 场景生成 → 运行 → 测试 → 截图 → 诊断 的无人值守闭环，不依赖人工编辑器操作。**日志体系（run 归档 + events.jsonl + TW_ 标记）与静默失败判负是每个阶段的准入条件。**
+- 与既有观察面的关系：Godot 线维持冻结（labs）；Three.js voxel 舞台保留为 Web 观察面，UE 客户端达到可替代水平前不删除。
+- 本机基线：UE 5.9（`G:\EPIC\UE_5.9`）、VS2026（MSVC 14.52，非首选版本但实测可编译）、Blender 5.2 LTS、RTX 4060 Laptop 8GB。性能预算按此规划。
+
+#### 已交付（feat/ue-world-runtime）
+
+| 阶段 | commit | 内容 |
+|---|---|---|
+| M0 基础设施 | `534dbbf` | TrumanWorldUE C++ 工程、ue.py 多阶段 CLI、引擎/工具链发现与验证 |
+| 日志体系 | `28ef3bf` | 每次执行独立 run 目录、events.jsonl 结构化事件、错误级行即使退出码 0 也判失败 |
+| M1 编辑器自动化 | `534dbbf` | Python Commandlet 生成/检查沙盒地图，重复生成幂等（world.json 逐字节一致） |
+| M1.5 静态资产 | `534dbbf` | catalog 三源盘点；Interchange 导入 5 个 Web GLB 为原生 StaticMesh（顶点色材质 + 盒碰撞） |
+| M1.6 骨骼人物 | `17bb846` | Blender 生成 6 角色、按骨架合并导入、108 段动画逐段校验、运行时 idle/walk/talk 播放-暂停-恢复抽测 |
+| M2.0 快照驱动 | `afe4b5a` | FastAPI 测试客户端采集 narrative_world tick0 快照 → snapshot.py 投影（米→厘米轴映射、入口关联、重合偏移）→ C++ 运行时生成 7 地点/15 路段/6 居民并离屏截图；后端契约测试锁定 fixture |
+
+当前能力边界：仅 narrative_world 单帧快照；无移动插值、无实时连接、无打包。展示层已知简化（后续阶段消除）：商场复用咖啡馆模型、路段为示意带、重合居民横向排开、建筑剖面退让 215cm。
+
+#### 后续阶段
+
+- **M2.1 多帧回放**：同一 run 连续快照序列驱动同一批 Actor。Python 侧校验（tick 严格递增、Run/路网/地点/角色集合不变、暂停期间位移为零、速度超限告警、`paused` 且 activity=talk 时保持交谈动画、移动帧朝向按位移向量推导）；C++ 侧按回放秒插值位置与朝向。新增 `TW_FRAME_BEGIN/APPLIED`、`TW_AGENT_POSITION/TRANSITION`、`TW_ANIMATION_CHANGED`、`TW_POSITION_DRIFT` 诊断；高频位置走状态变化 + 异常触发记录，避免逐帧刷日志。演示 fixture 必须与真实历史数据显式区分。验收：Alice/Bob 沿路移动 → 相遇暂停交谈 → 各自离开，同一数据两次回放结果一致，多时间点截图为证。
+- **M2.2 Live 连接**：HTTP 轮询 `GET /runs/{id}/world`，重复快照幂等、断线重连、地图版本漂移拒载。
+- **M2.3 生成式资产（Tripo）**：CLI 优先于 SDK（已装 tripo-cli 0.5.1，国内区 cn profile，余 600 积分）；准入 = dry-run 计划 + 余额/预算上限 + 任务 ID 记录 + 候选缓存；扩展 PBR 导入（贴图/UV/材质槽/纹理上限）。首批 5 件基准道具（咖啡机/杯子/椅子/盆栽/电视机）预算 ≤200 积分，H3.1 图生含贴图约 30 积分/次（¥2.1）。风格约束复用 `art/prompts/style.yml`，图生 3D 优先于文生。
+- **M2.4 Smart Objects 交互锚点**：scenario 的 zone / interaction_slots 映射为 UE 交互点与占位语义，可进入建筑替代剖面退让。
+- **M3 Living Town**：StateTree 表现状态机（后端出意图、UE 出执行）、寻路表现、对话朝向、昼夜。
+- **M4 AI 导演镜头**：事件重要性 + 关系数据驱动的机位选择（God/跟随/叙事/监视模式），复用 director 层。
+- **M5 PCG 小镇生成**：语义场景描述 → 确定性布局 → PCG 实例化。
+- **M6 Windows 打包与性能基线**：独立发行包、8GB 显存下的居民规模基线。
+
+#### 准入与约束
+
+- 事实源边界：UE 不写数据库、不产生社会事实；一切表现层偏移（排开、退让）只存在于渲染，不回写后端。
+- 每阶段独立 commit，全流程 `check` 通过 + 截图为证；"进程正常退出"不等于"画面正确"。
+- `Content/Generated/` 为可重建目录，生成物不手改、不提交；新资产先过 catalog 再入库。
+- 外部生成服务（Tripo 等）默认 dry-run，正式提交前预估积分并在预算内；上传项目素材前需确认授权边界。
+- LFS 遗留：18 个原始模型对象远端 404，只能经脚本重建（Blender 重建能力已验证），重建产物不得冒充原始文件入库。
+- 每名角色独立 UE Skeleton，跨角色动画复用需先验证骨架兼容性。
+
 ### 未排期候选（Phase 6 遗留）
 
 - 像素精灵升级为 MMX 管线生成的手绘风帧（当前为程序稿），或补 4 方向精灵。
@@ -300,6 +346,7 @@ P0:
 
 P1:
 
+- Phase 12 UE 客户端 M2.1 多帧回放（与 Phase 11 M3 并行，互不依赖；完成后 UE 线优先做 M2.2 Live 连接）。
 - Phase 11 M3 动态规则提案与导演审核，先于企业经济闭环落地。
 - 经济 M2 前端收尾（agent 详情资产卡 + 市场挂牌视图，消费 `GET /runs/{run_id}/market`），随后启动 M3（企业与雇佣）。
 - 经济 M2 落地后跑一轮带市场的观察 run：验证挂牌/成交是否自然出现，为 M4 对照积累基线。
