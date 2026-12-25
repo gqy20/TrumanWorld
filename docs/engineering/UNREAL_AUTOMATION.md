@@ -1,4 +1,4 @@
-# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0）
+# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0 / M2.1）
 
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 
@@ -16,7 +16,7 @@ python tools/unreal/ue.py check
 
 ## 单步排查
 
-用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前九项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
+用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前十项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
 
 |命令|完成条件|
 |---|---|
@@ -29,6 +29,7 @@ python tools/unreal/ue.py check
 |`test`|以 `-game -NullRHI` 运行 `TrumanWorld.Sandbox`，断言九个标签各一次、三个导入对象各有一个盒碰撞且玩家使用沙盒机位|
 |`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Screenshots/WindowsEditor/Sandbox.png` 为新 PNG；需要桌面及 GPU|
 |`snapshot`|读取 narrative_world 快照，在空关卡中运行时生成地点、道路和居民，输出 `Saved/Screenshots/WindowsEditor/Snapshot.png`|
+|`replay`|以合成相遇脚本驱动同一批 Actor 多帧移动，内部连跑两次并逐字节比对 `replay-final.json`，输出三张 `Replay*.png`；详见下方 M2.1|
 |`assets`|仅盘点三类资产，写入 `Saved/Automation/assets.json`，不启动编辑器|
 |`run`|以同一机位打开独立游戏窗口，关闭窗口后返回；不是打包版|
 |`logs`|读取最新的 `events.jsonl`，用 `logs --run-id <ID>` 指定历史执行|
@@ -64,3 +65,15 @@ python tools/unreal/ue.py snapshot --fixture tools/unreal/fixtures/narrative.jso
 `tools/unreal/snapshot.py` 将米制 (x,y,z) 转成 UE 厘米 (-z,x,y)×100，写 `Saved/Automation/scene.json`；C++ 在 Entry 关卡加载该计划，按角色骨架检查动画。仅支持 narrative_world 的单帧，运动状态选择步行动作，不移动逻辑位置；暂停时停止动画，未知表现回退 idle。为便于观察，重合角色横向排开，建筑统一退让 215 cm，商场临时复用咖啡馆，路段是示意带而非可导航路网。逻辑坐标不回写后端。
 
 先查 `snapshot.plan` 的 simulation_run、tick、实体数，再按同一 ID 对照 `TW_ENTITY`（输入坐标和资产）、`TW_PRESENT`（显示坐标）、`TW_POSE`（动作和播放状态）、`TW_MATERIAL`（建筑材质）。`TW_SNAPSHOT_READY` 的角色、地点、道路计数必须与输入一致。加载失败时检查最后一个实体、生成资源和地图版本。原始用户快照只在本地使用，不提交带人物资料或对话的快照。
+
+## M2.1：多帧回放
+
+```powershell
+python tools/unreal/ue.py replay
+```
+
+基于 narrative fixture 合成相遇脚本（海湾路双人行道：Alice 东行、Bob 西行，t=3s 相遇转暂停交谈，t=8s 保持，t=11s 恢复通行互相经过，t=14s 各自到达转 idle；其余四名居民保持真实初始位置）。`tools/unreal/replay.py` 的校验：回放秒从 0 严格递增、tick 严格递增、Run/路网/地点/居民集合不变、两端都暂停时位移 >0.1cm 判错（从暂停帧恢复移动合法）、速度 >10m/s 记 warning、`paused` 且 activity=talk 保持交谈动画、移动段朝向由 UE 位移向量 `atan2(dY,dX)` 推导并回写出发帧。
+
+C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FRAME_APPLIED` 与逐居民 `TW_AGENT_POSITION`；动作变化记 `TW_AGENT_TRANSITION`，播放状态翻转记 `TW_ANIMATION_CHANGED`，落位偏差 >1cm 记 Error 级 `TW_POSITION_DRIFT`（会阻断验收）。回放 Actor 关闭碰撞保证确定性。命令内部连续执行两次回放并逐字节比较 `Saved/Automation/replay-final.json`，不一致即失败；在 1.5s / 9s / 13.5s 采样 `Replay000-002.png`。回放秒独立于仿真 tick 与引擎帧率。
+
+演示数据是合成的（日志 `source=synthetic_encounter`），禁止当作真实历史引用；接入真实回放时替换为同 run 连续快照序列即可，校验逻辑不变。排错先看 `replay.plan` 事件的帧数/时长/告警，再按同一 ID 对照 `TW_AGENT_POSITION → TW_AGENT_TRANSITION → TW_FRAME_APPLIED`。

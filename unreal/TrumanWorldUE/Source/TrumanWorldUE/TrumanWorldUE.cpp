@@ -18,13 +18,20 @@ ASandboxGameMode::ASandboxGameMode()
 void ASandboxGameMode::StartPlay()
 {
     Super::StartPlay();
-    APlayerController* Player = GetWorld()->GetFirstPlayerController();
+    APlayerController *Player = GetWorld()->GetFirstPlayerController();
     if (!Player)
     {
         UE_LOG(LogTrumanWorld, Error, TEXT("TW_START_FAILED reason=no_player"));
         return;
     }
 #if !UE_BUILD_SHIPPING
+    const bool bReplay = FParse::Param(FCommandLine::Get(), TEXT("TWReplay"));
+    if (bReplay && !StartReplay())
+    {
+        UE_LOG(LogTrumanWorld, Error, TEXT("TW_REPLAY_FAILED check=replay-scene.json"));
+        FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+        return;
+    }
     const bool bSnapshot = FParse::Param(FCommandLine::Get(), TEXT("TWSnapshot"));
     if (bSnapshot && !LoadSnapshot())
     {
@@ -35,26 +42,28 @@ void ASandboxGameMode::StartPlay()
 #endif
     for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
     {
-        if (!It->ActorHasTag(TEXT("sandbox_camera"))) continue;
+        if (!It->ActorHasTag(TEXT("sandbox_camera")))
+            continue;
         Player->bAutoManageActiveCameraTarget = false;
         Player->SetViewTarget(*It);
         UE_LOG(LogTrumanWorld, Display, TEXT("TW_SANDBOX_READY map=%s camera=%s"),
-            *GetWorld()->GetMapName(), *It->GetName());
+               *GetWorld()->GetMapName(), *It->GetName());
 #if !UE_BUILD_SHIPPING
         if (FParse::Param(FCommandLine::Get(), TEXT("TWCapture")))
         {
             FTimerHandle Timer;
-            GetWorldTimerManager().SetTimer(Timer, [bSnapshot]
-            {
-                FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([]
-                {
-                    UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_PROCESSED"));
-                    FGenericPlatformMisc::RequestExit(false);
-                });
-                const TCHAR* Output = bSnapshot ? TEXT("Snapshot.png") : TEXT("Sandbox.png");
-                UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_REQUEST file=%s"), Output);
-                FScreenshotRequest::RequestScreenshot(Output, false, false);
-            }, 4.f, false);
+            GetWorldTimerManager().SetTimer(
+                Timer,
+                [bSnapshot] {
+                    FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([] {
+                        UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_PROCESSED"));
+                        FGenericPlatformMisc::RequestExit(false);
+                    });
+                    const TCHAR *Output = bSnapshot ? TEXT("Snapshot.png") : TEXT("Sandbox.png");
+                    UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_REQUEST file=%s"), Output);
+                    FScreenshotRequest::RequestScreenshot(Output, false, false);
+                },
+                4.f, false);
         }
 #endif
         return;

@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 from catalog import inventory
+import replay
 import snapshot
 
 ROOT = Path(__file__).resolve().parents[2] / "unreal/TrumanWorldUE"
@@ -30,6 +31,7 @@ STEPS = (
     "test",
     "capture",
     "snapshot",
+    "replay",
 )
 
 
@@ -235,6 +237,61 @@ def step(name, engine, fixture=snapshot.FIXTURE):
             **result,
             "world": str(WORLD),
             "actors": len(json.loads(WORLD.read_text())["actors"]),
+        }
+    if name == "replay":
+        scene, warnings = replay.timeline(
+            replay.encounter(json.loads(fixture.read_text(encoding="utf-8"))),
+            json.loads(snapshot.MAP.read_text(encoding="utf-8")),
+            json.loads((OUT / "models.json").read_text(encoding="utf-8")),
+            json.loads((OUT / "characters.json").read_text(encoding="utf-8")),
+        )
+        scene["source"] = "synthetic_encounter"
+        (OUT / "replay-scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
+        frames = scene["frames"]
+        event(
+            "replay.plan",
+            source=scene["source"],
+            simulation_run=scene["run"],
+            frames=len(frames),
+            duration_s=frames[-1]["seconds"],
+            agents=len(frames[0]["agents"]),
+            warnings=warnings,
+        )
+        args.extend(
+            [
+                "/Engine/Maps/Entry",
+                "-game",
+                "-windowed",
+                "-ResX=960",
+                "-ResY=540",
+                "-ForceRes",
+                "-RenderOffscreen",
+                "-TWReplay",
+            ]
+        )
+        markers = [
+            "TW_REPLAY_READY",
+            f"TW_FRAME_APPLIED tick={frames[-1]['tick']}",
+            "TW_REPLAY_DONE",
+        ]
+        finals = []
+        for attempt in (1, 2):
+            result = execute(f"replay{attempt}", args, markers)
+            final = OUT / "replay-final.json"
+            if not final.is_file():
+                raise RuntimeError("回放未写出最终状态")
+            finals.append(final.read_bytes())
+            (OUT / f"replay-final-{attempt}.json").write_bytes(finals[-1])
+        if finals[0] != finals[1]:
+            raise RuntimeError("两次回放的最终状态不一致")
+        images = sorted((ROOT / "Saved/Screenshots/WindowsEditor").glob("Replay*.png"))
+        if len(images) < 3 or any(p.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n" for p in images):
+            raise RuntimeError("回放截图缺失")
+        return {
+            **result,
+            "scene": str(OUT / "replay-scene.json"),
+            "identical": True,
+            "images": [str(p) for p in images],
         }
     if not (ROOT / "Content/Generated/Automation/Sandbox.umap").exists():
         raise RuntimeError("请先执行 generate")

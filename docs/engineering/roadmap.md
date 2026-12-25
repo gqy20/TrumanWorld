@@ -288,12 +288,13 @@ Phase 11 解决的问题是“世界规则能否在运行中演化”，不是�
 | M1.5 静态资产 | `534dbbf` | catalog 三源盘点；Interchange 导入 5 个 Web GLB 为原生 StaticMesh（顶点色材质 + 盒碰撞） |
 | M1.6 骨骼人物 | `17bb846` | Blender 生成 6 角色、按骨架合并导入、108 段动画逐段校验、运行时 idle/walk/talk 播放-暂停-恢复抽测 |
 | M2.0 快照驱动 | `afe4b5a` | FastAPI 测试客户端采集 narrative_world tick0 快照 → snapshot.py 投影（米→厘米轴映射、入口关联、重合偏移）→ C++ 运行时生成 7 地点/15 路段/6 居民并离屏截图；后端契约测试锁定 fixture |
+| M2.1 多帧回放 | `feat(unreal): 多帧回放驱动居民移动与相遇交谈` | replay.py 帧序列校验（tick/集合/暂停/速度/朝向）→ C++ 30Hz 回放秒插值与状态机（walk↔talk↔idle、暂停不冻结交谈）→ 两次回放逐字节一致 + 三时刻截图；TW_FRAME/AGENT/POSITION_DRIFT 诊断 | FastAPI 测试客户端采集 narrative_world tick0 快照 → snapshot.py 投影（米→厘米轴映射、入口关联、重合偏移）→ C++ 运行时生成 7 地点/15 路段/6 居民并离屏截图；后端契约测试锁定 fixture |
 
-当前能力边界：仅 narrative_world 单帧快照；无移动插值、无实时连接、无打包。展示层已知简化（后续阶段消除）：商场复用咖啡馆模型、路段为示意带、重合居民横向排开、建筑剖面退让 215cm。
+当前能力边界：narrative_world 单帧快照与合成多帧回放；无实时连接、无打包。展示层已知简化（后续阶段消除）：商场复用咖啡馆模型、路段为示意带、重合居民横向排开、建筑剖面退让 215cm。
 
 #### 后续阶段
 
-- **M2.1 多帧回放**：同一 run 连续快照序列驱动同一批 Actor。Python 侧校验（tick 严格递增、Run/路网/地点/角色集合不变、暂停期间位移为零、速度超限告警、`paused` 且 activity=talk 时保持交谈动画、移动帧朝向按位移向量推导）；C++ 侧按回放秒插值位置与朝向。新增 `TW_FRAME_BEGIN/APPLIED`、`TW_AGENT_POSITION/TRANSITION`、`TW_ANIMATION_CHANGED`、`TW_POSITION_DRIFT` 诊断；高频位置走状态变化 + 异常触发记录，避免逐帧刷日志。演示 fixture 必须与真实历史数据显式区分。验收：Alice/Bob 沿路移动 → 相遇暂停交谈 → 各自离开，同一数据两次回放结果一致，多时间点截图为证。
+- **M2.1 多帧回放**：**已完成**（`feat(unreal): 多帧回放驱动居民移动与相遇交谈`）——同一 run 连续快照序列驱动同一批 Actor。Python 侧校验（tick 严格递增、Run/路网/地点/角色集合不变、暂停期间位移为零、速度超限告警、`paused` 且 activity=talk 时保持交谈动画、移动帧朝向按位移向量推导）；C++ 侧按回放秒插值位置与朝向。新增 `TW_FRAME_BEGIN/APPLIED`、`TW_AGENT_POSITION/TRANSITION`、`TW_ANIMATION_CHANGED`、`TW_POSITION_DRIFT` 诊断；高频位置走状态变化 + 异常触发记录，避免逐帧刷日志。演示 fixture 必须与真实历史数据显式区分。验收：Alice/Bob 沿路移动 → 相遇暂停交谈 → 各自离开，同一数据两次回放结果一致，多时间点截图为证。
 - **M2.2 Live 连接**：HTTP 轮询 `GET /runs/{id}/world`，重复快照幂等、断线重连、地图版本漂移拒载。
 - **M2.3 生成式资产（Tripo）**：CLI 优先于 SDK（已装 tripo-cli 0.5.1，国内区 cn profile，余 600 积分）；准入 = dry-run 计划 + 余额/预算上限 + 任务 ID 记录 + 候选缓存；扩展 PBR 导入（贴图/UV/材质槽/纹理上限）。首批 5 件基准道具（咖啡机/杯子/椅子/盆栽/电视机）预算 ≤200 积分，H3.1 图生含贴图约 30 积分/次（¥2.1）。风格约束复用 `art/prompts/style.yml`，图生 3D 优先于文生。
 - **M2.4 Smart Objects 交互锚点**：scenario 的 zone / interaction_slots 映射为 UE 交互点与占位语义，可进入建筑替代剖面退让。

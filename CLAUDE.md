@@ -199,7 +199,7 @@ NOT in:
 
 ## Unreal Engine 客户端（Phase 12，进行中）
 
-`unreal/TrumanWorldUE` 是 UE5.9 C++ 表现客户端；Python 仿真是唯一事实源，UE 只做表现、不写数据库、不产生社会事件。统一入口 `python tools/unreal/ue.py check`（九阶段：doctor/build/import/characters/generate/inspect/test/capture/snapshot，各阶段输出 JSON，失败非零退出）。诊断先读 `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl`，业务日志用 `TW_` 前缀标记、同一 ID 贯穿全链。`Content/Generated/` 为脚本可重建目录，禁止手改。规范见 [docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md)，命令细节见 [docs/engineering/UNREAL_AUTOMATION.md](docs/engineering/UNREAL_AUTOMATION.md)。
+`unreal/TrumanWorldUE` 是 UE5.9 C++ 表现客户端；Python 仿真是唯一事实源，UE 只做表现、不写数据库、不产生社会事件。统一入口 `python tools/unreal/ue.py check`（十阶段：doctor/build/import/characters/generate/inspect/test/capture/snapshot/replay，各阶段输出 JSON，失败非零退出）。诊断先读 `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl`，业务日志用 `TW_` 前缀标记、同一 ID 贯穿全链。`Content/Generated/` 为脚本可重建目录，禁止手改。规范见 [docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md)，命令细节见 [docs/engineering/UNREAL_AUTOMATION.md](docs/engineering/UNREAL_AUTOMATION.md)。
 
 ## Environment Variables
 
