@@ -6,7 +6,7 @@ x-default-logging: &default-logging
 
 services:
   db:
-    image: postgres:17.3
+    image: postgres:18.7
     container_name: trumanworld-db
     restart: unless-stopped
     logging: *default-logging
