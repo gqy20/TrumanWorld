@@ -127,6 +127,6 @@ inline 与 isolated tick 都会为 actor reactor 注入同一套采集回调并�
 
 `Saved/Automation/runs/<ID>/events.jsonl` 使用 schema_version 1。time 为采集时间（UTC），engine_time 保留 UE 原始时间字符串。automation_run_id（兼容字段 run）标识 CLI 调用，simulation_run_id 标识仿真，合成 fixture 不代表线上 Run。step 是阶段，component 区分子进程；快照与回放进程附带 map_id 和 map_content_hash。
 
-按 code、tick、agent_id 过滤 detail，按 line 回查原始日志。process.error 提取前四条错误；process.end 统计告警来源、错误数和缺失标记。Live 接入后另记录后端 request_id，离线回放不伪造请求 ID。
+按 code、tick、agent_id 过滤 detail，按 line 回查原始日志。process.error 提取前四条错误；process.end 统计告警来源、错误数和缺失标记。Live 请求传 X-Request-ID，按 request_id 关联后端与 UE。live.received 记录请求到投影完成的 http_latency_ms、last_received_tick 和 reconnect_count。duplicate=true 不下发。process.health 的 last_applied_tick 来自 UE；live.disconnected 的 snapshot_age_ms 从最近一次成功接收算起。TW_POSITION_DRIFT 比较上一帧预期位置与本帧更新前的位置，超过 1 cm 报错。
 
 原始日志与截图按本地诊断资料管理，不提交仓库。定期检查目录占用，优先保留失败样本和最近成功基线，确认后手动清理历史成功目录。`make logs-prune` 不管理 UE 证据。

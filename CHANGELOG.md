@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- UE5 M2.2 实时观察。用 `python tools/unreal/ue.py live --run-id UUID` 接入真实世界，支持断线恢复、同 tick 暂停及倍速更新、请求追踪和限时离屏验收。
 - UE5 M2.15 工程加固。快照和回放证据迁入 `Saved/Automation/runs/<ID>/`，逐次校验帧序列、计划终态与截图。运行中增量记录引擎事件、进程心跳和告警来源。
 - UE5 客户端 M2.1 多帧回放：`tools/unreal/replay.py` 从 narrative fixture 合成相遇脚本并做帧序列校验（回放秒/tick 严格递增、Run/路网/地点/居民集合不变、两端暂停位移判错、速度超限告警、暂停交谈保持动画、移动朝向按位移推导）；C++ 侧 30Hz 按回放秒插值同一批 Actor，跨帧精确落位，动作/播放状态变化与落位偏差全程 `TW_` 诊断（偏差 >1cm 为 Error 级阻断）；`ue.py replay` 内部连跑两次逐字节比对最终状态保证确定性，并在 1.5/9/13.5s 采样三张截图；快照与回放共用 BuildWorld 构建路径
 - UE5 三维世界客户端线（Phase 12 立项，分支 `feat/ue-world-runtime`）：M0–M2.0 落地——`unreal/TrumanWorldUE` C++ 工程 + `tools/unreal/ue.py` 九阶段自动化 CLI（doctor/build/import/characters/generate/inspect/test/capture/snapshot）；Interchange 导入 5 个 Web GLB 为原生 StaticMesh（顶点色 + 盒碰撞）；Blender 5.2 生成 6 名骨骼角色并按骨架合并导入、108 段动画逐段校验、运行时播放/暂停/恢复抽测；FastAPI 测试客户端采集 narrative_world tick0 快照经 `snapshot.py` 投影（米→厘米轴映射、入口关联、重合偏移、地图版本拒载）后由 C++ 运行时在空关卡生成 7 地点/15 路段/6 居民并离屏截图；日志体系按 run 归档 `events.jsonl` 结构化事件（`TW_` 标记按 ID 贯穿 Blender→导入→场景→运行时），错误级行即使退出码 0 也判失败；后端契约测试锁定 UE fixture；新增 [UNREAL_AUTOMATION.md](docs/engineering/UNREAL_AUTOMATION.md) 与 [UNREAL_AI_NATIVE_WORKFLOW.md](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md)，roadmap 登记 Phase 12（M2.1 回放起规划中）

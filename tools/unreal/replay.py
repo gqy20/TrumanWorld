@@ -85,15 +85,10 @@ def timeline(frames, world, models, characters):
             raise ValueError(
                 f"frame={number} tick={plan['tick']}: Run、路网、地点或居民集合发生变化"
             )
-        raw = index(frame["snapshot"]["agents"])
         entry = {"seconds": seconds, "tick": plan["tick"], "agents": {}}
         for key, row in residents.items():
             action = row["action"]
             clip = row["clip"]
-            # 移动暂停不等于冻结：交谈中的居民保持交谈动作。
-            if row["paused"] and (raw[key].get("activity") or {}).get("visual_state") == "talk":
-                action = "talk"
-                clip = characters[row["asset"]]["clips"]["talk"]
             position = list(row["position"])
             position[1] += row["offset"]
             entry["agents"][key] = {

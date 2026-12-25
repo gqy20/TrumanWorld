@@ -124,5 +124,7 @@ LFS 遗留：18 个原始模型对象远端 404 不可恢复；Blender 脚本重
 ## M2.15 后的实现边界
 
 - CLI 创建本轮证据目录。不得用共享目录的旧截图或终态判定成功。故障测试覆盖旧产物、错误终态、重复帧、超时和进程结束前读取事件。
-- `ApplyWorldFrame` 接收 tick 和居民状态，`ApplyAgentClip` 处理动作。回放时钟、网络重试与截图调度留在调用方。Live 接入时先验证完整快照，再更新实体集合并复用这条表现路径。
+- `ApplyWorldFrame` 接收 tick 和居民状态，`ApplyAgentClip` 处理动作。回放时钟、网络重试与截图调度留在调用方。Live 由 Python CLI 只读轮询，先验证完整快照，再更新实体集合并复用这条表现路径。
 - 新增诊断使用稳定事件码和可解析字段；保留原始行号。详见 [验收与排错](UNREAL_AUTOMATION.md)。
+
+- Live 的网络重试和单帧传递由 `tools/unreal/live.py` 管理。UE 只在游戏线程更新 Actor。断线标记 `stale` 和验收停止标记 `stop` 只在本次运行目录内有效。离线 check 保持独立，Live 验收单独提供后端 Run。

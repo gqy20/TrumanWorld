@@ -45,7 +45,7 @@ def index(rows):
     return result
 
 
-def project(snapshot, world, models, characters):
+def project(snapshot, world, models, characters, *, allow_empty=False):
     tick = snapshot["tick"]
     if type(tick) is not int or tick < 0:
         raise ValueError("tick 必须是非负整数")
@@ -64,7 +64,7 @@ def project(snapshot, world, models, characters):
     places = {loc["entrance_node_id"]: loc for loc in world["locations"]}
     locations = index(snapshot["locations"])
     agents = index(snapshot["agents"])
-    if not agents or not locations:
+    if (not agents and not allow_empty) or not locations:
         raise ValueError("缺少角色或地点")
     items = []
     for key, loc in locations.items():
@@ -93,7 +93,7 @@ def project(snapshot, world, models, characters):
         action = (a.get("activity") or {}).get("visual_state") or "idle"
         if not isinstance(move, dict) or move.get("state") not in (None, "paused", "in_transit"):
             raise ValueError(f"{key}: 无效移动状态")
-        if move.get("state"):
+        if move.get("state") and not (move["state"] == "paused" and action == "talk"):
             action = "walk" if move["state"] == "in_transit" else "idle"
         if action not in info["clips"]:
             action = "idle"

@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from catalog import inventory
+from live import Live
 import replay
 import snapshot
 
@@ -79,11 +80,13 @@ def diagnostic(line):
     if stamp:
         fields["engine_time"] = stamp[1]
     for key, value in re.findall(r"(\w+)=(\S+)", line[match.end() :]):
-        if key in ("tick", "index", "playing", "agents", "frames") and value.isdecimal():
+        if key in ("tick", "index", "playing", "stale", "agents", "frames") and value.isdecimal():
             fields[key] = int(value)
-        elif key in ("delta_cm", "seconds", "duration_s") and re.fullmatch(r"\d+(?:\.\d+)?", value):
+        elif key in ("speed", "delta_cm", "seconds", "duration_s") and re.fullmatch(
+            r"\d+(?:\.\d+)?", value
+        ):
             fields[key] = float(value)
-        elif key in ("id", "from", "to", "reason", "clip"):
+        elif key in ("id", "request_id", "status", "from", "to", "reason", "clip"):
             fields[
                 "agent_id"
                 if key == "id"
@@ -93,7 +96,7 @@ def diagnostic(line):
     return fields
 
 
-def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks=None):
+def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None):
     log = (RUN or OUT) / f"{step}.log"
     started = time.monotonic()
     common = dict(component=step, **(context or {}))
@@ -133,6 +136,8 @@ def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks
             warning_sources[source] = warning_sources.get(source, 0) + 1
         if "TW_" in line and "Command Line" not in line:
             detail = diagnostic(line)
+            if detail.get("code") == "TW_LIVE_APPLIED":
+                ticks[:] = [detail["tick"]]
             if detail.get("code") == "TW_FRAME_APPLIED" and expected_ticks is not None:
                 ticks.append(detail.get("tick"))
             event("detail", **common, **detail, line=number, message=line[:1000])
@@ -158,6 +163,8 @@ def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks
                     pending = lines.pop()
                     for raw in lines:
                         consume_line(raw)
+                if not done and live and not timed_out:
+                    live.poll()
                 if not done and time.monotonic() - heartbeat >= 10:
                     heartbeat = time.monotonic()
                     event(
@@ -227,7 +234,7 @@ def verify_replay(folder, frames):
     return data
 
 
-def step(name, engine, fixture=snapshot.FIXTURE):
+def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     binaries = engine / "Binaries"
     editor = binaries / "Win64/UnrealEditor-Cmd.exe"
     ubt = [
@@ -357,6 +364,44 @@ def step(name, engine, fixture=snapshot.FIXTURE):
             "world": str(WORLD),
             "actors": len(json.loads(WORLD.read_text())["actors"]),
         }
+    if name == "live":
+        assets = [
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in (snapshot.MAP, OUT / "models.json", OUT / "characters.json")
+        ]
+        bridge = Live(opts.api, opts.run_id, RUN, assets, event, opts.duration)
+        bridge.poll()
+        args.extend(
+            [
+                "/Engine/Maps/Entry",
+                "-game",
+                "-windowed",
+                "-ResX=960",
+                "-ResY=540",
+                "-TWLive",
+                f"-TWEvidence={RUN.name}",
+            ]
+        )
+        markers = ["TW_LIVE_APPLIED"]
+        if opts.duration:
+            args.append("-RenderOffscreen")
+            markers.append("TW_LIVE_DONE")
+        result = execute(
+            name,
+            args,
+            markers,
+            timeout=opts.duration + 150 if opts.duration else None,
+            context=dict(
+                simulation_run_id=bridge.run,
+                map_id=bridge.last["map_id"],
+                map_content_hash=bridge.last["map_content_hash"],
+            ),
+            live=bridge,
+        )
+        if opts.duration:
+            check_png(RUN / "Live.png")
+            result["image"] = str(RUN / "Live.png")
+        return result
     if name == "replay":
         scene, warnings = replay.timeline(
             replay.encounter(json.loads(fixture.read_text(encoding="utf-8"))),
@@ -491,16 +536,20 @@ def step(name, engine, fixture=snapshot.FIXTURE):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=(*STEPS, "assets", "run", "logs", "check"))
+    parser.add_argument("command", choices=(*STEPS, "assets", "run", "logs", "live", "check"))
     global RUN, CURRENT
-    parser.add_argument("--run-id", help="logs: 指定历史运行目录名")
+    parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
     parser.add_argument(
         "--fixture",
         type=Path,
         default=snapshot.FIXTURE,
         help="snapshot: 本地 WorldSnapshot JSON",
     )
+    parser.add_argument("--api", default="http://127.0.0.1:18080/api", help="live: 后端 API 根地址")
+    parser.add_argument("--duration", type=int, default=0, help="live: 离屏验收秒数，默认交互运行")
     opts = parser.parse_args()
+    if opts.command == "live" and (not opts.run_id or opts.duration < 0):
+        parser.error("live 需要 --run-id UUID，--duration 不能为负")
     command = opts.command
     runs = OUT / "runs"
     if command == "logs":
@@ -523,7 +572,7 @@ def main():
         event("step.start")
         try:
             engine = Path() if name == "assets" else engine_root() / "Engine"
-            data = step(name, engine, opts.fixture)
+            data = step(name, engine, opts.fixture, opts)
         except Exception as exc:
             event(
                 "step.failed",

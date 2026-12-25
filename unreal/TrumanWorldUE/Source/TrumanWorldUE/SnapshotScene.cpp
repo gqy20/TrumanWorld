@@ -10,9 +10,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
 #include "Json.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #if WITH_EDITOR
@@ -401,4 +403,162 @@ void ASandboxGameMode::FinishReplay()
            WorldAgents.Num(), ReplayFrames.Num(), ReplayFrames.Last().Seconds);
     if (!bShotPending && ReplayShotIndex >= ReplayShots.Num())
         FGenericPlatformMisc::RequestExit(false);
+}
+
+// The CLI publishes a single validated scene and waits for deletion before publishing again.
+bool ASandboxGameMode::ConsumeLive()
+{
+    FRow Data;
+    if (!ReadScene(TEXT("live.json"), Data))
+        return false;
+    const int32 Tick = Data->GetIntegerField(TEXT("tick"));
+    if (Tick < LiveTick)
+        return false;
+    if (LiveTick < 0)
+    {
+        TMap<FString, ASkeletalMeshActor *> Initial;
+        if (!BuildWorld(Data, Initial))
+            return false;
+        for (auto &Pair : Initial)
+            WorldAgents.Add(Pair.Key, Pair.Value);
+    }
+    const FString Status = Data->GetStringField(TEXT("status"));
+    const float Speed = Data->GetNumberField(TEXT("speed"));
+    TMap<FString, FWorldAgentState> States;
+    TMap<FString, USkeletalMesh *> Meshes;
+    for (const auto &Value : Data->GetArrayField(TEXT("items")))
+    {
+        const FRow Row = Value->AsObject();
+        if (!Row)
+            return false;
+        if (Row->GetStringField(TEXT("kind")) != TEXT("agent"))
+            continue;
+        const FString Id = Row->GetStringField(TEXT("id"));
+        auto *Mesh = GeneratedAsset<USkeletalMesh>(Row->GetStringField(TEXT("mesh")), TEXT("Characters/"));
+        FWorldAgentState State;
+        State.Action = Row->GetStringField(TEXT("action"));
+        State.ClipPath = Row->GetStringField(TEXT("clip"));
+        State.Clip = GeneratedAsset<UAnimSequence>(State.ClipPath, TEXT("Characters/"));
+        if (!Mesh || !State.Clip || Mesh->GetSkeleton() != State.Clip->GetSkeleton() ||
+            !ReadPoint(Row, TEXT("position"), State.Position) || States.Contains(Id))
+            return false;
+        State.Position.Y += Row->GetNumberField(TEXT("offset"));
+        State.Yaw = Row->GetNumberField(TEXT("yaw"));
+        State.bPaused = Row->GetBoolField(TEXT("paused"));
+        States.Add(Id, State);
+        Meshes.Add(Id, Mesh);
+    }
+
+    for (auto It = WorldAgents.CreateIterator(); It; ++It)
+    {
+        auto *Actor = It.Value().Get();
+        if (!Actor || !States.Contains(It.Key()) ||
+            Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset() != Meshes[It.Key()])
+        {
+            if (Actor)
+                Actor->Destroy();
+            It.RemoveCurrent();
+        }
+    }
+    LiveStart.Reset();
+    LiveTarget.Reset();
+    LiveExpected.Reset();
+    LiveElapsed = 0;
+    for (auto &Pair : States)
+    {
+        auto &Slot = WorldAgents.FindOrAdd(Pair.Key);
+        auto &State = Pair.Value;
+        if (!Slot.IsValid())
+        {
+            auto *Avatar = GetWorld()->SpawnActor<ASkeletalMeshActor>(State.Position, FRotator::ZeroRotator);
+            if (!Avatar)
+                return false;
+            Avatar->Tags.Add(FName(*Pair.Key));
+            Avatar->GetSkeletalMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Avatar->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Meshes[Pair.Key]);
+            Slot = Avatar;
+        }
+        auto *Component = Slot->GetSkeletalMeshComponent();
+        Component->bPauseAnims = Status != TEXT("running");
+        Component->GlobalAnimRateScale = Speed;
+        LiveTarget.Add(Pair.Key, State.Position);
+        if (Status == TEXT("running") && Tick == LiveTick + 1 && LiveTick >= 0 && !State.bPaused)
+            State.Position = Slot->GetActorLocation();
+        LiveStart.Add(Pair.Key, State.Position);
+        LiveExpected.Add(Pair.Key, State.Position);
+    }
+    ApplyWorldFrame(Tick, States);
+    LiveTick = Tick;
+    UE_LOG(LogTrumanSnapshot, Display,
+           TEXT("TW_LIVE_APPLIED tick=%d request_id=%s status=%s speed=%.2f agents=%d"),
+           Tick, *Data->GetStringField(TEXT("request_id")), *Status, Speed, States.Num());
+    return IFileManager::Get().Delete(*(EvidenceDir() / TEXT("live.json")), true);
+}
+
+void ASandboxGameMode::StepLive()
+{
+    if (++LiveStep % 6 == 0)
+    {
+        const FString Dir = EvidenceDir();
+        auto &Files = IFileManager::Get();
+        if (Files.FileExists(*(Dir / TEXT("stop"))))
+        {
+            GetWorldTimerManager().ClearTimer(LiveTimer);
+            FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([Tick = LiveTick] {
+                UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_DONE tick=%d"), Tick);
+                FGenericPlatformMisc::RequestExit(false);
+            });
+            FScreenshotRequest::RequestScreenshot(Dir / TEXT("Live.png"), false, false);
+            return;
+        }
+        const bool bStale = Files.FileExists(*(Dir / TEXT("stale")));
+        if (bLiveStale != bStale)
+        {
+            bLiveStale = bStale;
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_CONNECTION stale=%d tick=%d"),
+                   bStale ? 1 : 0, LiveTick);
+            if (GEngine)
+            {
+                if (bStale)
+                    GEngine->AddOnScreenDebugMessage(13401, 86400.f, FColor::Orange,
+                                                     TEXT("World offline - showing last snapshot"));
+                else
+                    GEngine->RemoveOnScreenDebugMessage(13401);
+            }
+            if (bStale)
+                for (auto &Pair : WorldAgents)
+                    if (auto *Actor = Pair.Value.Get())
+                        Actor->GetSkeletalMeshComponent()->bPauseAnims = true;
+        }
+        if (!bStale && Files.FileExists(*(Dir / TEXT("live.json"))) && !ConsumeLive())
+        {
+            UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_LIVE_FAILED reason=invalid_scene"));
+            FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+    }
+    if (bLiveStale)
+        return;
+    LiveElapsed += 1.0 / 30.0;
+    const double Alpha = FMath::Min(1.0, LiveElapsed);
+    for (auto &Pair : WorldAgents)
+    {
+        auto *Actor = Pair.Value.Get();
+        if (!Actor)
+        {
+            UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_LIVE_FAILED reason=missing_actor id=%s"), *Pair.Key);
+            FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+        FVector &Expected = LiveExpected[Pair.Key];
+        const double Drift = (Actor->GetActorLocation() - Expected).Size();
+        if (Drift > 1.0)
+            UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"),
+                   LiveTick, *Pair.Key, Drift);
+        if (Drift > 1.0 || Expected != LiveTarget[Pair.Key])
+        {
+            Expected = FMath::Lerp(LiveStart[Pair.Key], LiveTarget[Pair.Key], Alpha);
+            Actor->SetActorLocation(Expected, false, nullptr, ETeleportType::TeleportPhysics);
+        }
+    }
 }

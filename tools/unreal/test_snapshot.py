@@ -31,7 +31,7 @@ class SnapshotTest(unittest.TestCase):
     def test_motion_overrides_activity_and_pause(self):
         a = self.source["agents"][0]
         a["activity"] = {"visual_state": "talk"}
-        for state, expected in [(None, "talk"), ("in_transit", "walk"), ("paused", "idle")]:
+        for state, expected in [(None, "talk"), ("in_transit", "walk"), ("paused", "talk")]:
             a["movement"] = {"state": state}
             row = next(i for i in self.plan()["items"] if i["id"] == a["id"])
             self.assertEqual(row["clip"], expected)

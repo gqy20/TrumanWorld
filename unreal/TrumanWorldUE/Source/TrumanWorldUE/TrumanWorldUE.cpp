@@ -25,6 +25,16 @@ void ASandboxGameMode::StartPlay()
         return;
     }
 #if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
+    {
+        if (!ConsumeLive())
+        {
+            UE_LOG(LogTrumanWorld, Error, TEXT("TW_LIVE_FAILED reason=initial_scene"));
+            FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+        GetWorldTimerManager().SetTimer(LiveTimer, this, &ASandboxGameMode::StepLive, 1.f / 30.f, true);
+    }
     const bool bReplay = FParse::Param(FCommandLine::Get(), TEXT("TWReplay"));
     if (bReplay && !StartReplay())
     {

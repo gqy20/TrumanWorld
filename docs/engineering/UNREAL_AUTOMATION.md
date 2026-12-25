@@ -1,4 +1,4 @@
-# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0 / M2.1 / M2.15）
+# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0 / M2.1 / M2.15 / M2.2）
 
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 
@@ -32,6 +32,7 @@ python tools/unreal/ue.py check
 |`replay`|以合成相遇脚本驱动同一批 Actor 多帧移动，内部连跑两次并逐字节比对 `replay-final.json`，每次输出三张 `Replay*.png`；详见下方 M2.1|
 |`assets`|仅盘点三类资产，写入 `Saved/Automation/assets.json`，不启动编辑器|
 |`run`|以同一机位打开独立游戏窗口，关闭窗口后返回；不是打包版|
+|`live`|只读观察一个真实 Run，需传 `--run-id UUID`。独立命令，不包含在 check 中。|
 |`logs`|读取最新的 `events.jsonl`，用 `logs --run-id <ID>` 指定历史执行|
 
 ## 模型来源与导入边界
@@ -87,3 +88,23 @@ C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FR
 3. 终态逐居民检查 clip 名称及位置误差 ≤0.01 cm，再比较两次终态字节。截图检查固定文件名、PNG 签名与结束块；构图和动作仍需查看图片。两次终态相同不代表中间轨迹一致。
 
 字段与保留约定见 [可观测性规范](../operations/OBSERVABILITY.md#ue-自动化)。
+
+## M2.2 实时观察
+
+先用 `check` 构建客户端和资产。启动后端，在控制台选择 narrative_world 的 Run，复制其 UUID。以下命令在仓库根目录的 PowerShell 运行。
+
+```powershell
+$runId = Read-Host "仿真 Run UUID"
+python tools/unreal/ue.py live --run-id $runId
+# 离屏验收，首帧消费后计时，结束时保存 Live.png
+python tools/unreal/ue.py live --run-id $runId --duration 30
+```
+
+默认 `--api http://127.0.0.1:18080/api`。CLI 只发 GET，不启动或推进仿真。交互模式关闭窗口即可退出；切换 Run 时退出并用新 UUID 重启。CLI 和 UE 需在同机运行，当前不支持需凭据的后端或独立打包运行。
+
+- Python 每约一秒请求一次世界快照，沿用 snapshot 投影与本地角色清单。只将表现数据原子发布到本轮 `live.json`。UE 应用成功后删除该文件，消费前不覆盖。首帧等待上限 120 秒，之后每帧 15 秒。
+- 完全重复的投影只记接收事件。同 tick 的状态、倍速或成员变化仍会应用。连续 tick 在 1 秒内插值位置，跳帧直接同步。全局暂停冻结动画，单人移动暂停仍可交谈。
+- 首次连接失败退出；建连后网络错误、429、5xx 或旧帧触发过期提示并保留画面，按 1/2/4/8 秒退避。恢复后重发完整投影。Run、地图哈希、路网、地点或资产不兼容时终止。离屏计时结束仍断线判失败。
+- 在 Web 暂停、调整倍速、恢复，并短时中断连接。按 request_id 核对 `live.received` 与 `TW_LIVE_APPLIED`，按 tick 和 agent_id 核对动画。检查 `TW_LIVE_CONNECTION` 的 stale 从 1 恢复到 0。静止的 Run 也可通过离屏截图检查，验收世界推进时须另确认 tick 增长。
+
+排障时检查本次 `live.log`。若前一次 CLI 异常终止且其 UE 仍在运行，按进程命令行的 `-TWEvidence=<ID>` 确认归属，在对应的运行目录创建空文件 `stop` 请求该实例截图并退出。多个编辑器实例可能争用插件监听端口，不要忽略错误日志。

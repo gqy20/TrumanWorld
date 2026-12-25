@@ -36,6 +36,14 @@ class ASandboxGameMode : public AGameModeBase
     bool BuildWorld(const TSharedPtr<FJsonObject> &Scene,
                     TMap<FString, ASkeletalMeshActor *> &OutAgents);
     bool LoadSnapshot();
+    bool ConsumeLive();
+    void StepLive();
+    FTimerHandle LiveTimer;
+    TMap<FString, FVector> LiveStart, LiveTarget, LiveExpected;
+    double LiveElapsed = 0;
+    int32 LiveTick = -1;
+    int32 LiveStep = 0;
+    bool bLiveStale = false;
     bool StartReplay();
     void StepReplay();
     void FinishReplay();
