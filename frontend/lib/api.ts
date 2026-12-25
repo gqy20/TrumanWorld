@@ -60,7 +60,7 @@ type ErrorPayload = {
 };
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   timeoutMs?: number;
   headers?: Record<string, string>;
@@ -661,4 +661,31 @@ export async function getSystemOverview(): Promise<SystemOverview | null> {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// 应用设置（单机模式）
+// ---------------------------------------------------------------------------
+
+export type AppSettings = {
+  llm_provider: string;
+  llm_api_key: string;
+  llm_base_url: string;
+  llm_model: string;
+  scheduler_interval_seconds: number;
+  file_path?: string;
+};
+
+export async function getAppSettingsResult(): Promise<ApiResult<AppSettings>> {
+  return fetchResult<AppSettings>("/app-settings");
+}
+
+export async function updateAppSettingsResult(
+  settings: Omit<AppSettings, "file_path">,
+): Promise<ApiResult<AppSettings>> {
+  return requestResultUrl<AppSettings>(buildApiUrl("/app-settings"), {
+    method: "PUT",
+    body: settings,
+    timeoutMs: 10000,
+  });
 }
