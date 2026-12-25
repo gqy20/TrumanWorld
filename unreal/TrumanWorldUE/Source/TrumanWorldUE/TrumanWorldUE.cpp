@@ -59,8 +59,13 @@ void ASandboxGameMode::StartPlay()
                         UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_PROCESSED"));
                         FGenericPlatformMisc::RequestExit(false);
                     });
-                    const TCHAR *Output = bSnapshot ? TEXT("Snapshot.png") : TEXT("Sandbox.png");
-                    UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_REQUEST file=%s"), Output);
+                    if (EvidenceDir().IsEmpty())
+                    {
+                        FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+                        return;
+                    }
+                    const FString Output = EvidenceDir() / (bSnapshot ? TEXT("Snapshot.png") : TEXT("Sandbox.png"));
+                    UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_REQUEST file=%s"), *Output);
                     FScreenshotRequest::RequestScreenshot(Output, false, false);
                 },
                 4.f, false);

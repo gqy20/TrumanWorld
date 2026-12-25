@@ -42,10 +42,22 @@ template <typename T> T *GeneratedAsset(const FString &Path, const TCHAR *Folder
 }
 } // namespace
 
+FString ASandboxGameMode::EvidenceDir()
+{
+    FString Id;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("TWEvidence="), Id) || Id.IsEmpty() ||
+        Id.Len() > 64)
+        return FString();
+    for (TCHAR C : Id)
+        if (!FChar::IsAlnum(C) && C != TEXT('-'))
+            return FString();
+    return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/runs") / Id);
+}
+
 bool ASandboxGameMode::ReadScene(const FString &RelativePath, TSharedPtr<FJsonObject> &OutScene) const
 {
     FString File;
-    if (!FFileHelper::LoadFileToString(File, *(FPaths::ProjectSavedDir() / RelativePath)))
+    if (EvidenceDir().IsEmpty() || !FFileHelper::LoadFileToString(File, *(EvidenceDir() / RelativePath)))
         return false;
     TSharedPtr<FJsonObject> Data;
     if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(File), Data) || !Data.IsValid())
@@ -177,7 +189,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
 bool ASandboxGameMode::LoadSnapshot()
 {
     TSharedPtr<FJsonObject> Data;
-    if (!ReadScene(TEXT("Automation/scene.json"), Data))
+    if (!ReadScene(TEXT("scene.json"), Data))
         return false;
     TMap<FString, ASkeletalMeshActor *> Agents;
     if (!BuildWorld(Data, Agents))
@@ -194,7 +206,7 @@ bool ASandboxGameMode::LoadSnapshot()
 bool ASandboxGameMode::StartReplay()
 {
     TSharedPtr<FJsonObject> Data;
-    if (!ReadScene(TEXT("Automation/replay-scene.json"), Data))
+    if (!ReadScene(TEXT("replay-scene.json"), Data))
         return false;
     const TArray<TSharedPtr<FJsonValue>> *Frames = nullptr;
     if (!Data->TryGetArrayField(TEXT("frames"), Frames) || Frames->Num() < 2 || Frames->Num() > 10000)
@@ -203,7 +215,7 @@ bool ASandboxGameMode::StartReplay()
     if (!BuildWorld(Data, Agents))
         return false;
     for (auto &Pair : Agents)
-        ReplayAgents.Add(Pair.Key, Pair.Value);
+        WorldAgents.Add(Pair.Key, Pair.Value);
     for (const auto &Value : *Frames)
     {
         auto Row = Value->AsObject();
@@ -218,7 +230,7 @@ bool ASandboxGameMode::StartReplay()
             auto Agent = Entry.Value->AsObject();
             // UE5.9 JSON 键是 FSharedString，需显式转 FString 才能进我们的 TMap。
             const FString Key(Entry.Key);
-            FReplayAgentState State;
+            FWorldAgentState State;
             if (!Agent || !ReadPoint(Agent, TEXT("position"), State.Position))
                 return false;
             State.Yaw = Agent->GetNumberField(TEXT("yaw"));
@@ -226,7 +238,7 @@ bool ASandboxGameMode::StartReplay()
             State.ClipPath = Agent->GetStringField(TEXT("clip"));
             State.bPaused = Agent->GetBoolField(TEXT("paused"));
             State.Clip = GeneratedAsset<UAnimSequence>(State.ClipPath, TEXT("Characters/"));
-            TWeakObjectPtr<ASkeletalMeshActor> *ActorSlot = ReplayAgents.Find(Key);
+            TWeakObjectPtr<ASkeletalMeshActor> *ActorSlot = WorldAgents.Find(Key);
             ASkeletalMeshActor *Actor = ActorSlot ? ActorSlot->Get() : nullptr;
             auto *Mesh = Actor ? Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset() : nullptr;
             if (!State.Clip || !Mesh || Mesh->GetSkeleton() != State.Clip->GetSkeleton())
@@ -237,13 +249,13 @@ bool ASandboxGameMode::StartReplay()
             }
             Frame.Agents.Add(Key, MoveTemp(State));
         }
-        if (Frame.Agents.Num() != ReplayAgents.Num())
+        if (Frame.Agents.Num() != WorldAgents.Num())
             return false;
         ReplayFrames.Add(MoveTemp(Frame));
     }
-    ReplayShots.Add(TPair<double, FString>(1.5, TEXT("Replay000.png")));
-    ReplayShots.Add(TPair<double, FString>(9.0, TEXT("Replay001.png")));
-    ReplayShots.Add(TPair<double, FString>(13.5, TEXT("Replay002.png")));
+    ReplayShots.Add(TPair<double, FString>(1.5, EvidenceDir() / TEXT("Replay000.png")));
+    ReplayShots.Add(TPair<double, FString>(9.0, EvidenceDir() / TEXT("Replay001.png")));
+    ReplayShots.Add(TPair<double, FString>(13.5, EvidenceDir() / TEXT("Replay002.png")));
     ApplyReplayFrame(0);
     GetWorldTimerManager().SetTimer(ReplayTimer, this, &ASandboxGameMode::StepReplay, 1.f / 30.f, true);
     FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([this] {
@@ -254,11 +266,11 @@ bool ASandboxGameMode::StartReplay()
     UE_LOG(LogTrumanReplay, Display,
            TEXT("TW_REPLAY_READY run=%s source=%s frames=%d duration_s=%.1f agents=%d"),
            *Data->GetStringField(TEXT("run")), *Data->GetStringField(TEXT("source")), ReplayFrames.Num(),
-           ReplayFrames.Last().Seconds, ReplayAgents.Num());
+           ReplayFrames.Last().Seconds, WorldAgents.Num());
     return true;
 }
 
-void ASandboxGameMode::ApplyReplayClip(ASkeletalMeshActor &Actor, const FReplayAgentState &State,
+void ASandboxGameMode::ApplyAgentClip(ASkeletalMeshActor &Actor, const FWorldAgentState &State,
                                        int32 Tick)
 {
     // UE 自动名无法与计划键对应，日志一律用 Actor Tag 里的贯穿 ID。
@@ -288,10 +300,18 @@ void ASandboxGameMode::ApplyReplayClip(ASkeletalMeshActor &Actor, const FReplayA
 void ASandboxGameMode::ApplyReplayFrame(int32 Index)
 {
     const FReplayFrame &Frame = ReplayFrames[Index];
-    for (auto &Pair : ReplayAgents)
+    UE_LOG(LogTrumanReplay, Display, TEXT("TW_FRAME_BEGIN tick=%d index=%d"), Frame.Tick, Index);
+    ApplyWorldFrame(Frame.Tick, Frame.Agents);
+    UE_LOG(LogTrumanReplay, Display, TEXT("TW_FRAME_APPLIED tick=%d seconds=%.2f index=%d"), Frame.Tick,
+           Frame.Seconds, Index);
+}
+
+void ASandboxGameMode::ApplyWorldFrame(int32 Tick, const TMap<FString, FWorldAgentState> &Agents)
+{
+    for (auto &Pair : WorldAgents)
     {
         ASkeletalMeshActor *Actor = Pair.Value.Get();
-        const FReplayAgentState *State = Frame.Agents.Find(Pair.Key);
+        const FWorldAgentState *State = Agents.Find(Pair.Key);
         if (!Actor || !State)
         {
             UE_LOG(LogTrumanReplay, Error, TEXT("TW_REPLAY_FAILED reason=missing_agent id=%s"),
@@ -301,17 +321,15 @@ void ASandboxGameMode::ApplyReplayFrame(int32 Index)
         }
         Actor->SetActorLocation(State->Position, false, nullptr, ETeleportType::TeleportPhysics);
         Actor->SetActorRotation(FRotator(0.f, State->Yaw, 0.f));
-        ApplyReplayClip(*Actor, *State, Frame.Tick);
+        ApplyAgentClip(*Actor, *State, Tick);
         UE_LOG(LogTrumanReplay, Display,
-               TEXT("TW_AGENT_POSITION tick=%d id=%s planned_cm=%s playing=%d"), Frame.Tick, *Pair.Key,
+               TEXT("TW_AGENT_POSITION tick=%d id=%s planned_cm=%s playing=%d"), Tick, *Pair.Key,
                *State->Position.ToString(), Actor->GetSkeletalMeshComponent()->IsPlaying() ? 1 : 0);
         const double Drift = (Actor->GetActorLocation() - State->Position).Size();
         if (Drift > 1.0)
-            UE_LOG(LogTrumanReplay, Error, TEXT("TW_POSITION_DRIFT id=%s delta_cm=%.2f"), *Pair.Key,
+            UE_LOG(LogTrumanReplay, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"), Tick, *Pair.Key,
                    Drift);
     }
-    UE_LOG(LogTrumanReplay, Display, TEXT("TW_FRAME_APPLIED tick=%d seconds=%.2f index=%d"), Frame.Tick,
-           Frame.Seconds, Index);
 }
 
 void ASandboxGameMode::StepReplay()
@@ -326,11 +344,11 @@ void ASandboxGameMode::StepReplay()
         const FReplayFrame &To = ReplayFrames[ReplayFrameIndex + 1];
         const float Alpha =
             static_cast<float>((ReplayTime - From.Seconds) / (To.Seconds - From.Seconds));
-        for (auto &Pair : ReplayAgents)
+        for (auto &Pair : WorldAgents)
         {
             ASkeletalMeshActor *Actor = Pair.Value.Get();
-            const FReplayAgentState *A = From.Agents.Find(Pair.Key);
-            const FReplayAgentState *B = To.Agents.Find(Pair.Key);
+            const FWorldAgentState *A = From.Agents.Find(Pair.Key);
+            const FWorldAgentState *B = To.Agents.Find(Pair.Key);
             if (Actor && A && B)
                 Actor->SetActorLocation(FMath::Lerp(A->Position, B->Position, Alpha), false, nullptr,
                                         ETeleportType::TeleportPhysics);
@@ -353,16 +371,16 @@ void ASandboxGameMode::FinishReplay()
 {
     if (bReplayFinished)
         return;
-    ApplyReplayFrame(ReplayFrames.Num() - 1);
+
     bReplayFinished = true;
     GetWorldTimerManager().ClearTimer(ReplayTimer);
     TArray<FString> Keys;
-    ReplayAgents.GetKeys(Keys);
+    WorldAgents.GetKeys(Keys);
     Keys.Sort();
     FString Out = TEXT("{\n");
     for (const FString &Key : Keys)
     {
-        auto *Actor = ReplayAgents[Key].Get();
+        auto *Actor = WorldAgents[Key].Get();
         const FVector P = Actor ? Actor->GetActorLocation() : FVector::ZeroVector;
         auto *Component = Actor ? Actor->GetSkeletalMeshComponent() : nullptr;
         auto *Instance = Component ? Component->GetSingleNodeInstance() : nullptr;
@@ -371,11 +389,16 @@ void ASandboxGameMode::FinishReplay()
             P.Z, Instance ? *GetNameSafe(Instance->GetCurrentAsset()) : TEXT("none"));
     }
     Out += FString::Printf(TEXT("  \"frames\": %d\n}\n"), ReplayFrames.Num());
-    FFileHelper::SaveStringToFile(Out,
-                                  *(FPaths::ProjectSavedDir() / TEXT("Automation/replay-final.json")),
-                                  FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+    if (!FFileHelper::SaveStringToFile(Out,
+                                  *(EvidenceDir() / TEXT("replay-final.json")),
+                                  FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+    {
+        UE_LOG(LogTrumanReplay, Error, TEXT("TW_REPLAY_FAILED reason=write_final"));
+        FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+        return;
+    }
     UE_LOG(LogTrumanReplay, Display, TEXT("TW_REPLAY_DONE agents=%d frames=%d duration_s=%.2f"),
-           ReplayAgents.Num(), ReplayFrames.Num(), ReplayFrames.Last().Seconds);
+           WorldAgents.Num(), ReplayFrames.Num(), ReplayFrames.Last().Seconds);
     if (!bShotPending && ReplayShotIndex >= ReplayShots.Num())
         FGenericPlatformMisc::RequestExit(false);
 }

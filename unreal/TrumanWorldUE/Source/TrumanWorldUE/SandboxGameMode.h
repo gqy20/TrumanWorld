@@ -13,7 +13,7 @@ class ASandboxGameMode : public AGameModeBase
 {
     GENERATED_BODY()
 
-    struct FReplayAgentState
+    struct FWorldAgentState
     {
         FVector Position = FVector::ZeroVector;
         float Yaw = 0.f;
@@ -27,9 +27,11 @@ class ASandboxGameMode : public AGameModeBase
     {
         double Seconds = 0.0;
         int32 Tick = 0;
-        TMap<FString, FReplayAgentState> Agents;
+        TMap<FString, FWorldAgentState> Agents;
     };
 
+    static FString EvidenceDir();
+    void ApplyWorldFrame(int32 Tick, const TMap<FString, FWorldAgentState> &Agents);
     bool ReadScene(const FString &RelativePath, TSharedPtr<FJsonObject> &OutScene) const;
     bool BuildWorld(const TSharedPtr<FJsonObject> &Scene,
                     TMap<FString, ASkeletalMeshActor *> &OutAgents);
@@ -38,10 +40,10 @@ class ASandboxGameMode : public AGameModeBase
     void StepReplay();
     void FinishReplay();
     void ApplyReplayFrame(int32 Index);
-    void ApplyReplayClip(ASkeletalMeshActor &Actor, const FReplayAgentState &State, int32 Tick);
+    void ApplyAgentClip(ASkeletalMeshActor &Actor, const FWorldAgentState &State, int32 Tick);
 
     TArray<FReplayFrame> ReplayFrames;
-    TMap<FString, TWeakObjectPtr<ASkeletalMeshActor>> ReplayAgents;
+    TMap<FString, TWeakObjectPtr<ASkeletalMeshActor>> WorldAgents;
     TArray<TPair<double, FString>> ReplayShots;
     FTimerHandle ReplayTimer;
     int32 ReplayFrameIndex = 0;

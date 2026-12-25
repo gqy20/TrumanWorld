@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,7 +35,10 @@ class AutomationTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "bad mesh"):
             ue.execute("import", [sys.executable, "-c", script])
         events = [json.loads(line) for line in (ue.OUT / "events.jsonl").read_text().splitlines()]
-        self.assertEqual([e["event"] for e in events], ["process.start", "detail", "process.end"])
+        self.assertEqual(
+            [e["event"] for e in events],
+            ["process.start", "detail", "process.error", "process.end"],
+        )
         self.assertEqual(events[-1]["first_errors"], ["2: LogPython: Error: bad mesh"])
         self.assertEqual(events[-1]["exit_code"], 0)
 
@@ -51,3 +55,64 @@ class AutomationTest(unittest.TestCase):
         events = [json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()]
         self.assertEqual(events[-2]["error_type"], "FileNotFoundError")
         self.assertFalse(events[-1]["ok"])
+
+    def test_child_can_observe_live_trace_before_exit(self):
+        self.enterContext(patch.object(ue, "RUN", ue.OUT))
+        script = """
+import pathlib, sys, time
+print('[2026.12.25-13.12.37:889][0]LogReplay: TW_AGENT_POSITION tick=4 id=alice playing=1',flush=True)
+for i in range(50):
+    if 'TW_AGENT_POSITION' in pathlib.Path(sys.argv[1]).read_text():
+        break
+    time.sleep(.1)
+else:
+    sys.exit(2)
+print('TW_FRAME_APPLIED tick=4 seconds=1.50 index=0',end='')
+"""
+        path = ue.OUT / "events.jsonl"
+        ue.execute(
+            "live",
+            [sys.executable, "-c", script, str(path)],
+            context={"simulation_run_id": "sim"},
+            expected_ticks=[4],
+        )
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        row = events[1]
+        self.assertEqual(
+            (row["engine_time"], row["simulation_run_id"], row["automation_run_id"]),
+            ("2026.12.25-13.12.37:889", "sim", ue.OUT.name),
+        )
+        self.assertEqual((row["agent_id"], row["tick"], row["playing"]), ("alice", 4, 1))
+        self.assertEqual(events[-1]["applied_ticks"], [4])
+
+    def test_duplicate_frame_fails_even_with_final_marker(self):
+        with self.assertRaisesRegex(RuntimeError, "帧序列"):
+            ue.execute(
+                "duplicate",
+                [sys.executable, "-c", "for i in (1,1,2): print(f'TW_FRAME_APPLIED tick={i}')"],
+                expected_ticks=[1, 2],
+            )
+
+    def test_replay_rejects_stale_images_and_incorrect_terminal_state(self):
+        frames = [{"agents": {"alice": {"position": [1, 2, 3], "clip": "idle.idle"}}}]
+        folder = ue.OUT / "replay1"
+        folder.mkdir()
+        final = folder / "replay-final.json"
+        row = {"frames": 1, "alice": {"position_cm": [1, 2, 3], "clip": "idle"}}
+        final.write_text(json.dumps(row))
+        for i in range(3):
+            (ue.OUT / f"Replay{i:03}.png").write_bytes(b"\x89PNG\r\n\x1a\nIEND\xaeB`\x82")
+        with self.assertRaises(FileNotFoundError):
+            ue.verify_replay(folder, frames)
+        row["alice"]["position_cm"][0] = 9
+        final.write_text(json.dumps(row))
+        with self.assertRaisesRegex(RuntimeError, "alice"):
+            ue.verify_replay(folder, frames)
+
+    def test_timeout_records_failure_and_closes_process(self):
+        self.enterContext(patch.object(ue, "RUN", ue.OUT))
+        with self.assertRaises(subprocess.TimeoutExpired):
+            ue.execute("slow", [sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.1)
+        events = [json.loads(line) for line in (ue.OUT / "events.jsonl").read_text().splitlines()]
+        self.assertEqual([e["event"] for e in events[-2:]], ["process.timeout", "process.end"])
+        self.assertNotEqual(events[-1]["exit_code"], 0)

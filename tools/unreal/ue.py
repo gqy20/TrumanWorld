@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from datetime import datetime, timezone
 import re
 import time
@@ -19,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2] / "unreal/TrumanWorldUE"
 PROJECT = ROOT / "TrumanWorldUE.uproject"
 OUT = ROOT / "Saved/Automation"
 MAP = "/Game/Generated/Automation/Sandbox"
-PNG = ROOT / "Saved/Screenshots/WindowsEditor/Sandbox.png"
 WORLD = OUT / "world.json"
 STEPS = (
     "doctor",
@@ -51,6 +51,8 @@ def event(kind, **fields):
         return
     entry = dict(
         time=datetime.now(timezone.utc).isoformat(),
+        schema_version=1,
+        automation_run_id=RUN.name,
         run=RUN.name,
         step=CURRENT,
         event=kind,
@@ -63,56 +65,166 @@ def event(kind, **fields):
 RUN = None
 CURRENT = ""
 ERROR = re.compile(
-    r": (?:fatal )?error:|\berror (?:[A-Z]+\d+|:)|fatal error|Traceback |Assertion failed:|Result=\{Fail",
+    r"(?:^|: )(?:fatal )?error:|\berror (?:[A-Z]+\d+|:)|fatal error|Traceback |Assertion failed:|Result=\{Fail",
     re.I,
 )
 
 
-def execute(step, args, markers=(), timeout=900):
+def diagnostic(line):
+    match = re.search(r"\b(TW_[A-Z_]+)\b", line)
+    if not match:
+        return {}
+    fields = {"code": match[1]}
+    stamp = re.match(r"\[([\d.:-]+)\]", line)
+    if stamp:
+        fields["engine_time"] = stamp[1]
+    for key, value in re.findall(r"(\w+)=(\S+)", line[match.end() :]):
+        if key in ("tick", "index", "playing", "agents", "frames") and value.isdecimal():
+            fields[key] = int(value)
+        elif key in ("delta_cm", "seconds", "duration_s") and re.fullmatch(r"\d+(?:\.\d+)?", value):
+            fields[key] = float(value)
+        elif key in ("id", "from", "to", "reason", "clip"):
+            fields[
+                "agent_id"
+                if key == "id"
+                and match[1].startswith(("TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_"))
+                else key
+            ] = value
+    return fields
+
+
+def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks=None):
     log = (RUN or OUT) / f"{step}.log"
     started = time.monotonic()
+    common = dict(component=step, **(context or {}))
     event(
         "process.start",
-        component=step,
+        **common,
         executable=Path(args[0]).name,
         log=str(log),
         timeout_s=timeout,
     )
-    result = None
+    missing = list(markers)
+    ticks = []
+    errors = warnings = number = 0
+    first_errors = []
+    warning_sources = {}
+    process = None
+    pending = b""
+    tail = ""
+    timed_out = False
+    heartbeat = started
+
+    def consume_line(raw):
+        nonlocal number, errors, warnings, tail
+        number += 1
+        line = raw.decode("utf-8", "replace").rstrip()
+        tail = (tail + "\n" + line)[-1200:]
+        missing[:] = [m for m in missing if m not in line]
+        if ERROR.search(line):
+            errors += 1
+            if errors <= 4:
+                first_errors.append(f"{number}: {line}"[:600])
+                event("process.error", **common, line=number, message=line[:600])
+        elif "warning" in line.lower():
+            warnings += 1
+            category = re.search(r"(Log\w+): Warning:", line)
+            source = category[1] if category else "other"
+            warning_sources[source] = warning_sources.get(source, 0) + 1
+        if "TW_" in line and "Command Line" not in line:
+            detail = diagnostic(line)
+            if detail.get("code") == "TW_FRAME_APPLIED" and expected_ticks is not None:
+                ticks.append(detail.get("tick"))
+            event("detail", **common, **detail, line=number, message=line[:1000])
+
     try:
-        with log.open("wb") as stream:
-            result = subprocess.run(
-                args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, timeout=timeout
-            )
+        with log.open("wb") as stream, log.open("rb") as reader:
+            process = subprocess.Popen(args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+            while True:
+                try:
+                    remaining = (
+                        timeout - (time.monotonic() - started) if timeout is not None else 0.25
+                    )
+                    process.wait(timeout=max(0, min(0.25, remaining)))
+                except subprocess.TimeoutExpired:
+                    if timeout is not None and time.monotonic() - started >= timeout:
+                        timed_out = True
+                        process.kill()
+                        process.wait()
+                        event("process.timeout", **common, timeout_s=timeout)
+                done = process.returncode is not None
+                while chunk := reader.read(65536):
+                    lines = (pending + chunk).split(b"\n")
+                    pending = lines.pop()
+                    for raw in lines:
+                        consume_line(raw)
+                if not done and time.monotonic() - heartbeat >= 10:
+                    heartbeat = time.monotonic()
+                    event(
+                        "process.health",
+                        **common,
+                        elapsed_s=round(heartbeat - started, 3),
+                        lines=number,
+                        log_bytes=reader.tell(),
+                        warnings=warnings,
+                        errors=errors,
+                        last_applied_tick=ticks[-1] if ticks else None,
+                    )
+                if done:
+                    if pending:
+                        consume_line(pending)
+                    break
     finally:
-        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-        errors = []
-        warnings = 0
-        for n, line in enumerate(text.splitlines(), 1):
-            if ERROR.search(line):
-                errors.append(f"{n}: {line}")
-            elif "warning" in line.lower():
-                warnings += 1
-            if "TW_" in line and "Command Line" not in line:
-                event("detail", component=step, line=n, message=line[:1000])
-        missing = [m for m in markers if m not in text]
+        if process and process.poll() is None:
+            process.kill()
+            process.wait()
+        code = process.returncode if process else None
         event(
             "process.end",
-            component=step,
-            exit_code=result.returncode if result else None,
+            **common,
+            exit_code=code,
             elapsed_s=round(time.monotonic() - started, 3),
             warnings=warnings,
-            errors=len(errors),
-            first_errors=[line[:600] for line in errors[:4]],
+            warning_sources=warning_sources,
+            errors=errors,
+            first_errors=first_errors,
             missing=missing,
+            applied_ticks=ticks,
             log=str(log),
         )
-    if result.returncode or missing or errors:
-        detail = "\n".join(errors)[:2000] or text[-1200:]
+    if timed_out:
+        raise subprocess.TimeoutExpired(args, timeout)
+    if expected_ticks is not None and ticks != expected_ticks:
+        raise RuntimeError(f"{step}: 帧序列不一致 {ticks}, {first_errors}, 日志={log}")
+    if code or missing or errors:
         raise RuntimeError(
-            f"{step}: exit={result.returncode}, 缺少标记={missing}, 日志={log}\n{detail}"
+            f"{step}: exit={code}, 缺少标记={missing}, 日志={log}\n{first_errors or tail}"
         )
     return {"log": str(log), "warnings": warnings}
+
+
+def check_png(path):
+    data = path.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
+        raise RuntimeError(f"截图缺失或损坏: {path}")
+
+
+def verify_replay(folder, frames):
+    data = (folder / "replay-final.json").read_bytes()
+    actual = json.loads(data)
+    expected = frames[-1]["agents"]
+    if actual.pop("frames", None) != len(frames) or actual.keys() != expected.keys():
+        raise RuntimeError("回放帧数或居民集合不一致")
+    for key, state in expected.items():
+        row = actual[key]
+        if (
+            row["clip"] != state["clip"].rsplit(".", 1)[-1]
+            or not math.dist(row["position_cm"], state["position"]) <= 0.01
+        ):
+            raise RuntimeError(f"回放终态不符合计划: {key}")
+    for i in range(3):
+        check_png(folder / f"Replay{i:03}.png")
+    return data
 
 
 def step(name, engine, fixture=snapshot.FIXTURE):
@@ -153,7 +265,11 @@ def step(name, engine, fixture=snapshot.FIXTURE):
             "engine": str(engine),
             "vs": vs,
             "msvc": [p.parents[3].name for p in tools],
-            **execute(name, [*ubt, "-Mode=ValidatePlatforms", "-Platforms=Win64"], ["Win64 VALID"]),
+            **execute(
+                name,
+                [*ubt, "-Mode=ValidatePlatforms", "-Platforms=Win64"],
+                ["Win64 VALID"],
+            ),
         }
     if name == "build":
         return execute(
@@ -226,7 +342,10 @@ def step(name, engine, fixture=snapshot.FIXTURE):
             raise ValueError("无可导入的 Web GLB")
         script = ROOT / "Content/Python/import_world.py"
         args.extend(["-run=pythonscript", f"-script={script}", "-NullRHI"])
-        return {**execute(name, args, ["TW_MODELS_IMPORTED"]), "models": str(OUT / "models.json")}
+        return {
+            **execute(name, args, ["TW_MODELS_IMPORTED"]),
+            "models": str(OUT / "models.json"),
+        }
     if name in ("generate", "inspect"):
         script = ROOT / "Content/Python/sandbox.py"
         args.extend(["-run=pythonscript", f"-script={script}", "-NullRHI"])
@@ -246,11 +365,12 @@ def step(name, engine, fixture=snapshot.FIXTURE):
             json.loads((OUT / "characters.json").read_text(encoding="utf-8")),
         )
         scene["source"] = "synthetic_encounter"
-        (OUT / "replay-scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
+        (RUN / "replay-scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
         frames = scene["frames"]
         event(
             "replay.plan",
             source=scene["source"],
+            simulation_run_id=scene["run"],
             simulation_run=scene["run"],
             frames=len(frames),
             duration_s=frames[-1]["seconds"],
@@ -267,6 +387,7 @@ def step(name, engine, fixture=snapshot.FIXTURE):
                 "-ForceRes",
                 "-RenderOffscreen",
                 "-TWReplay",
+                f"-TWEvidence={RUN.name}",
             ]
         )
         markers = [
@@ -276,49 +397,75 @@ def step(name, engine, fixture=snapshot.FIXTURE):
         ]
         finals = []
         for attempt in (1, 2):
-            result = execute(f"replay{attempt}", args, markers)
-            final = OUT / "replay-final.json"
-            if not final.is_file():
-                raise RuntimeError("回放未写出最终状态")
-            finals.append(final.read_bytes())
-            (OUT / f"replay-final-{attempt}.json").write_bytes(finals[-1])
+            result = execute(
+                f"replay{attempt}",
+                args,
+                markers,
+                context={
+                    "simulation_run_id": scene["run"],
+                    "map_id": scene["map_id"],
+                    "map_content_hash": scene["map_content_hash"],
+                    "source": scene["source"],
+                },
+                expected_ticks=[f["tick"] for f in frames],
+            )
+            folder = RUN / f"replay{attempt}"
+            folder.mkdir()
+            for filename in (
+                "replay-final.json",
+                "Replay000.png",
+                "Replay001.png",
+                "Replay002.png",
+            ):
+                (RUN / filename).rename(folder / filename)
+            finals.append(verify_replay(folder, frames))
         if finals[0] != finals[1]:
             raise RuntimeError("两次回放的最终状态不一致")
-        images = sorted((ROOT / "Saved/Screenshots/WindowsEditor").glob("Replay*.png"))
-        if len(images) < 3 or any(p.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n" for p in images):
-            raise RuntimeError("回放截图缺失")
+        images = sorted(RUN.glob("replay*/Replay*.png"))
         return {
             **result,
-            "scene": str(OUT / "replay-scene.json"),
+            "scene": str(RUN / "replay-scene.json"),
             "identical": True,
             "images": [str(p) for p in images],
         }
     if not (ROOT / "Content/Generated/Automation/Sandbox.umap").exists():
         raise RuntimeError("请先执行 generate")
     level = MAP
-    image = PNG
+    image = RUN / "Sandbox.png"
     markers = ["TW_SANDBOX_READY"]
+    context = {}
     if name == "snapshot":
         level = "/Engine/Maps/Entry"
-        image = PNG.with_name("Snapshot.png")
+        image = image.with_name("Snapshot.png")
         args.append("-TWSnapshot")
         scene = snapshot.project(
             *(
                 json.loads(path.read_text(encoding="utf-8"))
-                for path in (fixture, snapshot.MAP, OUT / "models.json", OUT / "characters.json")
+                for path in (
+                    fixture,
+                    snapshot.MAP,
+                    OUT / "models.json",
+                    OUT / "characters.json",
+                )
             )
+        )
+        context = dict(
+            simulation_run_id=scene["run"],
+            map_id=scene["map_id"],
+            map_content_hash=scene["map_content_hash"],
         )
         agents = sum(item["kind"] == "agent" for item in scene["items"])
         places = len(scene["items"]) - agents
         event(
             "snapshot.plan",
             source=fixture.name,
+            simulation_run_id=scene["run"],
             simulation_run=scene["run"],
             tick=scene["tick"],
             agents=agents,
             places=places,
         )
-        (OUT / "scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
+        (RUN / "scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
         markers.append(
             f"TW_SNAPSHOT_READY tick={scene['tick']} agents={agents} places={places} roads={len(scene['roads'])}"
         )
@@ -334,11 +481,10 @@ def step(name, engine, fixture=snapshot.FIXTURE):
         markers.append("Result={Success} Name={Sandbox}")
     if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
-        previous = image.stat().st_mtime_ns if image.exists() else None
-    result = execute(name, args, markers, timeout=None if name == "run" else 900)
+        args.append(f"-TWEvidence={RUN.name}")
+    result = execute(name, args, markers, timeout=None if name == "run" else 900, context=context)
     if name in ("capture", "snapshot"):
-        if image.stat().st_mtime_ns == previous or image.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-            raise RuntimeError("未生成新的 PNG")
+        check_png(image)
         result["image"] = str(image)
     return result
 
@@ -349,7 +495,10 @@ def main():
     global RUN, CURRENT
     parser.add_argument("--run-id", help="logs: 指定历史运行目录名")
     parser.add_argument(
-        "--fixture", type=Path, default=snapshot.FIXTURE, help="snapshot: 本地 WorldSnapshot JSON"
+        "--fixture",
+        type=Path,
+        default=snapshot.FIXTURE,
+        help="snapshot: 本地 WorldSnapshot JSON",
     )
     opts = parser.parse_args()
     command = opts.command
@@ -386,7 +535,10 @@ def main():
             event("run.end", ok=False)
             raise
         event("step.end", elapsed_s=round(time.monotonic() - started, 3), **data)
-        print(json.dumps({"step": name, **data, "ok": True}, ensure_ascii=False), flush=True)
+        print(
+            json.dumps({"step": name, **data, "ok": True}, ensure_ascii=False),
+            flush=True,
+        )
     event("run.end", ok=True)
 
 
@@ -402,5 +554,8 @@ if __name__ == "__main__":
         TypeError,
         subprocess.SubprocessError,
     ) as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        print(
+            json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False),
+            file=sys.stderr,
+        )
         sys.exit(1)

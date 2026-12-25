@@ -125,4 +125,11 @@ def project(snapshot, world, models, characters):
         if start == end:
             raise ValueError(f"零长道路: {a['id']}")
         roads.append(dict(start=start, end=end))
-    return dict(run=run, tick=tick, map_id=world["map_id"], items=items, roads=roads)
+    return dict(
+        run=run,
+        tick=tick,
+        map_id=world["map_id"],
+        map_content_hash=world["content_hash"],
+        items=items,
+        roads=roads,
+    )

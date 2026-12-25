@@ -12,7 +12,7 @@ Phase 7（Jev 决策后端）已于 2026-09-26 暂缓：设计文档与本地实
 
 2026-10-06 立项：**Phase 9 对象经济系统**（账本 / 资产 / 市场 / 企业四层），设计文档 [product/FEATURE_ECONOMY.md](../product/FEATURE_ECONOMY.md)。定位是心智层之后的"传动轴"：接通经济 × 空间 × 心智 × 关系四个系统的交叉传导。M1（账本重构）不依赖需求层可先行；M2 启动前需完成 Phase 1.2 需求层范围评审。**M1 已于 2026-10-06 落地**（ledger_entries + cash_cents 迁移 + 转账语义，PG 迁移双向验证通过）。
 
-2026-12-25 立项：**Phase 12 UE5 三维世界客户端**（AI-Native），三维观察面从 Three.js voxel 舞台升级为 UE5.9 独立客户端。M0–M2.0 已在分支 `feat/ue-world-runtime` 完成（环境自动化、资产/角色导入、单帧快照驱动）；与 Phase 11 M3 并行推进，见 §2 Phase 12。
+2026-12-25 立项：**Phase 12 UE5 三维世界客户端**（AI-Native），三维观察面从 Three.js voxel 舞台升级为 UE5.9 独立客户端。M0–M2.15 已完成（环境、资产、快照、合成回放与验收加固）；与 Phase 11 M3 并行推进，见 §2 Phase 12。
 
 同日完成需求层范围评审并立项 **Phase 10 心智模型需求层**（[product/FEATURE_NEEDS.md](../product/FEATURE_NEEDS.md)）：经济 M2 的启动前置已解除，推荐执行顺序 N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）。**N1 已于 2026-10-06 落地**（5 维慢衰减 + 有界满足 + 经济调制，并入 apply_mental_state 事务链）。
 
@@ -288,14 +288,16 @@ Phase 11 解决的问题是“世界规则能否在运行中演化”，不是�
 | M1.5 静态资产 | `534dbbf` | catalog 三源盘点；Interchange 导入 5 个 Web GLB 为原生 StaticMesh（顶点色材质 + 盒碰撞） |
 | M1.6 骨骼人物 | `17bb846` | Blender 生成 6 角色、按骨架合并导入、108 段动画逐段校验、运行时 idle/walk/talk 播放-暂停-恢复抽测 |
 | M2.0 快照驱动 | `afe4b5a` | FastAPI 测试客户端采集 narrative_world tick0 快照 → snapshot.py 投影（米→厘米轴映射、入口关联、重合偏移）→ C++ 运行时生成 7 地点/15 路段/6 居民并离屏截图；后端契约测试锁定 fixture |
-| M2.1 多帧回放 | `feat(unreal): 多帧回放驱动居民移动与相遇交谈` | replay.py 帧序列校验（tick/集合/暂停/速度/朝向）→ C++ 30Hz 回放秒插值与状态机（walk↔talk↔idle、暂停不冻结交谈）→ 两次回放逐字节一致 + 三时刻截图；TW_FRAME/AGENT/POSITION_DRIFT 诊断 | FastAPI 测试客户端采集 narrative_world tick0 快照 → snapshot.py 投影（米→厘米轴映射、入口关联、重合偏移）→ C++ 运行时生成 7 地点/15 路段/6 居民并离屏截图；后端契约测试锁定 fixture |
+| M2.1 多帧回放 | `0378da5` | 合成相遇脚本，30Hz 插值，动作切换与双次回放 |
+| M2.15 工程加固 | 本阶段 | 按运行归档，验证每次帧序列、计划终态、截图与两次终态一致性，增量采集结构化诊断 |
 
 当前能力边界：narrative_world 单帧快照与合成多帧回放；无实时连接、无打包。展示层已知简化（后续阶段消除）：商场复用咖啡馆模型、路段为示意带、重合居民横向排开、建筑剖面退让 215cm。
 
 #### 后续阶段
 
-- **M2.1 多帧回放**：**已完成**（`feat(unreal): 多帧回放驱动居民移动与相遇交谈`）——同一 run 连续快照序列驱动同一批 Actor。Python 侧校验（tick 严格递增、Run/路网/地点/角色集合不变、暂停期间位移为零、速度超限告警、`paused` 且 activity=talk 时保持交谈动画、移动帧朝向按位移向量推导）；C++ 侧按回放秒插值位置与朝向。新增 `TW_FRAME_BEGIN/APPLIED`、`TW_AGENT_POSITION/TRANSITION`、`TW_ANIMATION_CHANGED`、`TW_POSITION_DRIFT` 诊断；高频位置走状态变化 + 异常触发记录，避免逐帧刷日志。演示 fixture 必须与真实历史数据显式区分。验收：Alice/Bob 沿路移动 → 相遇暂停交谈 → 各自离开，同一数据两次回放结果一致，多时间点截图为证。
-- **M2.2 Live 连接**：HTTP 轮询 `GET /runs/{id}/world`，重复快照幂等、断线重连、地图版本漂移拒载。
+- **M2.2 Live 连接**：轮询 `GET /api/runs/{id}/world`。沿用回放的居民状态应用逻辑；网络接收、校验与插值各自负责。相同 tick 不重复创建实体，但接收暂停和倍速变化；丢弃过期帧，跳帧后恢复最新权威状态。断线保留最后可信画面并标记过期，重连后验证 Run 和地图哈希。切换 Run 明确重建，居民增删不得遗留 Actor。
+  - 准入验收：真实 Run 连续推进、暂停/恢复、乱序、丢帧、断线恢复、地图不匹配拒载。用后端 request_id 关联收发；记录收帧与应用 tick、快照年龄、延迟、连续失败与重连次数。用插值预期位置检测持续偏差，不能只检查落位瞬间。
+  - 后续观察体验：跟随居民，查看活动、真实对话与决策来源。先验证一条街区的完整观察流程，再扩大场景。
 - **M2.3 生成式资产（Tripo）**：CLI 优先于 SDK（已装 tripo-cli 0.5.1，国内区 cn profile，余 600 积分）；准入 = dry-run 计划 + 余额/预算上限 + 任务 ID 记录 + 候选缓存；扩展 PBR 导入（贴图/UV/材质槽/纹理上限）。首批 5 件基准道具（咖啡机/杯子/椅子/盆栽/电视机）预算 ≤200 积分，H3.1 图生含贴图约 30 积分/次（¥2.1）。风格约束复用 `art/prompts/style.yml`，图生 3D 优先于文生。
 - **M2.4 Smart Objects 交互锚点**：scenario 的 zone / interaction_slots 映射为 UE 交互点与占位语义，可进入建筑替代剖面退让。
 - **M3 Living Town**：StateTree 表现状态机（后端出意图、UE 出执行）、寻路表现、对话朝向、昼夜。
@@ -347,7 +349,7 @@ P0:
 
 P1:
 
-- Phase 12 UE 客户端 M2.1 多帧回放（与 Phase 11 M3 并行，互不依赖；完成后 UE 线优先做 M2.2 Live 连接）。
+- Phase 12 UE 客户端 M2.2 Live 连接与真实 Run 验收，与 Phase 11 M3 并行。
 - Phase 11 M3 动态规则提案与导演审核，先于企业经济闭环落地。
 - 经济 M2 前端收尾（agent 详情资产卡 + 市场挂牌视图，消费 `GET /runs/{run_id}/market`），随后启动 M3（企业与雇佣）。
 - 经济 M2 落地后跑一轮带市场的观察 run：验证挂牌/成交是否自然出现，为 M4 对照积累基线。
