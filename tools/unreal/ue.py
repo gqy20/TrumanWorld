@@ -1,8 +1,10 @@
 """Windows UE5.9 自动化入口。资产命令复用 backend 的 uv 环境。"""
 
 import argparse
+import csv
 import json
 import math
+import statistics
 from datetime import datetime, timezone
 import re
 import time
@@ -245,6 +247,24 @@ def verify_replay(folder, frames):
     return data
 
 
+def tour_metrics(path):
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if [int(row["frame"]) for row in rows] != list(range(360)):
+        raise ValueError("incomplete camera route")
+    report = {}
+    for key in ("ms", "gpu_ms", "draws", "primitives", "texture_mib"):
+        values = sorted(float(row[key]) for row in rows)
+        if any(not math.isfinite(v) or v < 0 for v in values):
+            raise ValueError(f"invalid {key}")
+        report[key] = (
+            dict(median=statistics.median(values), p95=values[341]) if values[180] else None
+        )
+    if not report["ms"] or not report["draws"]:
+        raise ValueError("missing RHI frame statistics")
+    return report
+
+
 def blender_path():
     repo = ROOT.parents[1]
     blender = Path(os.getenv("BLENDER", repo / ".tools/blender/blender.exe"))
@@ -399,6 +419,48 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             "world": str(WORLD),
             "actors": len(json.loads(WORLD.read_text())["actors"]),
         }
+    if name == "tour":
+        script = ROOT / "Content/Python/prepare_tour.py"
+        execute(
+            "materials",
+            [*args, "-run=pythonscript", f"-script={script}", "-NullRHI"],
+            ["TW_MATERIALS_READY"],
+        )
+        report = {}
+        for variant in ("baseline", "ism", "lean"):
+            extra = ["-TWLean"] if variant != "baseline" else []
+            if variant == "lean":
+                extra += ["-TWMips", "-ExecCmds=r.Streaming.MipBias 1"]
+            markers = ["TW_TOUR_DONE samples=360 saved=1"]
+            if extra:
+                markers.append("TW_ISM instances=")
+            execute(
+                variant,
+                [
+                    *args,
+                    "/Game/Generated/Automation/Previews/CafeLOD",
+                    "-game",
+                    "-windowed",
+                    "-ForceRes",
+                    "-ResX=1920",
+                    "-ResY=1080",
+                    "-RenderOffscreen",
+                    "-NoVSync",
+                    "-TWTour",
+                    f"-TWEvidence={RUN.name}",
+                    *extra,
+                ],
+                markers,
+            )
+            report[variant] = tour_metrics(RUN / f"{variant}.csv")
+            if "missing usage flag InstancedStaticMeshes" in (RUN / f"{variant}.log").read_text(
+                encoding="utf-8", errors="replace"
+            ):
+                raise RuntimeError("ISM material fallback")
+            for i in range(5):
+                check_png(RUN / f"{variant}-{i}.png")
+        (RUN / "tour.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        return report
     if name in ("compare", "cafe", "lod"):
         from pbr import batch
         from props import PROPS
@@ -512,12 +574,22 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             "image": str(RUN / "PBR.png"),
             "report": str(RUN / "imported.json"),
         }
+    cafe_models = None
+    if name in ("live", "snapshot") and getattr(opts, "lod_run", None):
+        if not re.fullmatch(r"\d{8}T\d{6}-\d{6}Z", opts.lod_run):
+            raise ValueError("invalid LOD run")
+        manifest = json.loads(
+            (OUT / "runs" / opts.lod_run / "ue-lods.json").read_text(encoding="utf-8")
+        )
+        cafe_models = {
+            k: manifest[k]["mesh"] for k in ("coffee_machine", "cup", "tv", "plant", "chair")
+        }
     if name == "live":
         assets = [
             json.loads(path.read_text(encoding="utf-8"))
             for path in (snapshot.MAP, OUT / "models.json", OUT / "characters.json")
         ]
-        bridge = Live(opts.api, opts.run_id, RUN, assets, event, opts.duration)
+        bridge = Live(opts.api, opts.run_id, RUN, [*assets, cafe_models], event, opts.duration)
         bridge.poll()
         args.extend(
             [
@@ -531,6 +603,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             ]
         )
         markers = ["TW_LIVE_APPLIED"]
+        if cafe_models:
+            markers.append("TW_CAFE_CLEARANCE entrance=clear exit=clear counter=blocked")
         if opts.duration:
             args.append("-RenderOffscreen")
             markers.append("TW_LIVE_DONE")
@@ -642,7 +716,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                     OUT / "models.json",
                     OUT / "characters.json",
                 )
-            )
+            ),
+            cafe_models=cafe_models,
         )
         context = dict(
             simulation_run_id=scene["run"],
@@ -650,6 +725,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             map_content_hash=scene["map_content_hash"],
         )
         agents = sum(item["kind"] == "agent" for item in scene["items"])
+        if cafe_models:
+            markers.append("TW_CAFE_CLEARANCE entrance=clear exit=clear counter=blocked")
         places = len(scene["items"]) - agents
         event(
             "snapshot.plan",
@@ -702,10 +779,12 @@ def main():
             "compare",
             "cafe",
             "lod",
+            "tour",
         ),
     )
     global RUN, CURRENT
     parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
+    parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument(
         "--fixture",
         type=Path,

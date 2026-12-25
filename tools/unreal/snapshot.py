@@ -45,7 +45,86 @@ def index(rows):
     return result
 
 
-def project(snapshot, world, models, characters, *, allow_empty=False):
+def add_cafe(scene, snapshot, world, characters, meshes):
+    cafes = [i for i in scene["items"] if i["kind"] == "place" and i["interior"]]
+    if len(cafes) != 1:
+        raise ValueError("expected one cafe")
+    place = cafes[0]
+    x, y, _ = place["position"]
+    zones = {
+        z["id"]: centimeters(z["position"]) for z in world["zones"] if z["location_id"] == "cafe"
+    }
+    objects = {o["id"]: o["zone_id"] for o in world["interactables"] if o["zone_id"] in zones}
+    slots = {}
+    for s in world["interaction_slots"]:
+        if s["object_id"] not in objects:
+            continue
+        # Display offsets in cm. The two nearest simulation anchors are only 33 cm apart.
+        dx, dy, yaw = {
+            "slot:cafe:center-chair:sit": (60, -90, 180),
+            "slot:cafe:window-chair:sit": (60, -310, 0),
+            "slot:cafe:coffee-counter:queue-1": (-35, 136, -35),
+            "slot:cafe:coffee-counter:queue-2": (-110, 45, -35),
+            "slot:cafe:coffee-counter:service": (60, 175, 0),
+        }[s["id"]]
+        slots[s["id"]] = dict(
+            id=s["id"],
+            zone=objects[s["object_id"]],
+            kind=s["kind"],
+            position=[x + dx, y + dy, 3],
+            yaw=yaw,
+            owner="",
+        )
+    people = {i["id"]: i for i in scene["items"] if i["kind"] == "agent"}
+    agents = index(snapshot["agents"])
+    assigned = set()
+
+    def assign(slot, key, claim):
+        if key not in people or key in assigned or slot["owner"]:
+            raise ValueError(f"invalid cafe occupancy: {key}")
+        assigned.add(key)
+        if claim:
+            slot["owner"] = key
+        agent = agents[key]
+        if (agent.get("movement") or {}).get("state") or (agent.get("activity") or {}).get(
+            "status"
+        ) == "paused":
+            return
+        row = people[key]
+        action = {"service": "use_object", "sit": "sit", "queue": "queue"}[slot["kind"]]
+        pos = slot["position"].copy()
+        if action == "sit":
+            pos[2] -= 32
+        row.update(
+            seated=action == "sit",
+            logical_position=row["position"],
+            position=pos,
+            offset=0,
+            yaw=slot["yaw"],
+            action=action,
+            clip=characters[row["asset"]]["clips"][action],
+        )
+
+    waiting = []
+    for state in snapshot.get("object_states", []):
+        slot = slots.get(state["resource_id"])
+        if slot is None:
+            continue
+        for key in state["occupant_agent_ids"]:
+            assign(slot, key, True)
+        if slot["kind"] == "service":
+            waiting = state["queue_agent_ids"]
+    queue = [
+        s
+        for s in sorted(slots.values(), key=lambda s: s["id"])
+        if s["kind"] == "queue" and not s["owner"]
+    ]
+    for slot, key in zip(queue, (k for k in waiting if k not in assigned)):
+        assign(slot, key, False)
+    scene["cafe"] = dict(meshes=meshes, slots=list(slots.values()), entrance=zones["cafe.entrance"])
+
+
+def project(snapshot, world, models, characters, cafe_models=None, *, allow_empty=False):
     tick = snapshot["tick"]
     if type(tick) is not int or tick < 0:
         raise ValueError("tick 必须是非负整数")
@@ -76,6 +155,7 @@ def project(snapshot, world, models, characters, *, allow_empty=False):
             dict(
                 id=key,
                 kind="place",
+                interior=cafe_models is not None and place["type"] == "cafe",
                 asset=asset,
                 mesh=models[asset],
                 position=centimeters(place["position"]),
@@ -125,7 +205,7 @@ def project(snapshot, world, models, characters, *, allow_empty=False):
         if start == end:
             raise ValueError(f"零长道路: {a['id']}")
         roads.append(dict(start=start, end=end))
-    return dict(
+    scene = dict(
         run=run,
         tick=tick,
         map_id=world["map_id"],
@@ -133,3 +213,6 @@ def project(snapshot, world, models, characters, *, allow_empty=False):
         items=items,
         roads=roads,
     )
+    if cafe_models is not None:
+        add_cafe(scene, snapshot, world, characters, cafe_models)
+    return scene

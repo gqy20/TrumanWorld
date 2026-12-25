@@ -42,6 +42,42 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan()
 
+    def test_cafe_claim_queue_release_and_motion(self):
+        a, b, c = self.source["agents"][:3]
+        for person in (a, b, c):
+            self.characters[person["config_id"]]["clips"].update(sit="sit", queue="queue")
+        seat = dict(resource_id="slot:cafe:center-chair:sit", occupant_agent_ids=[a["id"]])
+        service = dict(
+            resource_id="slot:cafe:coffee-counter:service",
+            occupant_agent_ids=[],
+            queue_agent_ids=[b["id"], c["id"]],
+        )
+        self.source["object_states"] = [seat, service]
+
+        def plan():
+            return project(
+                self.source,
+                self.map,
+                {v: v for v in VISUALS.values()},
+                self.characters,
+                {},
+            )
+
+        scene = plan()
+        slots = scene["cafe"]["slots"]
+        self.assertEqual(len(slots), 5)
+        self.assertEqual([s["owner"] for s in slots if s["owner"]], [a["id"]])
+        people = {i["id"]: i for i in scene["items"] if i["kind"] == "agent"}
+        self.assertEqual(people[a["id"]]["action"], "sit")
+        self.assertEqual(people[b["id"]]["action"], "queue")
+        self.assertNotEqual(people[b["id"]]["position"], people[c["id"]]["position"])
+        seat["occupant_agent_ids"].append(c["id"])
+        with self.assertRaises(ValueError):
+            plan()
+        seat["occupant_agent_ids"].clear()
+        a["movement"] = {"state": "in_transit"}
+        self.assertEqual(next(i for i in plan()["items"] if i["id"] == a["id"])["action"], "walk")
+
     def test_invalid_coordinate(self):
         self.source["agents"][0]["position_meters"] = [1, 2, float("nan")]
         with self.assertRaises(ValueError):

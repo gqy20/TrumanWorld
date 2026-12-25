@@ -35,6 +35,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py check
 |`tripo`|只读余额与 dry-run，或在本地登记已有任务。|
 |`pbr`|验证本地静态 GLB，导入、重载预览关卡并截图。|
 |`live`|只读观察一个真实 Run，需传 `--run-id UUID`。独立命令，不包含在 check 中。|
+| `tour` | 在 `lod` 后对比三组咖啡馆渲染指标。独立命令，需要图形设备。 |
 |`logs`|读取最新的 `events.jsonl`，用 `logs --run-id <ID>` 指定历史执行|
 
 ## 模型来源与导入边界
@@ -188,3 +189,33 @@ uv run --project backend --no-sync python tools/unreal/ue.py lod --folder unreal
 UE 在 `/Game/Generated/Automation/LOD/` 单独导入关闭 Nanite 的原版与优化版，避免把 Nanite 回退网格当作 LOD0。使用报告中的 Level0 资产，内含三个级别，共用一个原始 PBR 材质槽。屏幕尺寸阈值 1.0、0.22、0.08 是咖啡馆预览初值。命令会重建同名预览地图。
 
 每次运行的 `lods.json` 记录文件哈希及导出面数，`ue-lods.json` 记录 UE 读回面数、资产路径及切换阈值。LodGrid.png 按行固定原版和各级别。Cafe / CafeLOD、Counter / CounterLOD 分别为同机位原版及自动选择 LOD 的场景。离屏静帧用于目视验收，实际帧耗时需另做目标硬件测试。
+
+## 咖啡馆性能对照
+
+先执行 `build` 和 `lod`，再运行 `uv run --project backend --no-sync python tools/unreal/ue.py tour`。命令会为 CafeLOD 中的生成材质保存实例化支持标记。每组独立启动 UE，在 1920×1080 离屏关闭垂直同步，预热 120 帧后沿全景到柜台的路线采样 360 帧。采样结束后另取五个机位截图。运行目录保留逐帧 CSV、日志、PNG 与 `tour.json`。若出现实例化材质回退，整轮作废。
+
+RTX 4060 Laptop GPU（8188 MiB）单轮结果如下。帧间隔由游戏线程计时，GPU 耗时、绘制调用和纹理分配来自 RHI。最后一列为另行以 `nvidia-smi` 每 500 毫秒采集的整卡占用，按各组 READY 至 DONE 窗口取中位数，包含其他进程。
+
+| 组别 | 帧间隔中位 / P95 (ms) | GPU 中位 (ms) | 绘制调用中位 | 纹理中位 (MiB) | 整卡中位 (MiB) |
+|---|---:|---:|---:|---:|---:|
+| baseline 原布局 | 5.90 / 6.80 | 5.68 | 112 | 341 | 674 |
+| ism 同网格同材质合批 | 5.96 / 6.66 | 5.71 | 98 | 351 | 658 |
+| lean 合批并设置 r.Streaming.MipBias 1 | 6.00 / 6.74 | 5.73 | 98 | 351 | 658 |
+
+实例化将 281 个重复对象合为 14 批，绘制调用减少 12.5%。五个机位未发现明显轮廓突变或柜台遮挡，抽样无法排除帧间闪烁。帧耗时差异较小，贴图偏移没有额外节省显存，保留默认贴图。结果只适用于这个预览场景。
+
+## 咖啡馆街区接入
+
+在完成角色、街区和 LOD 导入后，用本机 `lod` 输出的运行目录名替换下方变量。省略 `--lod-run` 仍使用全街区剖面，默认检查不依赖本地 Tripo 资产。
+
+```powershell
+$lod = "20261225T170627-312798Z"
+uv run --project backend --no-sync python tools/unreal/ue.py snapshot --lod-run $lod
+uv run --project backend --no-sync python tools/unreal/ue.py live --lod-run $lod --run-id $runId --duration 30
+```
+
+按地点类型只替换咖啡馆。入口来自 `cafe.entrance`，两张椅子对应 `cafe.seating`，两处排队位和一个服务位对应 `cafe.counter`。最近的两个逻辑槽位仅相距约 33 cm，室内采用独立显示偏移，保留原始逻辑坐标。UE 不写回仿真。
+
+- 从 `object_states.occupant_agent_ids` 同步 Smart Object 占用。换人时先释放旧槽位，再占用新槽位。候队名单只决定空闲排队位的展示。检查 `TW_SLOT`、`TW_OCCUPIED` 和 `TW_RELEASE`。
+- 坐姿固定到动画末帧，起身时恢复正常播放。入口用半径 32 cm、半高 88 cm 的胶囊体双向扫掠，并验证柜台阻挡。检查 `TW_CAFE_CLEARANCE`。角色仍按快照移动，连续避障归入 M3。
+- 满员、进出与换座用受控快照序列验证。真实 Run 单独检查 `TW_LIVE_APPLIED` 的 tick、请求 ID 和居民数，短时观察可能没有自然换座。

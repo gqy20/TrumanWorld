@@ -59,6 +59,11 @@ void ASandboxGameMode::StartPlay()
         UE_LOG(LogTrumanWorld, Display, TEXT("TW_SANDBOX_READY map=%s camera=%s"),
                *GetWorld()->GetMapName(), *It->GetName());
 #if !UE_BUILD_SHIPPING
+        if (FParse::Param(FCommandLine::Get(), TEXT("TWTour")))
+        {
+            StartTour(*It);
+            return;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("TWCapture")))
         {
             FTimerHandle Timer;

@@ -9,6 +9,8 @@
     }
   ],
   "Plugins": [
+    { "Name": "SmartObjects", "Enabled": true },
+    { "Name": "WorldConditions", "Enabled": true },
     { "Name": "AndroidFileServer", "Enabled": false },
     {
       "Name": "PythonScriptPlugin",

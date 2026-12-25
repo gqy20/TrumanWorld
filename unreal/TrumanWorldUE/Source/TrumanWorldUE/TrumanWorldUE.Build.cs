@@ -5,6 +5,7 @@ public class TrumanWorldUE : ModuleRules
     public TrumanWorldUE(ReadOnlyTargetRules target) : base(target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-        PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json" });
+        PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "SmartObjectsModule" });
+        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "GameplayTags", "WorldConditions" });
     }
 }

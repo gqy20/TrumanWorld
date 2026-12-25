@@ -10,6 +10,18 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_camera_route_requires_every_frame(self):
+        path = ue.OUT / "frames.csv"
+        header = "frame,ms,gpu_ms,draws,primitives,texture_mib\n"
+        rows = [f"{i},{i + 1},0,100,200,300\n" for i in range(360)]
+        path.write_text(header + "".join(rows))
+        metrics = ue.tour_metrics(path)
+        self.assertEqual(metrics["ms"], {"median": 180.5, "p95": 342})
+        self.assertIsNone(metrics["gpu_ms"])
+        path.write_text(header + "".join(rows[:-1]))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            ue.tour_metrics(path)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

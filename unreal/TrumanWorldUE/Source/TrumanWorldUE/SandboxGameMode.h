@@ -3,10 +3,19 @@
 #include "CoreMinimal.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/GameModeBase.h"
+#include "SmartObjectDefinition.h"
+#include "SmartObjectTypes.h"
+#include "SmartObjectRuntime.h"
 #include "SandboxGameMode.generated.h"
 
 class ASkeletalMeshActor;
 class UAnimSequence;
+
+UCLASS()
+class UTrumanSlotBehavior : public USmartObjectBehaviorDefinition
+{
+    GENERATED_BODY()
+};
 
 UCLASS()
 class ASandboxGameMode : public AGameModeBase
@@ -21,6 +30,7 @@ class ASandboxGameMode : public AGameModeBase
         FString ClipPath;
         UAnimSequence *Clip = nullptr;
         bool bPaused = false;
+        bool bSeated = false;
     };
 
     struct FReplayFrame
@@ -31,6 +41,14 @@ class ASandboxGameMode : public AGameModeBase
     };
 
     static FString EvidenceDir();
+    void StartTour(class ACameraActor *Camera);
+    bool SyncCafe(const TSharedPtr<FJsonObject> &Data);
+    bool BuildCafe(const TSharedPtr<FJsonObject> &Cafe, FVector Center);
+    TMap<FString, FSmartObjectSlotHandle> CafeSlots;
+    TMap<FString, FSmartObjectClaimHandle> CafeClaims;
+    TMap<FString, FString> CafeOwners;
+    UPROPERTY()
+    TObjectPtr<USmartObjectDefinition> CafeDefinition;
     void ApplyWorldFrame(int32 Tick, const TMap<FString, FWorldAgentState> &Agents);
     bool ReadScene(const FString &RelativePath, TSharedPtr<FJsonObject> &OutScene) const;
     bool BuildWorld(const TSharedPtr<FJsonObject> &Scene,

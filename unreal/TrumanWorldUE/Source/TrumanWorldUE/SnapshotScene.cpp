@@ -1,4 +1,5 @@
 #include "SandboxGameMode.h"
+#include "SmartObjectSubsystem.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -43,6 +44,156 @@ template <typename T> T *GeneratedAsset(const FString &Path, const TCHAR *Folder
     return LoadObject<T>(nullptr, *Path);
 }
 } // namespace
+
+bool ASandboxGameMode::BuildCafe(const FRow &Cafe, FVector Center)
+{
+    const auto &Meshes = Cafe->GetObjectField(TEXT("meshes"));
+#if WITH_EDITOR
+    for (const auto &Pair : Meshes->Values)
+        if (!GeneratedAsset<UStaticMesh>(Pair.Value->AsString(), TEXT("LOD/")))
+            return false;
+    for (const TCHAR *Name : {TEXT("Oak"), TEXT("Paper"), TEXT("Pine"), TEXT("Sand")})
+        if (!GeneratedAsset<UMaterialInterface>(
+            FString::Printf(TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Name, Name),
+            TEXT("Previews/")))
+            return false;
+    FAssetCompilingManager::Get().FinishAllCompilation();
+#endif
+    auto Spawn = [this](UStaticMesh *Mesh, FVector P, double Yaw, FVector Scale) {
+        auto *Actor = GetWorld()->SpawnActor<AStaticMeshActor>(P, FRotator(0, Yaw, 0));
+        auto *C = Actor->GetStaticMeshComponent();
+        C->SetMobility(EComponentMobility::Movable);
+        C->SetStaticMesh(Mesh);
+        C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        Actor->SetActorScale3D(Scale);
+        return C;
+    };
+    auto Prop = [&](const TCHAR *Key, FVector P, double Height, double Yaw) {
+        auto *Mesh = GeneratedAsset<UStaticMesh>(Meshes->GetStringField(Key), TEXT("LOD/"));
+        if (!Mesh || Mesh->GetBoundingBox().GetSize().Z <= 0)
+            return false;
+        auto Box = Mesh->GetBoundingBox();
+        double Scale = Height / Box.GetSize().Z;
+        auto Pivot = Box.GetCenter();
+        Pivot.Z = Box.Min.Z;
+        Spawn(Mesh, P - FRotator(0,Yaw,0).RotateVector(Pivot) * Scale, Yaw, FVector(Scale));
+        return true;
+    };
+    auto *Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    auto Box = [&](FVector P, FVector Size, FString Color) {
+        auto *C = Spawn(Cube, Center + P, 0, Size / 100.);
+        auto *Mat = GeneratedAsset<UMaterialInterface>(
+            FString::Printf(TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), *Color, *Color),
+            TEXT("Previews/"));
+        if (Mat)
+            C->SetMaterial(0, Mat);
+    };
+    Box({0,-50,0}, {510,760,6}, TEXT("Oak"));
+    Box({250,-50,118}, {10,760,236}, TEXT("Pine"));
+    Box({0,-425,46}, {500,10,92}, TEXT("Paper"));
+    Box({105,255,50}, {230,74,100}, TEXT("Pine"));
+    Box({105,255,103}, {240,80,6}, TEXT("Sand"));
+    Box({60,-200,39}, {80,80,78}, TEXT("Oak"));
+    for (const auto &Value : Cafe->GetArrayField(TEXT("slots")))
+    {
+        auto Row = Value->AsObject();
+        FVector P;
+        if (Row->GetStringField(TEXT("kind")) == TEXT("sit") &&
+            (!ReadPoint(Row, TEXT("position"), P) ||
+             !Prop(TEXT("chair"), P, 91, Row->GetNumberField(TEXT("yaw")))))
+            return false;
+    }
+    FVector Entry;
+    if (!ReadPoint(Cafe, TEXT("entrance"), Entry))
+        return false;
+    const FVector Outside = Entry + FVector(-210,0,95);
+    const FVector Inside = Center + FVector(0,0,95);
+    auto Blocked = [&](FVector A, FVector B) {
+        return GetWorld()->SweepTestByChannel(A, B, FQuat::Identity, ECC_Visibility,
+                                               FCollisionShape::MakeCapsule(32, 88));
+    };
+    if (Blocked(Outside, Inside) || Blocked(Inside, Outside) ||
+        !Blocked(Inside, Inside + FVector(0,255,0)))
+    {
+        UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_CAFE_CLEARANCE_FAILED"));
+        return false;
+    }
+    UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_CAFE_CLEARANCE entrance=clear exit=clear counter=blocked"));
+    return Prop(TEXT("tv"), Center + FVector(223,-100,135), 60, 180) &&
+           Prop(TEXT("plant"), Center + FVector(-210,-380,3), 95, 0) &&
+           Prop(TEXT("coffee_machine"), Center + FVector(15,250,106), 54, 0) &&
+           Prop(TEXT("cup"), Center + FVector(58,240,106), 10, 0) &&
+           Prop(TEXT("cup"), Center + FVector(59,-200,78), 10, 0);
+}
+
+bool ASandboxGameMode::SyncCafe(const FRow &Data)
+{
+    const FRow *Cafe = nullptr;
+    if (!Data->TryGetObjectField(TEXT("cafe"), Cafe))
+        return !CafeDefinition;
+    auto *System = GetWorld()->GetSubsystem<USmartObjectSubsystem>();
+    const auto &Rows = (*Cafe)->GetArrayField(TEXT("slots"));
+    if (!System || Rows.IsEmpty())
+        return false;
+    if (!CafeDefinition)
+    {
+        CafeDefinition = NewObject<USmartObjectDefinition>(this);
+        for (const auto &Value : Rows)
+        {
+            auto Row = Value->AsObject();
+            FVector P;
+            if (!ReadPoint(Row, TEXT("position"), P))
+                return false;
+            auto &Slot = CafeDefinition->DebugAddSlot();
+            Slot.Offset = FVector3f(P);
+            Slot.Rotation = FRotator3f(0, Row->GetNumberField(TEXT("yaw")), 0);
+            Slot.BehaviorDefinitions.Add(NewObject<UTrumanSlotBehavior>(CafeDefinition));
+        }
+        auto Handle = System->CreateSmartObject(*CafeDefinition, FTransform::Identity, FConstStructView());
+        TArray<FSmartObjectSlotHandle> Handles;
+        System->GetAllSlots(Handle, Handles);
+        if (Handles.Num() != Rows.Num())
+            return false;
+        for (int32 I = 0; I < Handles.Num(); ++I)
+        {
+            auto Row = Rows[I]->AsObject();
+            FString Id = Row->GetStringField(TEXT("id"));
+            CafeSlots.Add(Id, Handles[I]);
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_SLOT id=%s zone=%s"), *Id,
+                   *Row->GetStringField(TEXT("zone")));
+        }
+    }
+    TMap<FString, FString> Next;
+    for (const auto &Value : Rows)
+    {
+        auto Row = Value->AsObject();
+        FString Id = Row->GetStringField(TEXT("id"));
+        FString AgentId = Row->GetStringField(TEXT("owner"));
+        if (!CafeSlots.Contains(Id))
+            return false;
+        if (!AgentId.IsEmpty())
+            Next.Add(Id, AgentId);
+    }
+    for (const auto &Pair : CafeOwners)
+        if (Next.FindRef(Pair.Key) != Pair.Value)
+        {
+            if (!System->MarkSlotAsFree(CafeClaims.FindChecked(Pair.Key)))
+                return false;
+            CafeClaims.Remove(Pair.Key);
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_RELEASE slot=%s agent=%s"), *Pair.Key, *Pair.Value);
+        }
+    for (const auto &Pair : Next)
+        if (!CafeClaims.Contains(Pair.Key))
+        {
+            auto Claim = System->MarkSlotAsClaimed(CafeSlots.FindChecked(Pair.Key), ESmartObjectClaimPriority::Normal);
+            if (!Claim.IsValid() || !System->MarkSlotAsOccupied(Claim, UTrumanSlotBehavior::StaticClass()))
+                return false;
+            CafeClaims.Add(Pair.Key, Claim);
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_OCCUPIED slot=%s agent=%s"), *Pair.Key, *Pair.Value);
+        }
+    CafeOwners = MoveTemp(Next);
+    return true;
+}
 
 FString ASandboxGameMode::EvidenceDir()
 {
@@ -112,6 +263,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         Strip->SetActorScale3D(FVector((B - A).Size() / 100 + 1, 1.6, 0.01));
         Strip->GetStaticMeshComponent()->SetMaterial(0, Road);
     }
+    if (!SyncCafe(Data))
+        return false;
     int32 Agents = 0;
     for (const auto &Value : *Items)
     {
@@ -122,11 +275,21 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         FString Id = Row->GetStringField(TEXT("id"));
         FString MeshPath = Row->GetStringField(TEXT("mesh"));
         FString Kind = Row->GetStringField(TEXT("kind"));
+        FVector Logical = Pos;
+        if (Row->HasField(TEXT("logical_position")) && !ReadPoint(Row, TEXT("logical_position"), Logical))
+            return false;
         UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_ENTITY tick=%d id=%s kind=%s logical_cm=%s mesh=%s"),
-               Tick, *Id, *Kind, *Pos.ToString(), *MeshPath);
+               Tick, *Id, *Kind, *Logical.ToString(), *MeshPath);
         AActor *Actor = nullptr;
         if (Kind == TEXT("place"))
         {
+            bool Interior = false;
+            if (Row->TryGetBoolField(TEXT("interior"), Interior) && Interior)
+            {
+                if (!BuildCafe(Data->GetObjectField(TEXT("cafe")), Pos))
+                    return false;
+                continue;
+            }
             auto *Mesh = GeneratedAsset<UStaticMesh>(MeshPath, TEXT("Models/"));
             if (!Mesh)
                 return false;
@@ -159,6 +322,12 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Component->SetSkeletalMeshAsset(Mesh);
             Component->PlayAnimation(Clip, true);
+            bool Seated = false;
+            if (Row->TryGetBoolField(TEXT("seated"), Seated) && Seated)
+            {
+                Component->SetPosition(Clip->GetPlayLength() - 0.001f, false);
+                Component->bPauseAnims = true;
+            }
             if (Row->GetBoolField(TEXT("paused")))
                 Component->Stop();
             UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_POSE tick=%d id=%s clip=%s playing=%d"), Tick,
@@ -183,6 +352,20 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     Sun->GetLightComponent()->SetIntensity(4.f);
     auto *Camera = World->SpawnActor<ACameraActor>(FVector(-1900, 0, 2450), FRotator(-45, 0, 0));
     Camera->Tags.Add(TEXT("sandbox_camera"));
+    if (CafeDefinition)
+    {
+        FVector Entry;
+        if (!ReadPoint(Data->GetObjectField(TEXT("cafe")), TEXT("entrance"), Entry))
+            return false;
+        Camera->SetActorLocationAndRotation(Entry + FVector(-430,90,465), FRotator(-37,-14,0));
+        for (auto Rot : {FRotator(-15,-55,0), FRotator(-35,170,0), FRotator(35,0,0)})
+        {
+            auto *Fill = World->SpawnActor<ADirectionalLight>(Entry, Rot);
+            Fill->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+            Fill->GetLightComponent()->SetCastShadows(false);
+            Fill->GetLightComponent()->SetIntensity(1.6f);
+        }
+    }
     UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_WORLD_BUILT tick=%d agents=%d places=%d roads=%d"), Tick,
            Agents, Items->Num() - Agents, Roads->Num());
     return true;
@@ -287,6 +470,12 @@ void ASandboxGameMode::ApplyAgentClip(ASkeletalMeshActor &Actor, const FWorldAge
         UE_LOG(LogTrumanReplay, Display, TEXT("TW_AGENT_TRANSITION tick=%d id=%s from=%s to=%s"), Tick,
                *Id, *GetNameSafe(Current), *State.ClipPath);
         Component->PlayAnimation(State.Clip, true);
+    }
+    if (State.bSeated)
+    {
+        Component->SetPosition(State.Clip->GetPlayLength() - 0.001f, false);
+        Component->bPauseAnims = true;
+        return;
     }
     if (bShouldPlay != Component->IsPlaying())
     {
@@ -414,6 +603,8 @@ bool ASandboxGameMode::ConsumeLive()
     const int32 Tick = Data->GetIntegerField(TEXT("tick"));
     if (Tick < LiveTick)
         return false;
+    if (LiveTick >= 0 && !SyncCafe(Data))
+        return false;
     if (LiveTick < 0)
     {
         TMap<FString, ASkeletalMeshActor *> Initial;
@@ -437,6 +628,7 @@ bool ASandboxGameMode::ConsumeLive()
         auto *Mesh = GeneratedAsset<USkeletalMesh>(Row->GetStringField(TEXT("mesh")), TEXT("Characters/"));
         FWorldAgentState State;
         State.Action = Row->GetStringField(TEXT("action"));
+        Row->TryGetBoolField(TEXT("seated"), State.bSeated);
         State.ClipPath = Row->GetStringField(TEXT("clip"));
         State.Clip = GeneratedAsset<UAnimSequence>(State.ClipPath, TEXT("Characters/"));
         if (!Mesh || !State.Clip || Mesh->GetSkeleton() != State.Clip->GetSkeleton() ||
@@ -479,10 +671,15 @@ bool ASandboxGameMode::ConsumeLive()
             Slot = Avatar;
         }
         auto *Component = Slot->GetSkeletalMeshComponent();
+        const bool SeatChange = State.bSeated || Component->ComponentHasTag(TEXT("cafe_seated"));
+        if (State.bSeated)
+            Component->ComponentTags.AddUnique(TEXT("cafe_seated"));
+        else
+            Component->ComponentTags.Remove(TEXT("cafe_seated"));
         Component->bPauseAnims = Status != TEXT("running");
         Component->GlobalAnimRateScale = Speed;
         LiveTarget.Add(Pair.Key, State.Position);
-        if (Status == TEXT("running") && Tick == LiveTick + 1 && LiveTick >= 0 && !State.bPaused)
+        if (!SeatChange && Status == TEXT("running") && Tick == LiveTick + 1 && LiveTick >= 0 && !State.bPaused)
             State.Position = Slot->GetActorLocation();
         LiveStart.Add(Pair.Key, State.Position);
         LiveExpected.Add(Pair.Key, State.Position);

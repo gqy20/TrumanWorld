@@ -9,6 +9,8 @@
 ## [Unreleased]
 
 ### Added
+- UE5 M2.4 的 [咖啡馆街区接入](docs/engineering/UNREAL_AUTOMATION.md#咖啡馆街区接入) 支持在快照与实时观察中用 `--lod-run` 启用五件道具和五个 Smart Object 槽位。后端决定占用，UE 负责展示、释放与入口碰撞检查。
+- UE5 M2.3E 新增 [咖啡馆性能对照](docs/engineering/UNREAL_AUTOMATION.md#咖啡馆性能对照)。`tour` 记录三组固定路线的逐帧指标与同机位截图。实例化减少了绘制调用，未观察到降低贴图等级带来的额外显存收益。
 - UE5 M2.3D 新增 [Blender 减面与 UE LOD 对照](docs/engineering/UNREAL_AUTOMATION.md#道具减面与-lod)。五件道具各生成三级网格，复用原始 PBR 贴图。关闭 Nanite 后校验 UE 读回面数、材质与 UV，输出固定级别对照图及咖啡馆双机位前后截图。每件各取一份，原版共 122,998 个三角面，LOD0、LOD1、LOD2 分别为 30,498、15,248、7,622。
 - UE5 M2.3C 新增 [咖啡机四组对照和咖啡馆独立预览](docs/engineering/UNREAL_AUTOMATION.md#本地批量复验)。`compare` 与 `cafe` 支持本地 GLB 校验、批内去重及可选 Studio 任务记录核对。五件 H3.5 道具合计 300 Studio 积分，另三组 P2.0 对照共 145 分，含两次试用。
 - 动态规则 M1–M2 增加提案、覆盖规则和审计记录的生命周期管理。按 run 合并生效规则，裁决结果包含 `matched_overlay_ids`，支持过期、撤销与事务回滚。
