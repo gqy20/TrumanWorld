@@ -106,7 +106,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runI
 默认 `--api http://127.0.0.1:18080/api`。CLI 只发 GET，不启动或推进仿真。交互模式关闭窗口即可退出；切换 Run 时退出并用新 UUID 重启。CLI 和 UE 需在同机运行，当前不支持需凭据的后端或独立打包运行。
 
 - Python 每约一秒请求一次世界快照，沿用 snapshot 投影与本地角色清单。只将表现数据原子发布到本轮 `live.json`。UE 应用成功后删除该文件，消费前不覆盖。首帧等待上限 120 秒，之后每帧 15 秒。
-- 完全重复的投影只记接收事件。同 tick 的状态、倍速或成员变化仍会应用。连续 tick 在 1 秒内插值位置，跳帧直接同步。全局暂停冻结动画，单人移动暂停仍可交谈。
+- 完全重复的投影只记接收事件。同 tick 的状态、倍速或成员变化仍会应用。首次加载按快照落位，之后按[居民寻路与动作过渡](#居民寻路与动作过渡)追踪最新位置。全局暂停冻结动画，单人移动暂停仍可交谈。
 - 首次连接失败退出；建连后网络错误、429、5xx 或旧帧触发过期提示并保留画面，按 1/2/4/8 秒退避。恢复后重发完整投影。Run、地图哈希、路网、地点或资产不兼容时终止。离屏计时结束仍断线判失败。
 - 在 Web 暂停、调整倍速、恢复，并短时中断连接。按 request_id 核对 `live.received` 与 `TW_LIVE_APPLIED`，按 tick 和 agent_id 核对动画。检查 `TW_LIVE_CONNECTION` 的 stale 从 1 恢复到 0。静止的 Run 也可通过离屏截图检查，验收世界推进时须另确认 tick 增长。
 
@@ -217,5 +217,19 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --lod-run $lod
 按地点类型只替换咖啡馆。入口来自 `cafe.entrance`，两张椅子对应 `cafe.seating`，两处排队位和一个服务位对应 `cafe.counter`。最近的两个逻辑槽位仅相距约 33 cm，室内采用独立显示偏移，保留原始逻辑坐标。UE 不写回仿真。
 
 - 从 `object_states.occupant_agent_ids` 同步 Smart Object 占用。换人时先释放旧槽位，再占用新槽位。候队名单只决定空闲排队位的展示。检查 `TW_SLOT`、`TW_OCCUPIED` 和 `TW_RELEASE`。
-- 坐姿固定到动画末帧，起身时恢复正常播放。入口用半径 32 cm、半高 88 cm 的胶囊体双向扫掠，并验证柜台阻挡。检查 `TW_CAFE_CLEARANCE`。角色仍按快照移动，连续避障归入 M3。
+- 静态快照将坐姿固定到动画末帧。入口用半径 32 cm、半高 88 cm 的胶囊体双向扫掠，并验证柜台阻挡。检查 `TW_CAFE_CLEARANCE`。
 - 满员、进出与换座用受控快照序列验证。真实 Run 单独检查 `TW_LIVE_APPLIED` 的 tick、请求 ID 和居民数，短时观察可能没有自然换座。
+
+## 居民寻路与动作过渡
+
+运行 `build` 后使用 `live`。从街区观察时可省略 `--lod-run`。本地咖啡馆验收沿用上节变量。
+
+```powershell
+uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runId --lod-run $lod --duration 20 --film
+```
+
+`--film` 仅支持 1 至 60 秒的离屏观察。运行目录下的 `Motion0000.png` 起为连续画面，每秒最多 15 张。同步截图会降低帧率，合成时应按实际时间间隔播放。性能测试请关闭录制。
+
+1. UE 使用建筑和家具在地面的投影构造障碍。更新目的地时先检查直线，在需要绕行时用 Dijkstra 搜索可见拐点。桌子、墙、柜台按角色半径 32 cm 留出间距。出发和到达所用的椅子允许靠近。查看 `TW_PATH` 的 segments 和 `TW_ARRIVED` 的位置。
+2. 居民以每仿真秒 145 cm 行走，按每周期 104 cm 驱动步态，转身限速 360 度/秒。不同动作在 0.2 秒内混合骨骼姿态。坐下和起身分别正放、倒放坐姿片段，身体同步下移或上移 32 cm。用 `TW_MOTION` 核对动作切换。
+3. 跳帧时从当前画面位置重新规划。移动速度有限，画面可能滞后于后端。无法规划时记录 `TW_PATH_BLOCKED` 并校准到快照位置。此版本仅处理静态障碍，居民之间尚未互相避让。历史 `replay` 仍使用原来的确定性插值。

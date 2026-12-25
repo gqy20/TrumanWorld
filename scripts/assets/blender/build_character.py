@@ -602,7 +602,7 @@ def validate_scene(armature: Any) -> dict[str, int]:
     }
 
 
-def export_glb(path: Path) -> None:
+def export_glb(path: Path, *, morphs: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     result = bpy.ops.export_scene.gltf(
         filepath=str(path),
@@ -618,7 +618,7 @@ def export_glb(path: Path) -> None:
         export_animations=True,
         export_animation_mode="ACTIONS",
         export_skins=True,
-        export_morph=False,
+        export_morph=morphs,
     )
     if result != {"FINISHED"} or not path.is_file() or path.stat().st_size == 0:
         raise RuntimeError(f"glTF export failed: {path}")

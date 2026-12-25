@@ -48,6 +48,12 @@ class Live:
         ):
             raise ValueError("无效的运行状态或倍速")
         scene = snapshot.project(data, *self.assets, allow_empty=True)
+        for row in scene["items"]:
+            if row["kind"] == "agent":
+                clips = self.assets[2][row["asset"]]["clips"]
+                row["walk_clip"] = clips["walk"]
+                if row["action"] == "walk":
+                    row["clip"] = clips["idle"]
         if len(scene["items"]) > 512 or len(scene["roads"]) > 2048 or scene["tick"] > 2147483647:
             raise ValueError("超出 UE 场景限制")
         scene.update(status=status, speed=speed)

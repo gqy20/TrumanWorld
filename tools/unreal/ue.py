@@ -83,7 +83,7 @@ def diagnostic(line):
         fields["engine_time"] = stamp[1]
     for key, value in re.findall(r"(\w+)=(\S+)", line[match.end() :]):
         if (
-            key in ("tick", "index", "playing", "stale", "agents", "frames")
+            key in ("tick", "index", "playing", "stale", "agents", "frames", "segments")
             and value.isdecimal()
         ):
             fields[key] = int(value)
@@ -95,7 +95,9 @@ def diagnostic(line):
             fields[
                 "agent_id"
                 if key == "id"
-                and match[1].startswith(("TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_"))
+                and match[1].startswith(
+                    ("TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_", "TW_PATH", "TW_MOTION", "TW_ARRIVED")
+                )
                 else key
             ] = value
     return fields
@@ -584,12 +586,19 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         cafe_models = {
             k: manifest[k]["mesh"] for k in ("coffee_machine", "cup", "tv", "plant", "chair")
         }
+    if name in ("live","snapshot"):
+        characters = json.loads((OUT / "characters.json").read_text(encoding="utf-8"))
+        if getattr(opts, "alice_sample", False):
+            sample = json.loads((OUT / "Alice-C/optimized/imported.json").read_text(encoding="utf-8"))
+            if set(sample["clips"]) != set(characters["alice"]["clips"]):
+                raise ValueError("Alice C 动作清单不匹配")
+            characters["alice"] = sample
     if name == "live":
         assets = [
             json.loads(path.read_text(encoding="utf-8"))
-            for path in (snapshot.MAP, OUT / "models.json", OUT / "characters.json")
+            for path in (snapshot.MAP, OUT / "models.json")
         ]
-        bridge = Live(opts.api, opts.run_id, RUN, [*assets, cafe_models], event, opts.duration)
+        bridge = Live(opts.api, opts.run_id, RUN, [*assets, characters, cafe_models], event, opts.duration)
         bridge.poll()
         args.extend(
             [
@@ -603,6 +612,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             ]
         )
         markers = ["TW_LIVE_APPLIED"]
+        if opts.film:
+            args.append("-TWFilm")
         if cafe_models:
             markers.append("TW_CAFE_CLEARANCE entrance=clear exit=clear counter=blocked")
         if opts.duration:
@@ -623,6 +634,13 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         if opts.duration:
             check_png(RUN / "Live.png")
             result["image"] = str(RUN / "Live.png")
+        if opts.film:
+            frames = sorted(RUN.glob("Motion*.png"))
+            if not frames:
+                raise RuntimeError("未采集到动作帧")
+            check_png(frames[0])
+            check_png(frames[-1])
+            result["motion_frames"] = len(frames)
         return result
     if name == "replay":
         scene, warnings = replay.timeline(
@@ -714,9 +732,9 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                     fixture,
                     snapshot.MAP,
                     OUT / "models.json",
-                    OUT / "characters.json",
                 )
             ),
+            characters,
             cafe_models=cafe_models,
         )
         context = dict(
@@ -785,6 +803,8 @@ def main():
     global RUN, CURRENT
     parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
+    parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
+    parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")
     parser.add_argument(
         "--fixture",
         type=Path,
@@ -818,6 +838,8 @@ def main():
             parser.error("登记候选需要 --task-id")
         if opts.task_id and (opts.references or opts.budget != 200):
             parser.error("登记已有任务与计划参数不可混用")
+    if opts.film and (opts.command != "live" or not 1 <= opts.duration <= 60):
+        parser.error("--film 需要 live 和 1 至 60 秒的 --duration")
     if opts.command == "live" and (not opts.run_id or opts.duration < 0):
         parser.error("live 需要 --run-id UUID，--duration 不能为负")
     command = opts.command

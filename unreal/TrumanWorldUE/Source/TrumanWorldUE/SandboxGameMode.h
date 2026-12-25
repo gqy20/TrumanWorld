@@ -57,8 +57,11 @@ class ASandboxGameMode : public AGameModeBase
     bool ConsumeLive();
     void StepLive();
     FTimerHandle LiveTimer;
-    TMap<FString, FVector> LiveStart, LiveTarget, LiveExpected;
-    double LiveElapsed = 0;
+    TArray<FBox> Footprints;
+    TArray<FVector> Chairs;
+    float MotionRate = 0;
+    int32 FilmFrame = 0;
+    bool bFilm = false;
     int32 LiveTick = -1;
     int32 LiveStep = 0;
     bool bLiveStale = false;

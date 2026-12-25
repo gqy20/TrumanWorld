@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "../ResidentMotion.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -17,6 +18,23 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSandboxTest, "TrumanWorld.Sandbox",
 
 bool FSandboxTest::RunTest(const FString& Parameters)
 {
+    TArray<FVector> Route;
+    const FVector Start(-100,0,0), Goal(100,0,0);
+    const TArray<FBox> Table = {FBox::BuildAABB(FVector::ZeroVector, FVector(40,40,1))};
+    TestTrue(TEXT("Direct path"), ResidentRoute(Start, Goal, {}, Route));
+    TestEqual(TEXT("Direct segment"), Route.Num(), 1);
+    TestTrue(TEXT("Walk around table"), ResidentRoute(Start, Goal, Table, Route));
+    TestEqual(TEXT("Two turns"), Route.Num(), 3);
+    FVector P = Start;
+    while (!Route.IsEmpty())
+    {
+        FVector Q = Route.Pop();
+        TestFalse(TEXT("No segment clips table"), FMath::LineBoxIntersection(Table[0], P, Q, Q-P));
+        P = Q;
+    }
+    TestTrue(TEXT("Reached target"), P.Equals(Goal));
+    TestFalse(TEXT("Blocked goal"), ResidentRoute(Start, FVector::ZeroVector, Table, Route));
+    TestTrue(TEXT("No stale path"), Route.IsEmpty());
     for (const FWorldContext& Context : GEngine->GetWorldContexts())
     {
         UWorld* World = Context.World();

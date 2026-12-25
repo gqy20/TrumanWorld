@@ -10,6 +10,11 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_motion_log_links_path_to_agent(self):
+        detail = ue.diagnostic("LogTrumanSnapshot: TW_PATH id=alice segments=3")
+        self.assertEqual(detail["agent_id"], "alice")
+        self.assertEqual(detail["segments"], 3)
+
     def test_camera_route_requires_every_frame(self):
         path = ue.OUT / "frames.csv"
         header = "frame,ms,gpu_ms,draws,primitives,texture_mib\n"

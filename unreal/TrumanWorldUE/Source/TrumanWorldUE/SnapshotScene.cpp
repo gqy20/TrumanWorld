@@ -1,4 +1,5 @@
 #include "SandboxGameMode.h"
+#include "ResidentMotion.h"
 #include "SmartObjectSubsystem.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
@@ -81,6 +82,9 @@ bool ASandboxGameMode::BuildCafe(const FRow &Cafe, FVector Center)
     };
     auto *Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto Box = [&](FVector P, FVector Size, FString Color) {
+        if (P.Z > 0)
+            Footprints.Add(FBox::BuildAABB(Center + FVector(P.X,P.Y,0),
+                FVector(Size.X/2 + 32, Size.Y/2 + 32, 1)));
         auto *C = Spawn(Cube, Center + P, 0, Size / 100.);
         auto *Mat = GeneratedAsset<UMaterialInterface>(
             FString::Printf(TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), *Color, *Color),
@@ -94,14 +98,17 @@ bool ASandboxGameMode::BuildCafe(const FRow &Cafe, FVector Center)
     Box({105,255,50}, {230,74,100}, TEXT("Pine"));
     Box({105,255,103}, {240,80,6}, TEXT("Sand"));
     Box({60,-200,39}, {80,80,78}, TEXT("Oak"));
+    Footprints.Add(FBox::BuildAABB(Center + FVector(-210,-380,0), FVector(65,65,1)));
     for (const auto &Value : Cafe->GetArrayField(TEXT("slots")))
     {
         auto Row = Value->AsObject();
         FVector P;
-        if (Row->GetStringField(TEXT("kind")) == TEXT("sit") &&
-            (!ReadPoint(Row, TEXT("position"), P) ||
-             !Prop(TEXT("chair"), P, 91, Row->GetNumberField(TEXT("yaw")))))
+        if (Row->GetStringField(TEXT("kind")) != TEXT("sit"))
+            continue;
+        if (!ReadPoint(Row, TEXT("position"), P) ||
+            !Prop(TEXT("chair"), P, 91, Row->GetNumberField(TEXT("yaw")) + 90))
             return false;
+        Chairs.Add(P);
     }
     FVector Entry;
     if (!ReadPoint(Cafe, TEXT("entrance"), Entry))
@@ -306,6 +313,11 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_MATERIAL id=%s material=%s"), *Id,
                    *GetNameSafe(Mesh->GetMaterial(0)));
             Actor->SetActorScale3D(FVector(Scale));
+            const FBox Bounds = Actor->GetComponentsBoundingBox(true);
+            // Only the trunk obstructs pedestrians below the canopy.
+            const FVector Extent = Row->GetStringField(TEXT("asset")) == TEXT("park.old-oak")
+                ? FVector(65,65,1) : FVector(Bounds.GetExtent().X + 32, Bounds.GetExtent().Y + 32, 1);
+            Footprints.Add(FBox::BuildAABB(FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, 0), Extent));
         }
         else if (Kind == TEXT("agent"))
         {
@@ -357,7 +369,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         FVector Entry;
         if (!ReadPoint(Data->GetObjectField(TEXT("cafe")), TEXT("entrance"), Entry))
             return false;
-        Camera->SetActorLocationAndRotation(Entry + FVector(-430,90,465), FRotator(-37,-14,0));
+        Camera->SetActorLocationAndRotation(Entry + FVector(-345,-85,445), FRotator(-39,5,0));
         for (auto Rot : {FRotator(-15,-55,0), FRotator(-35,170,0), FRotator(35,0,0)})
         {
             auto *Fill = World->SpawnActor<ADirectionalLight>(Entry, Rot);
@@ -617,6 +629,7 @@ bool ASandboxGameMode::ConsumeLive()
     const float Speed = Data->GetNumberField(TEXT("speed"));
     TMap<FString, FWorldAgentState> States;
     TMap<FString, USkeletalMesh *> Meshes;
+    TMap<FString, UAnimSequence *> Walks;
     for (const auto &Value : Data->GetArrayField(TEXT("items")))
     {
         const FRow Row = Value->AsObject();
@@ -631,6 +644,10 @@ bool ASandboxGameMode::ConsumeLive()
         Row->TryGetBoolField(TEXT("seated"), State.bSeated);
         State.ClipPath = Row->GetStringField(TEXT("clip"));
         State.Clip = GeneratedAsset<UAnimSequence>(State.ClipPath, TEXT("Characters/"));
+        auto *Walk = GeneratedAsset<UAnimSequence>(Row->GetStringField(TEXT("walk_clip")), TEXT("Characters/"));
+        if (!Walk || !Mesh || Walk->GetSkeleton() != Mesh->GetSkeleton())
+            return false;
+        Walks.Add(Id, Walk);
         if (!Mesh || !State.Clip || Mesh->GetSkeleton() != State.Clip->GetSkeleton() ||
             !ReadPoint(Row, TEXT("position"), State.Position) || States.Contains(Id))
             return false;
@@ -652,10 +669,8 @@ bool ASandboxGameMode::ConsumeLive()
             It.RemoveCurrent();
         }
     }
-    LiveStart.Reset();
-    LiveTarget.Reset();
-    LiveExpected.Reset();
-    LiveElapsed = 0;
+    MotionRate = Status == TEXT("running") ? Speed : 0.f;
+    bFilm = FParse::Param(FCommandLine::Get(), TEXT("TWFilm"));
     for (auto &Pair : States)
     {
         auto &Slot = WorldAgents.FindOrAdd(Pair.Key);
@@ -671,20 +686,63 @@ bool ASandboxGameMode::ConsumeLive()
             Slot = Avatar;
         }
         auto *Component = Slot->GetSkeletalMeshComponent();
-        const bool SeatChange = State.bSeated || Component->ComponentHasTag(TEXT("cafe_seated"));
+        Component->bPauseAnims = false;
+        auto *Motion = Cast<UResidentMotion>(Component->GetAnimInstance());
+        bool Initial = !Motion;
+        if (Initial)
+        {
+            Component->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+            Component->SetAnimInstanceClass(UResidentMotion::StaticClass());
+            Motion = Cast<UResidentMotion>(Component->GetAnimInstance());
+            if (!Motion)
+                return false;
+        }
+        Motion->Walk = Walks[Pair.Key];
+        Motion->Goal = State.Clip;
+        Motion->Facing = State.Yaw;
+        Motion->Paused = State.bPaused;
+        Motion->Talking = State.Action == TEXT("talk");
+        Motion->Seated = State.bSeated;
         if (State.bSeated)
-            Component->ComponentTags.AddUnique(TEXT("cafe_seated"));
-        else
-            Component->ComponentTags.Remove(TEXT("cafe_seated"));
-        Component->bPauseAnims = Status != TEXT("running");
-        Component->GlobalAnimRateScale = Speed;
-        LiveTarget.Add(Pair.Key, State.Position);
-        if (!SeatChange && Status == TEXT("running") && Tick == LiveTick + 1 && LiveTick >= 0 && !State.bPaused)
-            State.Position = Slot->GetActorLocation();
-        LiveStart.Add(Pair.Key, State.Position);
-        LiveExpected.Add(Pair.Key, State.Position);
+            Motion->Sit = State.Clip;
+        FVector Goal = State.Position;
+        if (State.bSeated)
+            Goal.Z += 32;
+        if (Initial)
+        {
+            Motion->HasExpressions = Meshes[Pair.Key]->FindMorphTarget(TEXT("Blink")) &&
+                Meshes[Pair.Key]->FindMorphTarget(TEXT("Smile")) &&
+                Meshes[Pair.Key]->FindMorphTarget(TEXT("Speak"));
+            Motion->FaceTime = (GetTypeHash(Pair.Key) % 300) / 100.f;
+            Motion->Expected = State.Position;
+            Motion->Seat = State.bSeated ? 1.f : 0.f;
+            Motion->Pose(State.Clip, Motion->Seat * State.Clip->GetPlayLength(), 0);
+            Slot->SetActorRotation(FRotator(0,State.Yaw,0));
+        }
+        else if (!Motion->Target.Equals(Goal, 0.01))
+        {
+            FVector Start = Motion->Expected;
+            if (Motion->Seat > 0)
+                Start.Z = 3;
+            TArray<FBox> Barriers = Footprints;
+            for (const FVector &Chair : Chairs)
+            {
+                FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(58,58,1));
+                if (!Space.IsInsideXY(Start) && !Space.IsInsideXY(Goal))
+                    Barriers.Add(Space);
+            }
+            if (!ResidentRoute(Start, Goal, Barriers, Motion->Route))
+            {
+                UE_LOG(LogTrumanSnapshot, Warning, TEXT("TW_PATH_BLOCKED id=%s goal=%s"), *Pair.Key, *Goal.ToString());
+                Motion->Expected = State.Position;
+                Motion->Seat = State.bSeated ? 1.f : 0.f;
+                Slot->SetActorLocation(State.Position);
+            }
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PATH id=%s segments=%d goal=%s"),
+                   *Pair.Key, Motion->Route.Num(), *Goal.ToString());
+        }
+        Motion->Target = Goal;
     }
-    ApplyWorldFrame(Tick, States);
     LiveTick = Tick;
     UE_LOG(LogTrumanSnapshot, Display,
            TEXT("TW_LIVE_APPLIED tick=%d request_id=%s status=%s speed=%.2f agents=%d"),
@@ -736,8 +794,8 @@ void ASandboxGameMode::StepLive()
     }
     if (bLiveStale)
         return;
-    LiveElapsed += 1.0 / 30.0;
-    const double Alpha = FMath::Min(1.0, LiveElapsed);
+    if (bFilm && LiveStep % 2 == 0 && !FScreenshotRequest::IsScreenshotRequested())
+        FScreenshotRequest::RequestScreenshot(EvidenceDir() / FString::Printf(TEXT("Motion%04d.png"), FilmFrame++), false, false);
     for (auto &Pair : WorldAgents)
     {
         auto *Actor = Pair.Value.Get();
@@ -747,15 +805,11 @@ void ASandboxGameMode::StepLive()
             FGenericPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }
-        FVector &Expected = LiveExpected[Pair.Key];
-        const double Drift = (Actor->GetActorLocation() - Expected).Size();
+        auto *Motion = CastChecked<UResidentMotion>(Actor->GetSkeletalMeshComponent()->GetAnimInstance());
+        const double Drift = (Actor->GetActorLocation() - Motion->Expected).Size();
         if (Drift > 1.0)
             UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"),
                    LiveTick, *Pair.Key, Drift);
-        if (Drift > 1.0 || Expected != LiveTarget[Pair.Key])
-        {
-            Expected = FMath::Lerp(LiveStart[Pair.Key], LiveTarget[Pair.Key], Alpha);
-            Actor->SetActorLocation(Expected, false, nullptr, ETeleportType::TeleportPhysics);
-        }
+        Motion->Advance(*Actor, MotionRate / 30.f);
     }
 }

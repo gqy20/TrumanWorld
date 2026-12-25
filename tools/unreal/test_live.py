@@ -18,7 +18,8 @@ class LiveTest(unittest.TestCase):
         run = "be04d5c8-42cf-4811-9e55-e2a72f8cbd28"
         self.data.update(run={"id": run}, run_status="running", simulation_speed=1, tick=4)
         characters = {
-            a["config_id"]: {"mesh": "mesh", "clips": {"idle": "idle"}} for a in self.data["agents"]
+            a["config_id"]: {"mesh": "mesh", "clips": {"idle": "idle", "walk": "walk"}}
+            for a in self.data["agents"]
         }
         assets = [
             json.loads(snapshot.MAP.read_text(encoding="utf-8")),
@@ -38,6 +39,12 @@ class LiveTest(unittest.TestCase):
             row = json.loads(self.target.read_text())
             self.target.unlink()
             return row
+
+    def test_live_walk_uses_idle_after_arrival(self):
+        agent = self.data["agents"][0]
+        agent["movement"] = {"state": "in_transit"}
+        row = next(i for i in self.poll()["items"] if i["id"] == agent["id"])
+        self.assertEqual((row["walk_clip"], row["clip"]), ("walk", "idle"))
 
     def test_same_tick_controls_and_membership(self):
         self.assertEqual(self.poll()["tick"], 4)

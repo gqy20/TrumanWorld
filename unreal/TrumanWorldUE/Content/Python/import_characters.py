@@ -9,8 +9,8 @@ LIB = ue.EditorAssetLibrary
 manager = ue.InterchangeManager.get_interchange_manager_scripted()
 
 
-def import_one(name):
-    source = OUT / "characters/narrative_world" / name
+def import_one(name, source=None):
+    source = source or OUT / "characters/narrative_world" / name
     meta = json.loads((source / "manifest.json").read_text())
     folder = "/Game/Generated/Automation/Characters/" + name
     ue.log(f"TW_CHARACTER_BEGIN id={name} stats={meta['stats']}")
@@ -55,8 +55,51 @@ def import_one(name):
     return {"mesh": meshes[0].get_path_name(), "clips": clips}
 
 
-characters = {
-    name: import_one(name) for name in ["alice", "bob", "friend", "neighbor", "spouse", "truman"]
-}
-(OUT / "characters.json").write_text(json.dumps(characters, indent=2))
+def build_lods(result):
+    mesh = ue.load_asset(result["mesh"])
+    editor = ue.get_editor_subsystem(ue.SkeletalMeshEditorSubsystem)
+    names = [str(n) for n in mesh.get_all_morph_target_names()]
+    ue.log(f"TW_MORPHS {names}")
+    if not {"Blink", "Smile", "Speak"}.issubset(names):
+        raise RuntimeError("Missing Alice face morphs")
+    for slot in mesh.get_editor_property("materials"):
+        material = slot.material_interface.get_base_material()
+        material.set_editor_property("used_with_morph_targets", True)
+        if not LIB.save_loaded_asset(material, False):
+            raise RuntimeError(material.get_path_name())
+    if not editor.regenerate_lod(mesh, 4):
+        raise RuntimeError("LOD generation failed")
+    for level, (ratio, screen) in enumerate(((0.45, 0.42), (0.18, 0.21), (0.10, 0.09)), 1):
+        editor.set_lod_properties(
+            mesh,
+            level,
+            {
+                "BonesToPrioritize": '((BoneName="head"))',
+                "WeightOfPrioritization": "1.5",
+                "ScreenSize": f"(Default={screen})",
+                "ReductionSettings": f"(BaseLOD=0,NumOfTrianglesPercentage={ratio},NumOfVertPercentage={ratio},bRemapMorphTargets=True)",
+            },
+        )
+    if not editor.regenerate_lod(mesh, 4):
+        raise RuntimeError("LOD rebuild failed")
+    vertices = [editor.get_num_verts(mesh, i) for i in range(editor.get_lod_count(mesh))]
+    ue.log(f"TW_LODS {vertices}")
+    if len(vertices) != 4 or not vertices[0] > vertices[1] > vertices[2] > vertices[3] > 0:
+        raise RuntimeError(vertices)
+    if not LIB.save_loaded_asset(mesh, False):
+        raise RuntimeError(result["mesh"])
+    result.update(vertices=vertices, morphs=names)
+
+
+if "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
+    sample = OUT / "Alice-C/optimized"
+    result = import_one("alice_c_v2", sample)
+    build_lods(result)
+    (sample / "imported.json").write_text(json.dumps(result, indent=2))
+else:
+    characters = {
+        name: import_one(name)
+        for name in ["alice", "bob", "friend", "neighbor", "spouse", "truman"]
+    }
+    (OUT / "characters.json").write_text(json.dumps(characters, indent=2))
 ue.log("TW_CHARACTERS_IMPORTED")
