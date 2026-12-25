@@ -82,3 +82,10 @@ def test_checked_in_resident_models_share_rig_and_animation_contract() -> None:
         assert manifest["state_offsets_m"]["sleep"] == [0.0, -0.32, 0.08]
         assert manifest["stats"]["bones"] == 14
         assert manifest["stats"]["polygons"] < 20_000
+
+
+def test_isolated_output_keeps_source_and_metadata_out_of_godot(tmp_path: Path) -> None:
+    config = builder.load_config("narrative_world", "alice")
+    command = builder.build_command("narrative_world", "alice", Path("blender"), config, tmp_path)
+    for flag in ("--source", "--output", "--metadata"):
+        assert Path(command[command.index(flag) + 1]).parent == tmp_path / "narrative_world/alice"

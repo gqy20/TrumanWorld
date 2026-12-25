@@ -19,7 +19,7 @@ OUT = ROOT / "Saved/Automation"
 MAP = "/Game/Generated/Automation/Sandbox"
 PNG = ROOT / "Saved/Screenshots/WindowsEditor/Sandbox.png"
 WORLD = OUT / "world.json"
-STEPS = ("doctor", "build", "import", "generate", "inspect", "test", "capture")
+STEPS = ("doctor", "build", "import", "characters", "generate", "inspect", "test", "capture")
 
 
 def engine_root():
@@ -166,6 +166,39 @@ def step(name, engine):
         "-FullStdOutLogOutput",
         "-UTF8Output",
     ]
+    if name == "characters":
+        repo = ROOT.parents[1]
+        blender = Path(os.getenv("BLENDER", repo / ".tools/blender/blender.exe"))
+        if not blender.is_file() and not os.getenv("BLENDER"):
+            blender = next((Path.home() / ".local/bin").glob("blender-5.2*/blender.exe"), blender)
+        if not blender.is_file():
+            raise FileNotFoundError(f"请将 BLENDER 设置为 Blender 5.2 的可执行文件路径: {blender}")
+        execute(
+            "blender",
+            [
+                "uv",
+                "run",
+                "--project",
+                repo / "backend",
+                "--no-sync",
+                "python",
+                repo / "scripts/assets/build_3d_character.py",
+                "--scenario",
+                "narrative_world",
+                "--all-enabled",
+                "--blender",
+                blender.resolve(),
+                "--output-root",
+                OUT / "characters",
+            ],
+            ["TW_BLENDER_OK id=alice", "TW_BLENDER_OK id=bob"],
+        )
+        script = ROOT / "Content/Python/import_characters.py"
+        return execute(
+            name,
+            [*args, "-run=pythonscript", f"-script={script}", "-NullRHI"],
+            ["TW_CHARACTERS_IMPORTED"],
+        )
     if name in ("assets", "import"):
         rows = inventory(ROOT.parents[1])
         path = OUT / "assets.json"

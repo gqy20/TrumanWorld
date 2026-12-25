@@ -1,4 +1,4 @@
-# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B）
+# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6）
 
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 
@@ -8,16 +8,23 @@ python tools/unreal/ue.py check
 
 也可用 `make ue-check`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
 
+## 人物生成前置条件
+
+安装 uv、同步 backend 项目环境及 Blender 5.2。CLI 优先使用 `BLENDER` 指定的完整 exe 路径，其次查找 `.tools/blender/blender.exe` 和用户目录 `.local/bin/blender-5.2*/blender.exe`。`characters` 只写入 Saved/Automation/characters 和生成资产目录，不改动旧 Godot 模型或 LFS 指针。首次创建沙盒先执行 check。
+
+排查角色问题时按 `TW_BLENDER_START/OK → TW_CHARACTER_BEGIN → TW_CHARACTER_ASSETS → TW_CLIP → TW_ANIMATION → TW_PLAYBACK` 查找同一角色。Blender 与引擎各有原始日志；前者核对 ID，后者核对网格数、动作名、时长和骨架。每名角色独立骨架，未假设不同角色可直接共享 UE Skeleton。运行时抽测的播放时间是定位验证，不是逐帧动画质量评分。
+
 ## 单步排查
 
-用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前七项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
+用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前八项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
 
 |命令|完成条件|
 |---|---|
 |`doctor`|检查引擎、VS 编译器、UBT 与 Win64 SDK；实际兼容性由 build 验证|
 |`build`|构建 TrumanWorldUEEditor Win64 Development，最多 3 个并行任务|
 |`import`|刷新资产清单并用 Interchange 导入 Web 静态 GLB，写入 `Saved/Automation/models.json`|
-|`generate`|独立 Python Commandlet 重建 `/Game/Generated/Automation/Sandbox` 和四个基础体材质实例，再加载检查|
+|`characters`|调用已有 Blender 角色构建器，按骨架合并并检查角色与动作，输出 `Saved/Automation/characters.json`|
+|`generate`|独立 Python Commandlet 重建 `/Game/Generated/Automation/Sandbox` 和两个基础体材质实例，再加载检查|
 |`inspect`|另起进程读取已保存关卡，校验标签、几何体位置、网格与材质，导出 `Saved/Automation/world.json`；不生成资产|
 |`test`|以 `-game -NullRHI` 运行 `TrumanWorld.Sandbox`，断言九个标签各一次、三个导入对象各有一个盒碰撞且玩家使用沙盒机位|
 |`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Screenshots/WindowsEditor/Sandbox.png` 为新 PNG；需要桌面及 GPU|
@@ -33,7 +40,7 @@ python tools/unreal/ue.py check
 
 ## 修改与复验
 
-- 编辑 `Content/Python/sandbox.py` 的 `SHAPES` 修改布局（位置单位厘米，缩放相对引擎基础体）。住宅、咖啡馆和橡树由 `PLACEMENTS` 指定资产 ID、底面中心 X/Y 和展示高度（厘米）。按包围盒等比缩放，正面朝向道路。Alice 与 Bob 仍用圆柱占位。使用 Actor Tag 而非自动生成对象名。新增对象时同步更新 C++ 测试。
+- 编辑 `Content/Python/sandbox.py` 的 `SHAPES` 修改布局（位置单位厘米，缩放相对引擎基础体）。住宅、咖啡馆和橡树由 `PLACEMENTS` 指定资产 ID、底面中心 X/Y 和展示高度（厘米）。按包围盒等比缩放，正面朝向道路。Alice 与 Bob 使用骨骼角色，验证 idle、walk、talk 及暂停恢复。使用 Actor Tag 而非自动生成对象名。新增对象时同步更新 C++ 测试。
 - 重新执行 `generate`、`inspect`、`test` 和 `capture`。检查截图与 JSON，不能把进程正常退出等同于画面正确。重复生成时比较 `world.json`，不要求 `.umap` 二进制一致。
 - `Content/Generated/Automation` 为可覆盖、可重建的保留目录。手工地图放在其他目录，用 Git LFS 管理。编辑器默认打开引擎 Entry 空地图，生成后可在内容浏览器打开 `Generated/Automation/Sandbox`。
 - 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `python -m unittest discover -s tools/unreal -v` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。

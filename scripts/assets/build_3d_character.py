@@ -23,6 +23,7 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--character")
     selection.add_argument("--all-enabled", action="store_true")
     parser.add_argument("--blender", type=Path, default=DEFAULT_BLENDER)
+    parser.add_argument("--output-root", type=Path, help="独立输出目录，不改动 Godot 和 LFS 资产")
     return parser.parse_args()
 
 
@@ -63,10 +64,14 @@ def build_command(
     character_id: str,
     blender: Path,
     config: dict[str, Any],
+    output_root: Path | None = None,
 ) -> list[str]:
     asset_root = ROOT / "godot" / "world-client" / "assets" / "scenarios"
     output_dir = asset_root / scenario_id / "characters" / character_id / "model"
     source = ROOT / "art" / "blender" / "characters" / scenario_id / f"{character_id}.blend"
+    if output_root is not None:
+        output_dir = output_root.resolve() / scenario_id / character_id
+        source = output_dir / "character.blend"
     return [
         str(blender.resolve()),
         "--background",
@@ -96,8 +101,10 @@ def main() -> int:
         raise ValueError(f"no 3D characters are enabled for {args.scenario}")
     for character_id in character_ids:
         config = load_config(args.scenario, character_id)
-        command = build_command(args.scenario, character_id, args.blender, config)
+        command = build_command(args.scenario, character_id, args.blender, config, args.output_root)
+        print(f"TW_BLENDER_START id={character_id}", flush=True)
         subprocess.run(command, cwd=ROOT, check=True)
+        print(f"TW_BLENDER_OK id={character_id}", flush=True)
     print(
         json.dumps(
             {

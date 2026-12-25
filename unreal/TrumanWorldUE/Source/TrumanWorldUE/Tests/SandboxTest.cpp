@@ -1,4 +1,8 @@
 #include "Misc/AutomationTest.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/SkeletalMeshActor.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -25,6 +29,37 @@ bool FSandboxTest::RunTest(const FString& Parameters)
             {
                 if (!It->ActorHasTag(Tag)) continue;
                 ++Count;
+                if (It->ActorHasTag(TEXT("alice")) || It->ActorHasTag(TEXT("bob")))
+                {
+                    auto* Actor = Cast<ASkeletalMeshActor>(*It);
+                    auto* Mesh = Actor ? Actor->GetSkeletalMeshComponent() : nullptr;
+                    auto* Player = Mesh ? Mesh->GetSingleNodeInstance() : nullptr;
+                    if (!TestNotNull(Tag, Player)) return false;
+                    TestTrue(TEXT("Head bone"), Mesh->GetBoneIndex(TEXT("head")) != INDEX_NONE);
+                    TestTrue(TEXT("Spine bone"), Mesh->GetBoneIndex(TEXT("spine")) != INDEX_NONE);
+                    TestTrue(TEXT("Playing"), Player->IsPlaying());
+                    auto* Original = Player->GetCurrentAsset();
+                    if (!TestNotNull(TEXT("Animation"), Original)) return false;
+                    for (const TCHAR* Action : {TEXT("idle"), TEXT("walk"), TEXT("talk")})
+                    {
+                        const FString Path = FString::Printf(
+                            TEXT("/Game/Generated/Automation/Characters/%s/character%s.character%s"),
+                            Tag, Action, Action);
+                        auto* Clip = LoadObject<UAnimSequence>(nullptr, *Path);
+                        if (!TestNotNull(*Path, Clip)) return false;
+                        Player->SetAnimationAsset(Clip);
+                        Player->SetPlaying(true);
+                        Player->SetPosition(0.25f, false);
+                        TestTrue(Action, Player->GetCurrentAsset() == Clip && Player->GetCurrentTime() > 0);
+                        Player->SetPlaying(false);
+                        TestFalse(TEXT("Paused"), Player->IsPlaying());
+                        Player->SetPlaying(true);
+                        TestTrue(TEXT("Resumed"), Player->IsPlaying());
+                        AddInfo(FString::Printf(TEXT("TW_PLAYBACK id=%s action=%s bones=%d time=%.3f"),
+                            Tag, Action, Mesh->GetNumBones(), Player->GetCurrentTime()));
+                    }
+                    Player->SetAnimationAsset(Original);
+                }
                 if (It->ActorHasTag(TEXT("home")) || It->ActorHasTag(TEXT("cafe")) ||
                     It->ActorHasTag(TEXT("oak")))
                 {

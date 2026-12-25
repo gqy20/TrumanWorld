@@ -13,8 +13,6 @@ maps = ue.EditorLoadingAndSavingUtils
 SHAPES = {
     "ground": ("Cube", (0, 0, -15), (26, 38, 0.3), (0.27, 0.48, 0.31)),
     "road": ("Cube", (-380, 0, 2), (4, 34, 0.04), (0.25, 0.28, 0.32)),
-    "alice": ("Cylinder", (-380, -190, 94), (0.8, 0.8, 1.8), (0.9, 0.06, 0.07)),
-    "bob": ("Cylinder", (-380, 190, 94), (0.8, 0.8, 1.8), (0.05, 0.8, 0.28)),
 }
 
 
@@ -73,6 +71,21 @@ def spawn(name, asset, position, pitch=0, yaw=0):
     return actor
 
 
+CHARACTERS = json.loads(
+    (Path(ue.Paths.project_saved_dir()) / "Automation/characters.json").read_text()
+)
+RESIDENTS = {"alice": ((-380, -190, 4), "talk", 20), "bob": ((-380, 190, 4), "idle", 155)}
+
+
+def resident(name, position, action, yaw):
+    info = CHARACTERS[name]
+    actor = spawn(name, ue.SkeletalMeshActor, position, yaw=yaw)
+    component = actor.get_component_by_class(ue.SkeletalMeshComponent)
+    component.set_skeletal_mesh_asset(ue.load_asset(info["mesh"]))
+    component.override_animation_data(ue.load_asset(info["clips"][action]), True, True, 0, 1)
+    ue.log(f"TW_ANIMATION id={name} action={action} mesh={info['mesh']}")
+
+
 def generate():
     world = maps.new_blank_map(False)
     for name, (mesh, position, scale, color) in SHAPES.items():
@@ -82,6 +95,8 @@ def generate():
         actor.static_mesh_component.set_material(0, material(name, color))
     for name, spec in PLACEMENTS.items():
         place(name, *spec)
+    for name, spec in RESIDENTS.items():
+        resident(name, *spec)
     sun = spawn("sun", ue.DirectionalLight, (0, 0, 1200), -55, 25)
     light = sun.get_component_by_class(ue.DirectionalLightComponent)
     light.set_mobility(ue.ComponentMobility.MOVABLE)
@@ -106,6 +121,20 @@ def inspect():
             "class": actor.get_class().get_name(),
             "position_cm": [pos.x, pos.y, pos.z],
         }
+        if name in RESIDENTS:
+            component = actor.get_component_by_class(ue.SkeletalMeshComponent)
+            mesh = component.get_skeletal_mesh_asset()
+            clip = component.get_editor_property("animation_data").get_editor_property(
+                "anim_to_play"
+            )
+            row.update(mesh=mesh.get_path_name(), animation=clip.get_path_name())
+            position, action, _ = RESIDENTS[name]
+            if (
+                row["mesh"] != CHARACTERS[name]["mesh"]
+                or row["animation"] != CHARACTERS[name]["clips"][action]
+                or tuple(row["position_cm"]) != position
+            ):
+                raise RuntimeError(str(row))
         if name in SHAPES:
             component = actor.static_mesh_component
             row["mesh"] = component.get_editor_property("static_mesh").get_name()
@@ -136,7 +165,9 @@ def inspect():
         ue.log("TW_INSPECT " + json.dumps(row))
         rows.append(row)
     rows.sort(key=lambda row: row["id"])
-    if [r["id"] for r in rows] != sorted([*SHAPES, *PLACEMENTS, "sun", "sandbox_camera"]):
+    if [r["id"] for r in rows] != sorted(
+        [*SHAPES, *PLACEMENTS, *RESIDENTS, "sun", "sandbox_camera"]
+    ):
         raise RuntimeError(str(rows))
     path = Path(ue.Paths.project_saved_dir()) / "Automation" / "world.json"
     path.parent.mkdir(parents=True, exist_ok=True)
