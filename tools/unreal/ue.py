@@ -1,4 +1,4 @@
-"""Windows UE5.9 自动化入口。只依赖 Python 标准库。"""
+"""Windows UE5.9 自动化入口。资产命令复用 backend 的 uv 环境。"""
 
 import argparse
 import json
@@ -80,7 +80,10 @@ def diagnostic(line):
     if stamp:
         fields["engine_time"] = stamp[1]
     for key, value in re.findall(r"(\w+)=(\S+)", line[match.end() :]):
-        if key in ("tick", "index", "playing", "stale", "agents", "frames") and value.isdecimal():
+        if (
+            key in ("tick", "index", "playing", "stale", "agents", "frames")
+            and value.isdecimal()
+        ):
             fields[key] = int(value)
         elif key in ("speed", "delta_cm", "seconds", "duration_s") and re.fullmatch(
             r"\d+(?:\.\d+)?", value
@@ -96,7 +99,9 @@ def diagnostic(line):
     return fields
 
 
-def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None):
+def execute(
+    step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None
+):
     log = (RUN or OUT) / f"{step}.log"
     started = time.monotonic()
     common = dict(component=step, **(context or {}))
@@ -144,11 +149,15 @@ def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks
 
     try:
         with log.open("wb") as stream, log.open("rb") as reader:
-            process = subprocess.Popen(args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(
+                args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT
+            )
             while True:
                 try:
                     remaining = (
-                        timeout - (time.monotonic() - started) if timeout is not None else 0.25
+                        timeout - (time.monotonic() - started)
+                        if timeout is not None
+                        else 0.25
                     )
                     process.wait(timeout=max(0, min(0.25, remaining)))
                 except subprocess.TimeoutExpired:
@@ -212,7 +221,9 @@ def execute(step, args, markers=(), timeout=900, *, context=None, expected_ticks
 
 def check_png(path):
     data = path.read_bytes()
-    if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(
+        b"IEND\xaeB`\x82"
+    ):
         raise RuntimeError(f"截图缺失或损坏: {path}")
 
 
@@ -235,6 +246,13 @@ def verify_replay(folder, frames):
 
 
 def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
+    if name == "tripo":
+        import props
+
+        cache = OUT / "tripo"
+        if opts.task_id:
+            return props.record(cache, opts.prop, opts.task_id, opts.credits, opts.glb)
+        return props.plan(cache, RUN, opts.budget, opts.references)
     binaries = engine / "Binaries"
     editor = binaries / "Win64/UnrealEditor-Cmd.exe"
     ubt = [
@@ -242,14 +260,17 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         binaries / "DotNET/UnrealBuildTool/UnrealBuildTool.dll",
     ]
     if name == "doctor":
-        version = json.loads((engine / "Build/Build.version").read_text(encoding="utf-8-sig"))
+        version = json.loads(
+            (engine / "Build/Build.version").read_text(encoding="utf-8-sig")
+        )
         if (version["MajorVersion"], version["MinorVersion"]) != (5, 9):
             raise RuntimeError("工程要求 UE5.9")
         for path in (PROJECT, editor, *ubt):
             if not path.is_file():
                 raise FileNotFoundError(path)
         vswhere = (
-            Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+            Path(os.environ["ProgramFiles(x86)"])
+            / "Microsoft Visual Studio/Installer/vswhere.exe"
         )
         vs = subprocess.check_output(
             [
@@ -265,7 +286,11 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             ],
             encoding="utf-8",
         ).strip()
-        tools = list((Path(vs) / "VC/Tools/MSVC").glob("*/bin/Hostx64/x64/cl.exe")) if vs else []
+        tools = (
+            list((Path(vs) / "VC/Tools/MSVC").glob("*/bin/Hostx64/x64/cl.exe"))
+            if vs
+            else []
+        )
         if not tools:
             raise RuntimeError("缺少 VS x64 C++ 工具链")
         return {
@@ -306,9 +331,13 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         repo = ROOT.parents[1]
         blender = Path(os.getenv("BLENDER", repo / ".tools/blender/blender.exe"))
         if not blender.is_file() and not os.getenv("BLENDER"):
-            blender = next((Path.home() / ".local/bin").glob("blender-5.2*/blender.exe"), blender)
+            blender = next(
+                (Path.home() / ".local/bin").glob("blender-5.2*/blender.exe"), blender
+            )
         if not blender.is_file():
-            raise FileNotFoundError(f"请将 BLENDER 设置为 Blender 5.2 的可执行文件路径: {blender}")
+            raise FileNotFoundError(
+                f"请将 BLENDER 设置为 Blender 5.2 的可执行文件路径: {blender}"
+            )
         execute(
             "blender",
             [
@@ -364,6 +393,94 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             "world": str(WORLD),
             "actors": len(json.loads(WORLD.read_text())["actors"]),
         }
+    if name in ("compare", "cafe"):
+        from pbr import batch
+        from props import PROPS
+
+        rows = batch(opts.folder, RUN, "ABCD" if name == "compare" else PROPS)
+        event("batch.plan", assets=rows)
+        execute(
+            "batch-import",
+            [
+                *args,
+                "-run=pythonscript",
+                f"-script={ROOT / 'Content/Python/import_world.py'}",
+                f"-TWBatch={RUN.name}",
+                "-NullRHI",
+            ],
+            ["TW_BATCH_IMPORTED"],
+        )
+        images = []
+        for view in ("Front", "Reverse") if name == "compare" else ("Cafe", "Counter"):
+            execute(
+                view,
+                [
+                    *args,
+                    "/Game/Generated/Automation/Previews/" + view,
+                    "-game",
+                    "-windowed",
+                    "-ResX=1920",
+                    "-ResY=1080",
+                    "-ForceRes",
+                    "-TWCapture",
+                    "-RenderOffscreen",
+                    f"-TWEvidence={RUN.name}",
+                ],
+                ["TW_SANDBOX_READY", "TW_CAPTURE_PROCESSED"],
+            )
+            image = (RUN / "Sandbox.png").rename(RUN / (view + ".png"))
+            check_png(image)
+            from PIL import Image
+
+            with Image.open(image) as shot:
+                if shot.size != (1920, 1080) or not any(
+                    b - a > 8 for a, b in shot.convert("RGB").getextrema()
+                ):
+                    raise ValueError("invalid batch render")
+            images.append(str(image))
+        return {"images": images}
+    if name == "pbr":
+        from pbr import prepare, verify_preview
+
+        plan = prepare(opts.glb, RUN)
+        event("pbr.plan", **plan)
+        script = ROOT / "Content/Python/import_world.py"
+        execute(
+            "pbr-import",
+            [
+                *args,
+                "-run=pythonscript",
+                f"-script={script}",
+                f"-TWPBR={RUN.name}",
+                "-NullRHI",
+            ],
+            ["TW_PBR_IMPORTED"],
+        )
+        level = "/Game/Generated/Automation/Previews/P_" + plan["sha256"][:24]
+        result = execute(
+            "pbr-preview",
+            [
+                *args,
+                level,
+                "-game",
+                "-windowed",
+                "-ResX=960",
+                "-ResY=540",
+                "-ForceRes",
+                "-TWCapture",
+                "-RenderOffscreen",
+                f"-TWEvidence={RUN.name}",
+            ],
+            ["TW_SANDBOX_READY", "TW_CAPTURE_PROCESSED"],
+        )
+        check_png(RUN / "Sandbox.png")
+        (RUN / "Sandbox.png").rename(RUN / "PBR.png")
+        verify_preview(RUN, plan)
+        return {
+            **result,
+            "image": str(RUN / "PBR.png"),
+            "report": str(RUN / "imported.json"),
+        }
     if name == "live":
         assets = [
             json.loads(path.read_text(encoding="utf-8"))
@@ -410,7 +527,9 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             json.loads((OUT / "characters.json").read_text(encoding="utf-8")),
         )
         scene["source"] = "synthetic_encounter"
-        (RUN / "replay-scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
+        (RUN / "replay-scene.json").write_text(
+            json.dumps(scene, indent=2), encoding="utf-8"
+        )
         frames = scene["frames"]
         event(
             "replay.plan",
@@ -527,7 +646,9 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
         args.append(f"-TWEvidence={RUN.name}")
-    result = execute(name, args, markers, timeout=None if name == "run" else 900, context=context)
+    result = execute(
+        name, args, markers, timeout=None if name == "run" else 900, context=context
+    )
     if name in ("capture", "snapshot"):
         check_png(image)
         result["image"] = str(image)
@@ -536,7 +657,21 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=(*STEPS, "assets", "run", "logs", "live", "check"))
+    parser.add_argument(
+        "command",
+        choices=(
+            *STEPS,
+            "assets",
+            "run",
+            "logs",
+            "live",
+            "pbr",
+            "tripo",
+            "check",
+            "compare",
+            "cafe",
+        ),
+    )
     global RUN, CURRENT
     parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
     parser.add_argument(
@@ -545,9 +680,33 @@ def main():
         default=snapshot.FIXTURE,
         help="snapshot: 本地 WorldSnapshot JSON",
     )
-    parser.add_argument("--api", default="http://127.0.0.1:18080/api", help="live: 后端 API 根地址")
-    parser.add_argument("--duration", type=int, default=0, help="live: 离屏验收秒数，默认交互运行")
+    parser.add_argument(
+        "--api", default="http://127.0.0.1:18080/api", help="live: 后端 API 根地址"
+    )
+    parser.add_argument(
+        "--duration", type=int, default=0, help="live: 离屏验收秒数，默认交互运行"
+    )
+    parser.add_argument(
+        "--glb", type=Path, help="pbr: 本地内嵌贴图 GLB，默认使用校准样本"
+    )
+    parser.add_argument(
+        "--folder", type=Path, help="compare/cafe: 已命名的本地 GLB 目录"
+    )
+    parser.add_argument(
+        "--references", type=Path, help="tripo: 五张本地 PNG 参考图目录，仅 dry-run"
+    )
+    parser.add_argument("--budget", type=int, default=200, help="tripo: 首批总积分上限")
+    parser.add_argument("--task-id", help="tripo: 登记已有任务 UUID，不提交任务")
+    parser.add_argument("--prop", help="tripo: 任务对应的道具 ID")
+    parser.add_argument("--credits", type=int, help="tripo: 登记已扣积分")
     opts = parser.parse_args()
+    if opts.command in ("compare", "cafe") and not opts.folder:
+        parser.error("需要 --folder")
+    if opts.command == "tripo":
+        if not opts.task_id and (opts.glb or opts.prop or opts.credits is not None):
+            parser.error("登记候选需要 --task-id")
+        if opts.task_id and (opts.references or opts.budget != 200):
+            parser.error("登记已有任务与计划参数不可混用")
     if opts.command == "live" and (not opts.run_id or opts.duration < 0):
         parser.error("live 需要 --run-id UUID，--duration 不能为负")
     command = opts.command
@@ -555,7 +714,11 @@ def main():
     if command == "logs":
         if opts.run_id and not re.fullmatch(r"[0-9TZ-]+", opts.run_id):
             raise ValueError("运行 ID 格式错误")
-        path = runs / opts.run_id if opts.run_id else max(runs.glob("*/events.jsonl"), default=None)
+        path = (
+            runs / opts.run_id
+            if opts.run_id
+            else max(runs.glob("*/events.jsonl"), default=None)
+        )
         if not path:
             raise RuntimeError("尚无运行记录")
         if opts.run_id:
@@ -571,7 +734,7 @@ def main():
         started = time.monotonic()
         event("step.start")
         try:
-            engine = Path() if name == "assets" else engine_root() / "Engine"
+            engine = Path() if name in ("assets", "tripo") else engine_root() / "Engine"
             data = step(name, engine, opts.fixture, opts)
         except Exception as exc:
             event(

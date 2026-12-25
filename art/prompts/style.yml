@@ -23,3 +23,8 @@ templates:
     A front-facing pixel-art texture for {subject}, with the exact lettering "{lettering}",
     {palette_note}, rectangular composition, simple readable shapes, evenly lit, no perspective,
     no surrounding wall, no mockup and no additional words.
+
+prop_3d: >-
+  One {subject}. Stylized low-poly town prop, warm editorial colors, clear silhouette,
+  simple bevels, matte painted surfaces, game-ready PBR textures, no text or logos,
+  no environment, no separate ground plane.

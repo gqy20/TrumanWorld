@@ -41,7 +41,7 @@ World Definition（scenario bundle：地点/规则/外观/地图）
 
 | 层 | 内容 | 现状 |
 |---|---|---|
-| L5 | 项目级 Skills / 开发规则（CLAUDE.md、本文档） | 部分 |
+| L5 | 项目级 Skills / 开发规则（AGENTS.md、本文档） | 部分 |
 | L4 | 统一工具接口：`ue.py` CLI（结构化 JSON 输出） | ✅ |
 | L3 | 自动化与观察：build / import / characters / generate / snapshot / test / capture / replay / logs | ✅ |
 | L2 | 引擎集成：Editor Python、Interchange、Automation Test、Commandlet | ✅ |
@@ -101,15 +101,15 @@ UE5.9 内置的 Experimental 工具（Unreal Assistant、MCP Client Toolset 等�
 |---|---|---|
 | 现有 Web GLB（Three.js 程序化） | 建筑外观、植被、远景 | ✅ 已导入 5 件 |
 | Blender 5.2 程序化（bpy） | 规则结构、建筑模块、骨骼角色（6 角色 × 18 动作已验证） | ✅ 已接入 characters 阶段 |
-| Tripo 生成式（国内区 cn，余 600 积分） | 复杂非规则道具（咖啡机/家具/车辆/食物） | M2.3 待接入 |
+| Tripo 生成式（国内区 cn，余额按运行查询） | 复杂非规则道具（咖啡机/家具/车辆/食物） | 首批五件已在 UE 独立预览 |
 | Fab / Quaternius / Kenney 等成品库 | 高质量建筑套件、植被、载具 | 后备，按授权评估 |
 
 Tripo 接入要点（M2.3）：
 
 - **CLI 优先于 SDK/自研 API 客户端**：开发期资产是离线一次性生产，不值得后端持有密钥；将来需要在线服务再换 SDK。
 - 价格基线（国内区）：H3.1 图生 3D 含标准贴图 ¥2.10/次（30 积分），智能低模 +¥0.70；先无贴图筛选形、再对入围者贴图，可省约 20%。
-- 首批 5 件基准道具预算 ≤200 积分，验证质量/导入/自动化后再决定后续投入（完整小镇估算 3k–5k 积分，见对话记录，属规划非承诺）。
-- **PBR 导入是前置缺口**：现导入器仅支持无贴图顶点色静态 GLB；Tripo 产出需要贴图/UV/材质槽/纹理上限的验证链，扩展后才允许批量生成。
+- CLI 只读计划保留 200 分上限。国内 Studio 另计，首批 H3.5 每件实际 60 分。P2.0 两次试用只扣贴图和 PBR 各组合计 15 分，第三次完整生成扣 115 分。后续以提交页为准。
+- **M2.3C** 已验证[本地批量复验](UNREAL_AUTOMATION.md#本地批量复验)。凸显细节的咖啡机选 A。杯子等重复小物需要独立减面评估。
 - 美术统一：图生 3D 优先于文生（先二维概念图过风格关）；风格约束来自 `art/prompts/style.yml`，不散落在各调用点。
 
 LFS 遗留：18 个原始模型对象远端 404 不可恢复；Blender 脚本重建能力已验证（含 3.2MB 小镇、9.5MB 场景、6 角色），重建产物与原始文件必须区分对待，不得冒充原件。

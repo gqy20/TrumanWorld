@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- UE5 M2.3A/B 支持 Tripo 只读预算计划、任务与候选缓存，以及本地带贴图 GLB 的导入检查和独立渲染预览。
 - UE5 M2.2 实时观察。用 `python tools/unreal/ue.py live --run-id UUID` 接入真实世界，支持断线恢复、同 tick 暂停及倍速更新、请求追踪和限时离屏验收。
 - UE5 M2.15 工程加固。快照和回放证据迁入 `Saved/Automation/runs/<ID>/`，逐次校验帧序列、计划终态与截图。运行中增量记录引擎事件、进程心跳和告警来源。
 - UE5 客户端 M2.1 多帧回放：`tools/unreal/replay.py` 从 narrative fixture 合成相遇脚本并做帧序列校验（回放秒/tick 严格递增、Run/路网/地点/居民集合不变、两端暂停位移判错、速度超限告警、暂停交谈保持动画、移动朝向按位移推导）；C++ 侧 30Hz 按回放秒插值同一批 Actor，跨帧精确落位，动作/播放状态变化与落位偏差全程 `TW_` 诊断（偏差 >1cm 为 Error 级阻断）；`ue.py replay` 内部连跑两次逐字节比对最终状态保证确定性，并在 1.5/9/13.5s 采样三张截图；快照与回放共用 BuildWorld 构建路径

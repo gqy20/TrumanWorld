@@ -1,9 +1,9 @@
-# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0 / M2.1 / M2.15 / M2.2）
+# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0 / M2.1 / M2.15 / M2.2 / M2.3A–B）
 
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 
 ```powershell
-python tools/unreal/ue.py check
+uv run --project backend --no-sync python tools/unreal/ue.py check
 ```
 
 也可用 `make ue-check`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
@@ -16,7 +16,7 @@ python tools/unreal/ue.py check
 
 ## 单步排查
 
-用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前十项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
+用 `uv run --project backend --no-sync python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前十项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
 
 |命令|完成条件|
 |---|---|
@@ -32,6 +32,8 @@ python tools/unreal/ue.py check
 |`replay`|以合成相遇脚本驱动同一批 Actor 多帧移动，内部连跑两次并逐字节比对 `replay-final.json`，每次输出三张 `Replay*.png`；详见下方 M2.1|
 |`assets`|仅盘点三类资产，写入 `Saved/Automation/assets.json`，不启动编辑器|
 |`run`|以同一机位打开独立游戏窗口，关闭窗口后返回；不是打包版|
+|`tripo`|只读余额与 dry-run，或在本地登记已有任务。|
+|`pbr`|验证本地静态 GLB，导入、重载预览关卡并截图。|
 |`live`|只读观察一个真实 Run，需传 `--run-id UUID`。独立命令，不包含在 check 中。|
 |`logs`|读取最新的 `events.jsonl`，用 `logs --run-id <ID>` 指定历史执行|
 
@@ -46,7 +48,7 @@ python tools/unreal/ue.py check
 - 编辑 `Content/Python/sandbox.py` 的 `SHAPES` 修改布局（位置单位厘米，缩放相对引擎基础体）。住宅、咖啡馆和橡树由 `PLACEMENTS` 指定资产 ID、底面中心 X/Y 和展示高度（厘米）。按包围盒等比缩放，正面朝向道路。Alice 与 Bob 使用骨骼角色，验证 idle、walk、talk 及暂停恢复。使用 Actor Tag 而非自动生成对象名。新增对象时同步更新 C++ 测试。
 - 重新执行 `generate`、`inspect`、`test` 和 `capture`。检查截图与 JSON，不能把进程正常退出等同于画面正确。重复生成时比较 `world.json`，不要求 `.umap` 二进制一致。
 - `Content/Generated/Automation` 为可覆盖、可重建的保留目录。手工地图放在其他目录，用 Git LFS 管理。编辑器默认打开引擎 Entry 空地图，生成后可在内容浏览器打开 `Generated/Automation/Sandbox`。
-- 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `python -m unittest discover -s tools/unreal -v` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。
+- 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `uv run --project backend --no-sync python -m unittest discover -s tools/unreal -v` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。
 - 当前只验证静态沙盒，不提供实时世界同步、AI 决策、寻路或打包。编辑器脚本不进入游戏逻辑。
 
 ## AI 排错顺序
@@ -58,7 +60,7 @@ python tools/unreal/ue.py check
 ## M2.0：从快照运行
 
 ```powershell
-python tools/unreal/ue.py snapshot --fixture tools/unreal/fixtures/narrative.json
+uv run --project backend --no-sync python tools/unreal/ue.py snapshot --fixture tools/unreal/fixtures/narrative.json
 ```
 
 默认样本来自隔离 SQLite 的 FastAPI 测试客户端：创建默认 run 后 GET `/api/runs/{id}/world`，取 tick 0，仅保留渲染所需字段并将 run UUID 统一替换为 fixture。可传入同版本本地完整响应，不需要启动实时服务。使用前先运行 check 构建模型、动作和材质。入口读取 `scenarios/narrative_world/map/world-map.json`，核对 map_id 与 content_hash，按入口节点关联地点，不能将快照中的网格 x/y 直接当米。
@@ -70,7 +72,7 @@ python tools/unreal/ue.py snapshot --fixture tools/unreal/fixtures/narrative.jso
 ## M2.1：多帧回放
 
 ```powershell
-python tools/unreal/ue.py replay
+uv run --project backend --no-sync python tools/unreal/ue.py replay
 ```
 
 基于 narrative fixture 合成相遇脚本（海湾路双人行道：Alice 东行、Bob 西行，t=3s 相遇转暂停交谈，t=8s 保持，t=11s 恢复通行互相经过，t=14s 各自到达转 idle；其余四名居民保持真实初始位置）。`tools/unreal/replay.py` 的校验：回放秒从 0 严格递增、tick 严格递增、Run/路网/地点/居民集合不变、两端都暂停时位移 >0.1cm 判错（从暂停帧恢复移动合法）、速度 >10m/s 记 warning、`paused` 且 activity=talk 保持交谈动画、移动段朝向由 UE 位移向量 `atan2(dY,dX)` 推导并回写出发帧。
@@ -95,9 +97,9 @@ C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FR
 
 ```powershell
 $runId = Read-Host "仿真 Run UUID"
-python tools/unreal/ue.py live --run-id $runId
+uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runId
 # 离屏验收，首帧消费后计时，结束时保存 Live.png
-python tools/unreal/ue.py live --run-id $runId --duration 30
+uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runId --duration 30
 ```
 
 默认 `--api http://127.0.0.1:18080/api`。CLI 只发 GET，不启动或推进仿真。交互模式关闭窗口即可退出；切换 Run 时退出并用新 UUID 重启。CLI 和 UE 需在同机运行，当前不支持需凭据的后端或独立打包运行。
@@ -108,3 +110,65 @@ python tools/unreal/ue.py live --run-id $runId --duration 30
 - 在 Web 暂停、调整倍速、恢复，并短时中断连接。按 request_id 核对 `live.received` 与 `TW_LIVE_APPLIED`，按 tick 和 agent_id 核对动画。检查 `TW_LIVE_CONNECTION` 的 stale 从 1 恢复到 0。静止的 Run 也可通过离屏截图检查，验收世界推进时须另确认 tick 增长。
 
 排障时检查本次 `live.log`。若前一次 CLI 异常终止且其 UE 仍在运行，按进程命令行的 `-TWEvidence=<ID>` 确认归属，在对应的运行目录创建空文件 `stop` 请求该实例截图并退出。多个编辑器实例可能争用插件监听端口，不要忽略错误日志。
+
+## M2.3A 只读计划和候选缓存
+
+在仓库根目录运行。以下命令独立于 `check`。使用已登录的 Tripo CLI（cn profile），只调用 `balance` 和 `make --dry-run`，不上传、不提交、不扣费。图片优先；省略参考图目录时用 `art/prompts/style.yml` 的 `prop_3d` 模板做文本预检。
+
+```powershell
+uv run --project backend --no-sync python tools/unreal/ue.py tripo --budget 200
+uv run --project backend --no-sync python tools/unreal/ue.py tripo --references ./refs
+```
+
+[海湾路首批参考图](../../art/references/harbor/README.md)可直接用 `--references art/references/harbor/selected` 预检。若有同名子目录，优先使用其中的 front、left、back、right PNG，正面必需，另选至少一面，尺寸一致。CLI 校验视角键，默认 face_limit=25000。没有子目录时读取单图。
+
+参考目录包含 `coffee_machine.png`、`cup.png`、`chair.png`、`plant.png`、`tv.png`。每件预留 30 积分，仅为工程基线。计划按已登记成本加未覆盖道具的预估成本检查总上限 200，另查当前可用余额。实际提交前重新核价。每轮在运行目录保存单件 dry-run 输出和 `plan.json`，未完成时可重跑。
+
+已有任务通过下面的命令登记，UUID 和实际扣费取自任务回执。第一次可省略 `--glb`，拿到结果后用相同参数补录。登记只写本地账本，不核实云端归属。缺模型的任务标为 pending，不重复规划；失败或无效模型仍保留已发生成本。重复 UUID 不能改变道具、费用或已绑定文件的内容。
+
+```powershell
+uv run --project backend --no-sync python tools/unreal/ue.py tripo --prop cup --task-id $taskId --credits 30 --glb ./cup.glb
+```
+
+`Saved/Automation/tripo/tasks.db` 与同目录的 SHA-256 命名 GLB 是本机持久缓存。保留账本，缓存损坏时用原任务与相同 GLB 重新登记。候选通过源文件校验后仍须单独运行 B。
+
+## M2.3B 本地 PBR 验收
+
+```powershell
+uv run --project backend --no-sync python tools/unreal/ue.py pbr
+uv run --project backend --no-sync python tools/unreal/ue.py pbr --glb ./cup.glb
+```
+
+默认用本地生成的棋盘格校准块，包含底色和金属度／粗糙度贴图。仅接收自包含的静态 GLB 2.0 三角网格，最大 64 MiB、10 万三角形、8 个材质槽、16 张内嵌 PNG/JPEG，每边 ≤2048 像素，每个材质需 UV0 和底色贴图。不支持骨骼、动画、外部引用或必需的扩展。导入后检查 UV、材质和实际连接的贴图，包围盒最大半边须在 0.1–5000 cm。仅预览 Actor 缩放，原始模型单位不改。
+
+查看本轮 `candidate.glb`、`pbr.json`、`imported.json` 和 `PBR.png`。预览在独立 UE 进程重载，校验分辨率和非空画面；美术质量仍需看图。资产进入 `/Game/Generated/Automation/PBR/`，关卡在 `Previews/`，同内容重用路径。不改原有顶点色模型清单，也不自动放入实时世界。
+
+## M2.3C 国内 Studio 登录验证
+
+[国内站使用条款](https://www.tripo3d.com/terms) 第 4.6 条限制以自动化或程序化方式提取数据或输出。这里只验证登录入口和浏览器会话保持，不抓取余额、轮询任务或自动下载模型。按第 1.4.4 条，若购买页将 Web 和 API 积分分开管理，两者不能互抵。不要用 CLI 余额推算网页额度。
+
+在 Windows PowerShell 使用独立 Chrome 配置。浏览器配置和 Playwright 快照留在本机用户目录，不复制到仓库。
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA TrumanWorldStudio
+New-Item -ItemType Directory -Force $dir | Out-Null
+Push-Location $dir
+playwright-cli -s=twcn open https://studio.tripo3d.com/ --headed --browser=chrome "--profile=$dir\profile"
+Pop-Location
+```
+
+关闭可能出现的活动弹窗，选择「注册/登录」，由本人微信或验证码登录。确认登录后执行 `playwright-cli -s=twcn close`，重跑上面的命令，目视确认无需再次登录才算通过。验证期间不上传、不点生成。后续如手动导出 GLB，可直接使用 M2.3B 本地验收。
+
+### 本地批量复验
+
+在仓库根目录执行。下列两个命令只读本地 GLB，不调用 Studio。输入目录应独立保存，清理 Saved 前先备份。
+
+```powershell
+uv run --project backend --no-sync python tools/unreal/ue.py compare --folder unreal/TrumanWorldUE/Saved/Automation/coffee_ABCD
+uv run --project backend --no-sync python tools/unreal/ue.py cafe --folder unreal/TrumanWorldUE/Saved/Automation/HarborCafe
+```
+
+- compare 按 A、B、C、D 顺序读取同名 GLB，统一展示高度，输出 Front.png 和 Reverse.png。A 为 H3.5，B、C 为 P2.0 三角面，D 为 P2.0 四边面导出的三角网格。此次三角面数分别为 24078、5100、9818、10036。
+- cafe 读取 coffee_machine、cup、plant、chair、tv 同名 GLB。使用估算高度（厘米）摆放，输出 Cafe.png 和 Counter.png。预览关卡位于 /Game/Generated/Automation/Previews/，复跑覆盖同名生成关卡。不要在其中手工保存正式内容。
+- 文件名来自资产核对结果，不能按下载顺序指派。可选 studio.json 用资产名索引，每项含 task（UUID）、credits（非负整数）和 sha256。输入哈希不符或同批模型重复时停止。每次运行在 Saved/Automation/runs 下保留 batch.json、每项的 GLB 副本、导入报告和两张 1920×1080 截图。截图仍需目视检查朝向、遮挡和材质。
+- 兼容性检查仅覆盖官方压缩包元数据。Studio Unreal Bridge v1.0.4 的 UE5.9 Win64 模块与本机 BuildId 同为 61469031。Blender Bridge v1.1.0 声明最低 4.1，本机为 5.2.0 LTS。当前工作流无需安装插件。
