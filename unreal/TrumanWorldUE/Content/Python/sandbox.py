@@ -64,6 +64,7 @@ def material(name, color):
 
 
 def spawn(name, asset, position, pitch=0, yaw=0):
+    ue.log(f"TW_SPAWN id={name} position={position} yaw={yaw}")
     actor = actors.spawn_actor_from_class(
         asset, ue.Vector(*position), ue.Rotator(pitch=pitch, yaw=yaw)
     )
@@ -132,6 +133,7 @@ def inspect():
                 or component.get_material(0).get_name() != "M_VertexColor"
             ):
                 raise RuntimeError(str(row))
+        ue.log("TW_INSPECT " + json.dumps(row))
         rows.append(row)
     rows.sort(key=lambda row: row["id"])
     if [r["id"] for r in rows] != sorted([*SHAPES, *PLACEMENTS, "sun", "sandbox_camera"]):

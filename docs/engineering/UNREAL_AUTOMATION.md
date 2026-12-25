@@ -23,7 +23,7 @@ python tools/unreal/ue.py check
 |`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Screenshots/WindowsEditor/Sandbox.png` 为新 PNG；需要桌面及 GPU|
 |`assets`|仅盘点三类资产，写入 `Saved/Automation/assets.json`，不启动编辑器|
 |`run`|以同一机位打开独立游戏窗口，关闭窗口后返回；不是打包版|
-|`logs`|显示最近一次调用的日志尾部；完整输出在 `Saved/Automation/<命令>.log`|
+|`logs`|读取最新的 `events.jsonl`，用 `logs --run-id <ID>` 指定历史执行|
 
 ## 模型来源与导入边界
 
@@ -38,3 +38,9 @@ python tools/unreal/ue.py check
 - `Content/Generated/Automation` 为可覆盖、可重建的保留目录。手工地图放在其他目录，用 Git LFS 管理。编辑器默认打开引擎 Entry 空地图，生成后可在内容浏览器打开 `Generated/Automation/Sandbox`。
 - 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `python -m unittest discover -s tools/unreal -v` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。
 - 当前只验证静态沙盒，不提供实时世界同步、AI 决策、寻路或打包。编辑器脚本不进入游戏逻辑。
+
+## AI 排错顺序
+
+每次调用的首行输出 `run` 和 `trace`。`Saved/Automation/runs/<UTC-ID>/` 保留本轮的 `events.jsonl` 和各子进程独立的 `.log`，失败重试不会覆盖上一轮。先从 `step.failed` 找阶段和异常堆栈，再看 `process.end` 的退出码、缺少的成功标记、耗时、警告数和首批错误行号。根据 `detail` 中的 `TW_` 标记查资产 ID、Actor、相机与截图请求，最后按行号回查原始日志。错误级别的 UE 诊断即使进程返回 0 也会阻止验收。
+
+运行日志只在本地保存，不传完整环境变量或账户信息。原始工具输出和路径可能包含本机信息，分享前检查脱敏。历史日志按需手工清理；场景清单和截图是最新结果，不应拿来证明历史运行。

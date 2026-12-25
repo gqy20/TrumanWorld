@@ -2,6 +2,10 @@
 
 import argparse
 import json
+from datetime import datetime, timezone
+import re
+import time
+import traceback
 import os
 from pathlib import Path
 import subprocess
@@ -29,24 +33,73 @@ def engine_root():
     raise RuntimeError("未找到 UE5.9，请设置 UE_ROOT 指向含 Engine 的目录")
 
 
+def event(kind, **fields):
+    if RUN is None:
+        return
+    entry = dict(
+        time=datetime.now(timezone.utc).isoformat(),
+        run=RUN.name,
+        step=CURRENT,
+        event=kind,
+        **fields,
+    )
+    with (RUN / "events.jsonl").open("a", encoding="utf-8") as file:
+        print(json.dumps(entry, ensure_ascii=False), file=file)
+
+
+RUN = None
+CURRENT = ""
+ERROR = re.compile(
+    r": (?:fatal )?error:|\berror (?:[A-Z]+\d+|:)|fatal error|Traceback |Assertion failed:|Result=\{Fail",
+    re.I,
+)
+
+
 def execute(step, args, markers=(), timeout=900):
-    log = OUT / f"{step}.log"
-    with log.open("wb") as stream:
-        result = subprocess.run(
-            args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, timeout=timeout
+    log = (RUN or OUT) / f"{step}.log"
+    started = time.monotonic()
+    event(
+        "process.start",
+        component=step,
+        executable=Path(args[0]).name,
+        log=str(log),
+        timeout_s=timeout,
+    )
+    result = None
+    try:
+        with log.open("wb") as stream:
+            result = subprocess.run(
+                args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, timeout=timeout
+            )
+    finally:
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        errors = []
+        warnings = 0
+        for n, line in enumerate(text.splitlines(), 1):
+            if ERROR.search(line):
+                errors.append(f"{n}: {line}")
+            elif "warning" in line.lower():
+                warnings += 1
+            if "TW_" in line and "Command Line" not in line:
+                event("detail", component=step, line=n, message=line[:1000])
+        missing = [m for m in markers if m not in text]
+        event(
+            "process.end",
+            component=step,
+            exit_code=result.returncode if result else None,
+            elapsed_s=round(time.monotonic() - started, 3),
+            warnings=warnings,
+            errors=len(errors),
+            first_errors=[line[:600] for line in errors[:4]],
+            missing=missing,
+            log=str(log),
         )
-    text = log.read_text(encoding="utf-8", errors="replace")
-    missing = [m for m in markers if m not in text]
-    if result.returncode or missing:
-        errors = "\n".join(
-            line
-            for line in text.splitlines()
-            if "error" in line.lower() and ("Error:" in line or "error " in line)
-        )
+    if result.returncode or missing or errors:
+        detail = "\n".join(errors)[:2000] or text[-1200:]
         raise RuntimeError(
-            f"{step}: exit={result.returncode}, 缺少标记={missing}, 日志={log}\n{errors[:2000] or text[-1200:]}"
+            f"{step}: exit={result.returncode}, 缺少标记={missing}, 日志={log}\n{detail}"
         )
-    return {"log": str(log)}
+    return {"log": str(log), "warnings": warnings}
 
 
 def step(name, engine):
@@ -166,20 +219,45 @@ def step(name, engine):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=(*STEPS, "assets", "run", "logs", "check"))
-    command = parser.parse_args().command
-    OUT.mkdir(parents=True, exist_ok=True)
+    global RUN, CURRENT
+    parser.add_argument("--run-id", help="logs: 指定历史运行目录名")
+    opts = parser.parse_args()
+    command = opts.command
+    runs = OUT / "runs"
     if command == "logs":
-        log = max(OUT.glob("*.log"), key=lambda f: f.stat().st_mtime_ns, default=None)
-        if not log:
-            raise RuntimeError("尚无日志")
-        print(log.read_text(encoding="utf-8", errors="replace")[-5000:])
+        if opts.run_id and not re.fullmatch(r"[0-9TZ-]+", opts.run_id):
+            raise ValueError("运行 ID 格式错误")
+        path = runs / opts.run_id if opts.run_id else max(runs.glob("*/events.jsonl"), default=None)
+        if not path:
+            raise RuntimeError("尚无运行记录")
+        if opts.run_id:
+            path = path / "events.jsonl"
+        print(path.read_text(encoding="utf-8"), end="")
         return
-    engine = Path() if command == "assets" else engine_root() / "Engine"
+    RUN = runs / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-%fZ")
+    RUN.mkdir(parents=True)
+    print(json.dumps({"run": RUN.name, "trace": str(RUN / "events.jsonl")}), flush=True)
+    event("run.start", command=command)
     for name in STEPS if command == "check" else (command,):
-        print(
-            json.dumps({"step": name, **step(name, engine), "ok": True}, ensure_ascii=False),
-            flush=True,
-        )
+        CURRENT = name
+        started = time.monotonic()
+        event("step.start")
+        try:
+            engine = Path() if name == "assets" else engine_root() / "Engine"
+            data = step(name, engine)
+        except Exception as exc:
+            event(
+                "step.failed",
+                error_type=type(exc).__name__,
+                error=str(exc),
+                traceback=traceback.format_exc(),
+                elapsed_s=round(time.monotonic() - started, 3),
+            )
+            event("run.end", ok=False)
+            raise
+        event("step.end", elapsed_s=round(time.monotonic() - started, 3), **data)
+        print(json.dumps({"step": name, **data, "ok": True}, ensure_ascii=False), flush=True)
+    event("run.end", ok=True)
 
 
 if __name__ == "__main__":

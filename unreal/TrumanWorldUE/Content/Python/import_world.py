@@ -29,6 +29,7 @@ def palette():
 def import_model(row, mat):
     folder = ROOT + "/" + Path(row["path"]).stem.replace("-", "_")
     source = str(Path(ue.Paths.project_dir()).resolve().parents[1] / row["path"])
+    ue.log(f"TW_IMPORT_BEGIN id={row['id']} triangles={row['triangles']} folder={folder}")
     manager = ue.InterchangeManager.get_interchange_manager_scripted()
     pipeline = ue.InterchangeGenericAssetsPipeline()
     pipeline.mesh_pipeline.combine_static_meshes_behavior = (
@@ -53,6 +54,7 @@ def import_model(row, mat):
         mesh.set_material(index, mat)
     if not LIB.save_loaded_asset(mesh, only_if_is_dirty=False):
         raise RuntimeError(folder)
+    ue.log(f"TW_IMPORT_OK id={row['id']} mesh={mesh.get_path_name()}")
     return mesh.get_path_name()
 
 
