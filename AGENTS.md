@@ -4,6 +4,8 @@
 `backend/` contains the FastAPI service, simulation core, persistence layer, and Alembic migrations. Main application code lives under `backend/app/` with feature areas such as `api/`, `agent/`, `sim/`, `store/`, and `infra/`. Backend tests live in `backend/tests/`. `frontend/` contains the Next.js 16 director console; route files are under `frontend/app/`. `agents/` stores agent-facing configuration and prompts, while `docs/` holds product and architecture notes.
 
 ## Build, Test, and Development Commands
+Use `uv` for Python environments, dependencies, and commands. The Python project and lockfile are in `backend/`. From that directory use `uv sync`, `uv add`, and `uv run` (for example, `uv run pytest -q`). Use `pnpm` in `frontend/`. Unreal Editor and Blender scripts run in their bundled interpreters.
+
 Use the top-level `Makefile` for common workflows:
 
 - `make install`: install backend dependencies with `uv` and frontend dependencies with `pnpm`.
@@ -44,3 +46,10 @@ Start from `.env.example` and keep secrets in a local `.env` only. Do not commit
 
 ## Documentation Guidelines
 Use the lightweight `docs/` hierarchy instead of the old flat layout. New feature designs should go under `docs/product/` as `FEATURE_<TOPIC>.md` and be linked from `docs/README.md`. Current implementation and developer-facing notes belong in `docs/engineering/`, operational guides in `docs/operations/`, and scenario/reference material in `docs/references/`.
+
+## Simulation and Unreal Engine
+
+- Keep Python authoritative for simulation state. Limit Claude SDK calls to planning, event reactions, and reflection. Routine movement and work/rest execution stay deterministic. Model responses never write world state directly.
+- Add rollback tests before changing transaction boundaries. Reuse repository no-commit helpers, keep scenario updates separate from persistence, and test seed rollback independently. Day-boundary telemetry remains best-effort.
+- From the repository root after backend setup, run `uv run --project backend --no-sync python tools/unreal/ue.py check`. UE only presents world state. Do not hand-edit `unreal/TrumanWorldUE/Content/Generated/`. Use stable IDs in `TW_` diagnostics and inspect `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl` on failure.
+- See the [UE workflow](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md) and [automation guide](docs/engineering/UNREAL_AUTOMATION.md). Default to dry runs for paid services and confirm before uploading project assets.
