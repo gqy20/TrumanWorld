@@ -1,0 +1,128 @@
+"""把 API 快照投影为仅包含渲染所需字段的本地场景计划。"""
+
+import math
+from collections import Counter
+from pathlib import Path
+
+FIXTURE = Path(__file__).parent / "fixtures/narrative.json"
+MAP = Path(__file__).resolve().parents[2] / "scenarios/narrative_world/map/world-map.json"
+VISUALS = {
+    "home": "home.row",
+    "cafe": "cafe.corner",
+    "shop": "cafe.corner",
+    "hospital": "clinic.corner",
+    "office": "office.midrise",
+    "plaza": "park.old-oak",
+}
+
+
+def centimeters(position):
+    if (
+        not isinstance(position, list)
+        or len(position) != 3
+        or not all(
+            type(v) in (int, float) and math.isfinite(v) and abs(v) < 10000 for v in position
+        )
+    ):
+        raise ValueError(f"无效米制坐标: {position}")
+    x, y, z = position
+    return [round(-100 * z, 3), round(100 * x, 3), round(100 * y, 3)]
+
+
+def index(rows):
+    result = {}
+    for row in rows:
+        key = row["id"]
+        if (
+            not isinstance(key, str)
+            or not key
+            or not key.isprintable()
+            or len(key) > 160
+            or key in result
+        ):
+            raise ValueError(f"无效或重复 ID: {key!r}")
+        result[key] = row
+    return result
+
+
+def project(snapshot, world, models, characters):
+    tick = snapshot["tick"]
+    if type(tick) is not int or tick < 0:
+        raise ValueError("tick 必须是非负整数")
+    if (
+        snapshot["scenario_id"] != "narrative_world"
+        or snapshot["map_id"] != world["map_id"]
+        or snapshot["map_content_hash"] != world["content_hash"]
+    ):
+        raise ValueError("场景或地图版本不匹配，请重新采集快照")
+    run = snapshot["run"]["id"]
+    if not isinstance(run, str) or not run or not run.isprintable() or len(run) > 100:
+        raise ValueError("无效 run ID")
+    navigation = snapshot["navigation"]
+    nodes = index(navigation["nodes"])
+    entrances = navigation["location_entrances"]
+    places = {loc["entrance_node_id"]: loc for loc in world["locations"]}
+    locations = index(snapshot["locations"])
+    agents = index(snapshot["agents"])
+    if not agents or not locations:
+        raise ValueError("缺少角色或地点")
+    items = []
+    for key, loc in locations.items():
+        place = places[entrances[key]]
+        if loc["location_type"] != place["type"] or entrances[key] not in nodes:
+            raise ValueError(f"{key}: 地点类型或入口不匹配")
+        asset = VISUALS[place["type"]]
+        items.append(
+            dict(
+                id=key,
+                kind="place",
+                asset=asset,
+                mesh=models[asset],
+                position=centimeters(place["position"]),
+            )
+        )
+    positions = {key: centimeters(a["position_meters"]) for key, a in agents.items()}
+    counts = Counter(map(tuple, positions.values()))
+    slots = Counter()
+    for key, a in sorted(agents.items()):
+        config = a["config_id"]
+        if a["visual_asset_id"] != f"narrative_world/{config}" or config not in characters:
+            raise ValueError(f"{key}: 未导入的角色 {config}")
+        info = characters[config]
+        move = a.get("movement") or {}
+        action = (a.get("activity") or {}).get("visual_state") or "idle"
+        if not isinstance(move, dict) or move.get("state") not in (None, "paused", "in_transit"):
+            raise ValueError(f"{key}: 无效移动状态")
+        if move.get("state"):
+            action = "walk" if move["state"] == "in_transit" else "idle"
+        if action not in info["clips"]:
+            action = "idle"
+        pos = tuple(positions[key])
+        # 初始快照可能多人同点，偏移只用于展示，保留真实逻辑坐标。
+        offset = (slots[pos] - (counts[pos] - 1) / 2) * 140
+        slots[pos] += 1
+        facing = a.get("facing_radians", 0)
+        if type(facing) not in (int, float) or not math.isfinite(facing) or abs(facing) > 1000:
+            raise ValueError(f"{key}: 无效朝向")
+        items.append(
+            dict(
+                id=key,
+                kind="agent",
+                asset=config,
+                mesh=info["mesh"],
+                position=pos,
+                offset=offset,
+                yaw=90 - math.degrees(facing),
+                action=action,
+                clip=info["clips"][action],
+                paused=move.get("state") == "paused",
+            )
+        )
+    roads = []
+    for edge in navigation["edges"]:
+        a, b = (nodes[edge[k]] for k in ("from_node_id", "to_node_id"))
+        start, end = (centimeters([n["x"], 0, n["y"]]) for n in (a, b))
+        if start == end:
+            raise ValueError(f"零长道路: {a['id']}")
+        roads.append(dict(start=start, end=end))
+    return dict(run=run, tick=tick, map_id=world["map_id"], items=items, roads=roads)

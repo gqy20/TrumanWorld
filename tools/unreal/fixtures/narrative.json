@@ -1,0 +1,301 @@
+{
+  "scenario_id": "narrative_world",
+  "map_id": "narrative-world-v1",
+  "map_content_hash": "sha256:e6bfb72b4f9bc7408636a2c270d7cd7c0839800a5faafd9ee84799f3dd8ec7a3",
+  "tick": 0,
+  "navigation": {
+    "version": 1,
+    "nodes": [
+      {
+        "id": "route:apartment:entrance",
+        "x": -12.0,
+        "y": 4.3
+      },
+      {
+        "id": "route:bachelor-apt:entrance",
+        "x": -12.0,
+        "y": -4.5
+      },
+      {
+        "id": "route:cafe:entrance",
+        "x": -2.8000000000000003,
+        "y": -4.5
+      },
+      {
+        "id": "route:hospital:entrance",
+        "x": 11.0,
+        "y": 4.3
+      },
+      {
+        "id": "route:mall:entrance",
+        "x": 10.200000000000001,
+        "y": -4.5
+      },
+      {
+        "id": "route:office:entrance",
+        "x": 10.5,
+        "y": -10.1
+      },
+      {
+        "id": "route:plaza:entrance",
+        "x": 0.0,
+        "y": 2.7
+      },
+      {
+        "id": "route:town:bay-center",
+        "x": 0.0,
+        "y": 5.5
+      },
+      {
+        "id": "route:town:east-bay",
+        "x": 6.0,
+        "y": 5.5
+      },
+      {
+        "id": "route:town:east-market",
+        "x": 6.0,
+        "y": -3.2
+      },
+      {
+        "id": "route:town:east-ocean",
+        "x": 6.0,
+        "y": -10.1
+      },
+      {
+        "id": "route:town:west-bay",
+        "x": -7.0,
+        "y": 5.5
+      },
+      {
+        "id": "route:town:west-market",
+        "x": -7.0,
+        "y": -3.2
+      },
+      {
+        "id": "route:town:west-ocean",
+        "x": -7.0,
+        "y": -10.1
+      }
+    ],
+    "edges": [
+      {
+        "from_node_id": "route:apartment:entrance",
+        "to_node_id": "route:town:west-bay",
+        "distance": 5.142,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:bachelor-apt:entrance",
+        "to_node_id": "route:town:west-market",
+        "distance": 5.1662,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:cafe:entrance",
+        "to_node_id": "route:town:west-market",
+        "distance": 4.3966,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:bay-center",
+        "to_node_id": "route:town:east-bay",
+        "distance": 6.0,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:east-bay",
+        "to_node_id": "route:town:east-market",
+        "distance": 8.700000000000001,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:east-market",
+        "to_node_id": "route:town:east-ocean",
+        "distance": 6.9,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:west-bay",
+        "to_node_id": "route:town:bay-center",
+        "distance": 7.0,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:west-bay",
+        "to_node_id": "route:town:west-market",
+        "distance": 8.700000000000001,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:west-market",
+        "to_node_id": "route:town:east-market",
+        "distance": 13.0,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:west-market",
+        "to_node_id": "route:town:west-ocean",
+        "distance": 6.9,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:town:west-ocean",
+        "to_node_id": "route:town:east-ocean",
+        "distance": 13.0,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:hospital:entrance",
+        "to_node_id": "route:town:east-bay",
+        "distance": 5.142,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:mall:entrance",
+        "to_node_id": "route:town:east-market",
+        "distance": 4.3966,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:office:entrance",
+        "to_node_id": "route:town:east-ocean",
+        "distance": 4.5,
+        "bidirectional": true
+      },
+      {
+        "from_node_id": "route:plaza:entrance",
+        "to_node_id": "route:town:bay-center",
+        "distance": 2.8000000000000003,
+        "bidirectional": true
+      }
+    ],
+    "location_entrances": {
+      "fixture-apartment": "route:apartment:entrance",
+      "fixture-bachelor-apt": "route:bachelor-apt:entrance",
+      "fixture-cafe": "route:cafe:entrance",
+      "fixture-hospital": "route:hospital:entrance",
+      "fixture-mall": "route:mall:entrance",
+      "fixture-office": "route:office:entrance",
+      "fixture-plaza": "route:plaza:entrance"
+    }
+  },
+  "run": {
+    "id": "fixture"
+  },
+  "locations": [
+    {
+      "id": "fixture-plaza",
+      "location_type": "plaza"
+    },
+    {
+      "id": "fixture-hospital",
+      "location_type": "hospital"
+    },
+    {
+      "id": "fixture-apartment",
+      "location_type": "home"
+    },
+    {
+      "id": "fixture-office",
+      "location_type": "office"
+    },
+    {
+      "id": "fixture-mall",
+      "location_type": "shop"
+    },
+    {
+      "id": "fixture-cafe",
+      "location_type": "cafe"
+    },
+    {
+      "id": "fixture-bachelor-apt",
+      "location_type": "home"
+    }
+  ],
+  "agents": [
+    {
+      "id": "fixture-alice",
+      "visual_asset_id": "narrative_world/alice",
+      "config_id": "alice",
+      "position_meters": [
+        -2.8000000000000003,
+        0.0,
+        -6.2
+      ],
+      "facing_radians": 0.0,
+      "activity": null,
+      "movement": null,
+      "current_location_id": "fixture-cafe"
+    },
+    {
+      "id": "fixture-bob",
+      "visual_asset_id": "narrative_world/bob",
+      "config_id": "bob",
+      "position_meters": [
+        -12.0,
+        0.0,
+        -6.2
+      ],
+      "facing_radians": 0.0,
+      "activity": null,
+      "movement": null,
+      "current_location_id": "fixture-bachelor-apt"
+    },
+    {
+      "id": "fixture-neighbor",
+      "visual_asset_id": "narrative_world/neighbor",
+      "config_id": "neighbor",
+      "position_meters": [
+        -12.0,
+        0.0,
+        -6.2
+      ],
+      "facing_radians": 0.0,
+      "activity": null,
+      "movement": null,
+      "current_location_id": "fixture-bachelor-apt"
+    },
+    {
+      "id": "fixture-friend",
+      "visual_asset_id": "narrative_world/friend",
+      "config_id": "friend",
+      "position_meters": [
+        -12.0,
+        0.0,
+        -6.2
+      ],
+      "facing_radians": 0.0,
+      "activity": null,
+      "movement": null,
+      "current_location_id": "fixture-bachelor-apt"
+    },
+    {
+      "id": "fixture-spouse",
+      "visual_asset_id": "narrative_world/spouse",
+      "config_id": "spouse",
+      "position_meters": [
+        -12.0,
+        0.0,
+        2.6
+      ],
+      "facing_radians": 0.0,
+      "activity": null,
+      "movement": null,
+      "current_location_id": "fixture-apartment"
+    },
+    {
+      "id": "fixture-truman",
+      "visual_asset_id": "narrative_world/truman",
+      "config_id": "truman",
+      "position_meters": [
+        -12.0,
+        0.0,
+        2.6
+      ],
+      "facing_radians": 0.0,
+      "activity": null,
+      "movement": null,
+      "current_location_id": "fixture-apartment"
+    }
+  ]
+}

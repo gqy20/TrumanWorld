@@ -1,4 +1,4 @@
-# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6）
+# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0）
 
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 
@@ -16,7 +16,7 @@ python tools/unreal/ue.py check
 
 ## 单步排查
 
-用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前八项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
+用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前九项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
 
 |命令|完成条件|
 |---|---|
@@ -28,6 +28,7 @@ python tools/unreal/ue.py check
 |`inspect`|另起进程读取已保存关卡，校验标签、几何体位置、网格与材质，导出 `Saved/Automation/world.json`；不生成资产|
 |`test`|以 `-game -NullRHI` 运行 `TrumanWorld.Sandbox`，断言九个标签各一次、三个导入对象各有一个盒碰撞且玩家使用沙盒机位|
 |`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Screenshots/WindowsEditor/Sandbox.png` 为新 PNG；需要桌面及 GPU|
+|`snapshot`|读取 narrative_world 快照，在空关卡中运行时生成地点、道路和居民，输出 `Saved/Screenshots/WindowsEditor/Snapshot.png`|
 |`assets`|仅盘点三类资产，写入 `Saved/Automation/assets.json`，不启动编辑器|
 |`run`|以同一机位打开独立游戏窗口，关闭窗口后返回；不是打包版|
 |`logs`|读取最新的 `events.jsonl`，用 `logs --run-id <ID>` 指定历史执行|
@@ -51,3 +52,15 @@ python tools/unreal/ue.py check
 每次调用的首行输出 `run` 和 `trace`。`Saved/Automation/runs/<UTC-ID>/` 保留本轮的 `events.jsonl` 和各子进程独立的 `.log`，失败重试不会覆盖上一轮。先从 `step.failed` 找阶段和异常堆栈，再看 `process.end` 的退出码、缺少的成功标记、耗时、警告数和首批错误行号。根据 `detail` 中的 `TW_` 标记查资产 ID、Actor、相机与截图请求，最后按行号回查原始日志。错误级别的 UE 诊断即使进程返回 0 也会阻止验收。
 
 运行日志只在本地保存，不传完整环境变量或账户信息。原始工具输出和路径可能包含本机信息，分享前检查脱敏。历史日志按需手工清理；场景清单和截图是最新结果，不应拿来证明历史运行。
+
+## M2.0：从快照运行
+
+```powershell
+python tools/unreal/ue.py snapshot --fixture tools/unreal/fixtures/narrative.json
+```
+
+默认样本来自隔离 SQLite 的 FastAPI 测试客户端：创建默认 run 后 GET `/api/runs/{id}/world`，取 tick 0，仅保留渲染所需字段并将 run UUID 统一替换为 fixture。可传入同版本本地完整响应，不需要启动实时服务。使用前先运行 check 构建模型、动作和材质。入口读取 `scenarios/narrative_world/map/world-map.json`，核对 map_id 与 content_hash，按入口节点关联地点，不能将快照中的网格 x/y 直接当米。
+
+`tools/unreal/snapshot.py` 将米制 (x,y,z) 转成 UE 厘米 (-z,x,y)×100，写 `Saved/Automation/scene.json`；C++ 在 Entry 关卡加载该计划，按角色骨架检查动画。仅支持 narrative_world 的单帧，运动状态选择步行动作，不移动逻辑位置；暂停时停止动画，未知表现回退 idle。为便于观察，重合角色横向排开，建筑统一退让 215 cm，商场临时复用咖啡馆，路段是示意带而非可导航路网。逻辑坐标不回写后端。
+
+先查 `snapshot.plan` 的 simulation_run、tick、实体数，再按同一 ID 对照 `TW_ENTITY`（输入坐标和资产）、`TW_PRESENT`（显示坐标）、`TW_POSE`（动作和播放状态）、`TW_MATERIAL`（建筑材质）。`TW_SNAPSHOT_READY` 的角色、地点、道路计数必须与输入一致。加载失败时检查最后一个实体、生成资源和地图版本。原始用户快照只在本地使用，不提交带人物资料或对话的快照。

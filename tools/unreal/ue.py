@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 from catalog import inventory
+import snapshot
 
 ROOT = Path(__file__).resolve().parents[2] / "unreal/TrumanWorldUE"
 PROJECT = ROOT / "TrumanWorldUE.uproject"
@@ -19,7 +20,17 @@ OUT = ROOT / "Saved/Automation"
 MAP = "/Game/Generated/Automation/Sandbox"
 PNG = ROOT / "Saved/Screenshots/WindowsEditor/Sandbox.png"
 WORLD = OUT / "world.json"
-STEPS = ("doctor", "build", "import", "characters", "generate", "inspect", "test", "capture")
+STEPS = (
+    "doctor",
+    "build",
+    "import",
+    "characters",
+    "generate",
+    "inspect",
+    "test",
+    "capture",
+    "snapshot",
+)
 
 
 def engine_root():
@@ -102,7 +113,7 @@ def execute(step, args, markers=(), timeout=900):
     return {"log": str(log), "warnings": warnings}
 
 
-def step(name, engine):
+def step(name, engine, fixture=snapshot.FIXTURE):
     binaries = engine / "Binaries"
     editor = binaries / "Win64/UnrealEditor-Cmd.exe"
     ubt = [
@@ -227,8 +238,34 @@ def step(name, engine):
         }
     if not (ROOT / "Content/Generated/Automation/Sandbox.umap").exists():
         raise RuntimeError("请先执行 generate")
-    args.extend([MAP, "-game", "-windowed", "-ResX=960", "-ResY=540", "-ForceRes"])
+    level = MAP
+    image = PNG
     markers = ["TW_SANDBOX_READY"]
+    if name == "snapshot":
+        level = "/Engine/Maps/Entry"
+        image = PNG.with_name("Snapshot.png")
+        args.append("-TWSnapshot")
+        scene = snapshot.project(
+            *(
+                json.loads(path.read_text(encoding="utf-8"))
+                for path in (fixture, snapshot.MAP, OUT / "models.json", OUT / "characters.json")
+            )
+        )
+        agents = sum(item["kind"] == "agent" for item in scene["items"])
+        places = len(scene["items"]) - agents
+        event(
+            "snapshot.plan",
+            source=fixture.name,
+            simulation_run=scene["run"],
+            tick=scene["tick"],
+            agents=agents,
+            places=places,
+        )
+        (OUT / "scene.json").write_text(json.dumps(scene, indent=2), encoding="utf-8")
+        markers.append(
+            f"TW_SNAPSHOT_READY tick={scene['tick']} agents={agents} places={places} roads={len(scene['roads'])}"
+        )
+    args.extend([level, "-game", "-windowed", "-ResX=960", "-ResY=540", "-ForceRes"])
     if name == "test":
         args.extend(
             [
@@ -238,14 +275,14 @@ def step(name, engine):
             ]
         )
         markers.append("Result={Success} Name={Sandbox}")
-    if name == "capture":
+    if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
-        previous = PNG.stat().st_mtime_ns if PNG.exists() else None
+        previous = image.stat().st_mtime_ns if image.exists() else None
     result = execute(name, args, markers, timeout=None if name == "run" else 900)
-    if name == "capture":
-        if PNG.stat().st_mtime_ns == previous or PNG.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
+    if name in ("capture", "snapshot"):
+        if image.stat().st_mtime_ns == previous or image.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
             raise RuntimeError("未生成新的 PNG")
-        result["image"] = str(PNG)
+        result["image"] = str(image)
     return result
 
 
@@ -254,6 +291,9 @@ def main():
     parser.add_argument("command", choices=(*STEPS, "assets", "run", "logs", "check"))
     global RUN, CURRENT
     parser.add_argument("--run-id", help="logs: 指定历史运行目录名")
+    parser.add_argument(
+        "--fixture", type=Path, default=snapshot.FIXTURE, help="snapshot: 本地 WorldSnapshot JSON"
+    )
     opts = parser.parse_args()
     command = opts.command
     runs = OUT / "runs"
@@ -277,7 +317,7 @@ def main():
         event("step.start")
         try:
             engine = Path() if name == "assets" else engine_root() / "Engine"
-            data = step(name, engine)
+            data = step(name, engine, opts.fixture)
         except Exception as exc:
             event(
                 "step.failed",
