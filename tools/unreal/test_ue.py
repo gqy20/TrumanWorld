@@ -10,6 +10,12 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_portrait_requires_film_and_alice(self):
+        with patch.object(sys, "argv", ["ue.py", "live", "--portrait"]), patch("sys.stderr"):
+            with self.assertRaises(SystemExit) as error:
+                ue.main()
+            self.assertEqual(error.exception.code, 2)
+
     def test_motion_log_links_path_to_agent(self):
         detail = ue.diagnostic("LogTrumanSnapshot: TW_PATH id=alice segments=3")
         self.assertEqual(detail["agent_id"], "alice")

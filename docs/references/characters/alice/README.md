@@ -27,18 +27,20 @@ $u = (Resolve-Path unreal/TrumanWorldUE).Path
 uv run --project backend --no-sync python tools/unreal/ue.py live --alice-sample --lod-run $lod --run-id $runId --duration 20 --film
 ```
 
-运行前设置 UE_ROOT、lod 和 runId。Blender 将 66 根骨骼、18 段动作和三个表情写入 `Alice-C/optimized/` 下的工程及 GLB，保留原始样板。GLB 仅含 LOD0，UE 导入后生成其余层级。
+运行前设置 UE_ROOT、lod 和 runId。Blender 将 66 根人体骨骼、两根道具骨骼、18 段动作和六个表情写入 `Alice-C/optimized/` 下的工程及 GLB，保留原始样板。GLB 仅含 LOD0，UE 导入后生成其余层级。下表包含道具。
 
 | 层级 | 实测三角面 | UE 屏幕尺寸阈值 |
 | --- | ---: | ---: |
-| LOD0 | 44,000 | 默认 |
-| LOD1 | 19,798 | 0.42 |
-| LOD2 | 7,920 | 0.21 |
-| LOD3 | 4,398 | 0.09 |
+| LOD0 | 44,408 | 默认 |
+| LOD1 | 19,982 | 0.42 |
+| LOD2 | 7,992 | 0.21 |
+| LOD3 | 4,440 | 0.09 |
 
 本机如保留原版 `Alice-C/imported.json` 及其 UE 资产，可把上面导入命令的脚本换为 `alice_review.py`，创建 `/Game/Generated/Automation/Previews/AliceLODReview`。从左至右为原版及强制显示的 LOD0 至 LOD3。此视图用于放大检查减面损失，实际切换需在正常镜头距离下验收。
 
-Blink、Smile、Speak 默认权重为零。运行时按时间驱动眨眼和微笑，说话时模拟开合嘴，未同步语音。动作抽帧只检查基础姿态，仍需复核握持、围裙穿插和多人同屏性能。
+六个表情的默认权重为零。实时模式下 Blink 随时间触发，talk 驱动 Smile 和 Speak，think、surprised、queue 分别驱动 Doubt、Surprise、Frown。排队皱眉是预览映射。说话未同步音素，转头按动作播放，未跟踪真实对话对象。
+
+drink 和 phone 使用 Blender 双段手臂 IK 烘焙关键帧，手腕目标误差断言小于 3 毫米。道具随右手运动，通过缩放切换显隐。角色现有六个材质槽，批量使用前需测量绘制开销。未实现从场景道具实时取放。可用 `--film --portrait` 近景验收，详见 [UE 自动化](../../../engineering/UNREAL_AUTOMATION.md)。
 
 ## 生成提示词
 

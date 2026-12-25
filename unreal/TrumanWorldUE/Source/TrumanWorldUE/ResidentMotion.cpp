@@ -22,7 +22,7 @@ struct FResidentProxy : FAnimInstanceProxy
         Previous = Motion->Previous;
         Time = Motion->Time;
         PreviousTime = Motion->PreviousTime;
-        Blend = Motion->Blend;
+        Blend = FMath::SmoothStep(0.f, 1.f, Motion->Blend);
     }
 
     bool Evaluate(FPoseContext &Output) override
@@ -76,8 +76,17 @@ void UResidentMotion::Advance(AActor &Actor, float Delta)
         Conversation = FMath::FInterpConstantTo(Conversation, Talking && !Moving ? 1.f : 0.f, Delta, 5.f);
         auto *Mesh = GetOwningComponent();
         Mesh->SetMorphTarget(TEXT("Blink"), 1.f - FMath::SmoothStep(0.015f, 0.12f, Gap));
-        Mesh->SetMorphTarget(TEXT("Smile"), 0.18f + 0.48f * Conversation);
-        Mesh->SetMorphTarget(TEXT("Speak"), Conversation * FMath::Square(FMath::Sin(FaceTime * 10.f)));
+        auto Expression = [&](const TCHAR *Name, float &Value, bool Active) {
+            Value = FMath::FInterpConstantTo(Value, Active && !Moving ? 1.f : 0.f, Delta, 4.f);
+            Mesh->SetMorphTarget(Name, Value);
+        };
+        Expression(TEXT("Surprise"), Surprise, Action == TEXT("surprised"));
+        Expression(TEXT("Doubt"), Doubt, Action == TEXT("think"));
+        Expression(TEXT("Frown"), Frown, Action == TEXT("queue"));
+        Mesh->SetMorphTarget(TEXT("Smile"), (0.18f + 0.48f * Conversation) * (1.f-Frown) * (1.f-Surprise));
+        const float Beat = FaceTime * (2.f * PI / 8.3f);
+        Mesh->SetMorphTarget(TEXT("Speak"), Conversation * FMath::Square(FMath::Sin(13.f*Beat))
+            * FMath::SmoothStep(-1.f, 0.1f, FMath::Cos(5.f*Beat)));
     }
     const bool Rising = Seat > 0 && (Moving || !Seated);
     float Yaw = Facing;
@@ -93,7 +102,8 @@ void UResidentMotion::Advance(AActor &Actor, float Delta)
     {
         const FVector Offset = Route.Last() - Expected;
         const double Distance = Offset.Size();
-        const double Step = FMath::Min(Distance, 145. * Delta);
+        const double Speed = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., 145.) : 145.;
+        const double Step = FMath::Min(Distance, Speed * Delta);
         // The imported rig faces +Y. One walk cycle covers 104 cm.
         if (Offset.SizeSquared2D() > 1)
             Yaw = Offset.Rotation().Yaw - 90;

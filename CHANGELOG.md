@@ -11,6 +11,7 @@
 ### Added
 - [Alice 微缩小镇样板](docs/references/characters/alice/README.md) 提供三版概念图、C 版四视图与 Blender 动作映射脚本。在 UE 快照或实时模式使用 `--alice-sample` 可单独预览新角色。
 - Alice 近景模型从 99,002 减至 44,000 个三角面，UE 生成三个远景层级。修正转身侧倾、手臂朝向和默认闭眼，加入眨眼、微笑与说话口型。
+- Alice 样板新增握杯和接电话动作、呼吸与头部转动、疑惑、惊讶和皱眉。调整支撑脚角度、骨盆起伏和到达减速，支持 `--film --alice-sample --portrait` 近景录制。
 - UE5 M3 的 [居民寻路与动作过渡](docs/engineering/UNREAL_AUTOMATION.md#居民寻路与动作过渡) 已接入实时观察。居民绕开静态障碍，按移动距离驱动步态，在步行、坐下、起身和到达动作间混合切换。可用 `live --duration 20 --film` 录制离屏序列。
 - UE5 M2.4 的 [咖啡馆街区接入](docs/engineering/UNREAL_AUTOMATION.md#咖啡馆街区接入) 支持在快照与实时观察中用 `--lod-run` 启用五件道具和五个 Smart Object 槽位。后端决定占用，UE 负责展示、释放与入口碰撞检查。
 - UE5 M2.3E 新增 [咖啡馆性能对照](docs/engineering/UNREAL_AUTOMATION.md#咖啡馆性能对照)。`tour` 记录三组固定路线的逐帧指标与同机位截图。实例化减少了绘制调用，未观察到降低贴图等级带来的额外显存收益。

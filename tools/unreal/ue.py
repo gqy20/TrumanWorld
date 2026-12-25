@@ -614,6 +614,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers = ["TW_LIVE_APPLIED"]
         if opts.film:
             args.append("-TWFilm")
+            if getattr(opts, "portrait", False):
+                args.append("-TWPortrait")
         if cafe_models:
             markers.append("TW_CAFE_CLEARANCE entrance=clear exit=clear counter=blocked")
         if opts.duration:
@@ -805,6 +807,7 @@ def main():
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
     parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")
+    parser.add_argument("--portrait", action="store_true", help="live: 近景跟拍 Alice 样板")
     parser.add_argument(
         "--fixture",
         type=Path,
@@ -838,6 +841,8 @@ def main():
             parser.error("登记候选需要 --task-id")
         if opts.task_id and (opts.references or opts.budget != 200):
             parser.error("登记已有任务与计划参数不可混用")
+    if opts.portrait and not (opts.film and opts.alice_sample):
+        parser.error("--portrait 需要 --film 和 --alice-sample")
     if opts.film and (opts.command != "live" or not 1 <= opts.duration <= 60):
         parser.error("--film 需要 live 和 1 至 60 秒的 --duration")
     if opts.command == "live" and (not opts.run_id or opts.duration < 0):

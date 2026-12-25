@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -702,6 +703,7 @@ bool ASandboxGameMode::ConsumeLive()
         Motion->Facing = State.Yaw;
         Motion->Paused = State.bPaused;
         Motion->Talking = State.Action == TEXT("talk");
+        Motion->Action = State.Action;
         Motion->Seated = State.bSeated;
         if (State.bSeated)
             Motion->Sit = State.Clip;
@@ -811,5 +813,16 @@ void ASandboxGameMode::StepLive()
             UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"),
                    LiveTick, *Pair.Key, Drift);
         Motion->Advance(*Actor, MotionRate / 30.f);
+        if (bFilm && Motion->HasExpressions && FParse::Param(FCommandLine::Get(), TEXT("TWPortrait")))
+        {
+            auto *Controller = GetWorld()->GetFirstPlayerController();
+            auto *Camera = Controller ? Cast<ACameraActor>(Controller->GetViewTarget()) : nullptr;
+            if (Camera)
+            {
+                const FVector Focus = Actor->GetActorLocation() + FVector(0,0,123);
+                const FVector Eye = Focus + FVector(-106,42,16);
+                Camera->SetActorLocationAndRotation(Eye, (Focus-Eye).Rotation());
+            }
+        }
     }
 }

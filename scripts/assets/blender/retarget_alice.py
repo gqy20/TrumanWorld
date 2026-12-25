@@ -18,7 +18,129 @@ def ramp(v, lo, hi):
     return t * t * (3 - 2 * t)
 
 
-def optimize(body):
+# Palm frame in the Alice C rest pose. Local -Z follows the middle finger.
+PALM = Quaternion((0, 1, 0), 0.56)
+GRIPS = {
+    "drink": Quaternion((1, 0, 0), -math.pi / 2) @ Quaternion((0, 1, 0), -math.pi / 2),
+    "phone": Quaternion((1, 0, 0), math.pi),
+}
+
+
+def accessories(body, rig):
+    # Skin to child bones so the wrist controls both props through blends and turns.
+    wrist = rig.data.bones["hand_r"].head_local.copy()
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name in GRIPS:
+        bone = rig.data.edit_bones.new("prop_" + name)
+        bone.parent = rig.data.edit_bones["hand_r"]
+        bone.head = wrist
+        bone.tail = wrist + Vector((0, 0, 0.03))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.objects.active = body
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    weights = bm.verts.layers.deform.verify()
+    for name, parts in {
+        "drink": [
+            ("Mint", (0.04, 0.44, 0.36), (0.101, 0.047, 0), (0.042, 0.042, 0.058)),
+            ("Cream", (0.94, 0.78, 0.47), (0.101, 0.047, 0.056), (0.045, 0.045, 0.005)),
+            ("Coffee", (0.09, 0.028, 0.012), (0.101, 0.047, 0.061), (0.039, 0.039, 0.001)),
+        ],
+        "phone": [
+            ("Case", (0.018, 0.046, 0.084), (0.021, 0, 0.102), (0.009, 0.044, 0.084)),
+            ("Lens", (0.12, 0.31, 0.39), (0.010, 0, 0.163), (0.003, 0.017, 0.011)),
+        ],
+    }.items():
+        group = body.vertex_groups.new(name="prop_" + name)
+        for label, color, center, scale in parts:
+            mat = bpy.data.materials.new(label)
+            mat.use_nodes = True
+            mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (
+                *color,
+                1,
+            )
+            body.data.materials.append(mat)
+            if name == "drink":
+                verts = bmesh.ops.create_cone(
+                    bm,
+                    cap_ends=True,
+                    cap_tris=True,
+                    calc_uvs=True,
+                    segments=32,
+                    radius1=0.83 if label == "Mint" else 1,
+                    radius2=1,
+                    depth=2,
+                )["verts"]
+            else:
+                verts = bmesh.ops.create_cube(bm, size=2, calc_uvs=True)["verts"]
+            for v in verts:
+                v.co = wrist + PALM @ (
+                    GRIPS[name].inverted() @ (Vector(center) + v.co * Vector(scale))
+                )
+                v[weights][group.index] = 1
+                for face in v.link_faces:
+                    face.material_index = len(body.data.materials) - 1
+    bm.to_mesh(body.data)
+    bm.free()
+    body.data.update()
+
+
+def grasp(rig, name, frame):
+    for prop in GRIPS:
+        bone = rig.pose.bones["prop_" + prop]
+        bone.scale = (1 if prop == name else 0.0001,) * 3
+        bone.keyframe_insert("scale", frame=frame)
+    for finger in ("index", "middle", "ring", "pinky", "thumb"):
+        for i in range(1, 4):
+            bone = rig.pose.bones[f"{finger}_0{i}_r"]
+            curl = 0.08
+            if name in GRIPS:
+                curl = ((0.36, 0.84, 0.65) if name == "drink" else (-0.08, 0.10, 0.14))[i - 1]
+                if finger == "thumb":
+                    curl = -0.22
+            rest = bone.bone.matrix_local.to_quaternion()
+            bone.rotation_quaternion = rest.inverted() @ Quaternion((0, 1, 0), -curl) @ rest
+            bone.keyframe_insert("rotation_quaternion", frame=frame)
+    if name not in GRIPS:
+        return
+    upper, lower, hand = [rig.pose.bones[b + "_r"] for b in ("upperarm", "lowerarm", "hand")]
+    sip = {1: 0, 15: 0.6, 29: 1, 39: 0.6, 48: 0}.get(frame, 0)
+    wrist = (
+        Vector((-0.23 + 0.116 * sip, -0.272 - 0.026 * sip, 1.01 + 0.30 * sip))
+        if name == "drink"
+        else Vector((-0.191, -0.095, 1.245))
+    )
+    # Solve elbow on a fixed outward pole in armature space.
+    start = upper.bone.head_local
+    offset = wrist - start
+    a = (lower.bone.head_local - start).length
+    b = (hand.bone.head_local - lower.bone.head_local).length
+    d = offset.length
+    assert abs(a - b) < d < a + b
+    axis = offset.normalized()
+    pole = Vector((-0.65, -0.42, -1))
+    along = (a * a - b * b + d * d) / (2 * d)
+    elbow = (
+        start
+        + axis * along
+        + (pole - axis * pole.dot(axis)).normalized() * math.sqrt(a * a - along * along)
+    )
+    parent = Quaternion()
+    for bone, delta in (
+        (upper, (lower.bone.head_local - start).rotation_difference(elbow - start)),
+        (lower, (hand.bone.head_local - lower.bone.head_local).rotation_difference(wrist - elbow)),
+        (hand, Quaternion((1, 0, 0), -0.53 * sip) @ GRIPS[name] @ PALM.inverted()),
+    ):
+        rest = bone.bone.matrix_local.to_quaternion()
+        bone.rotation_quaternion = rest.inverted() @ parent.inverted() @ delta @ rest
+        bone.keyframe_insert("rotation_quaternion", frame=frame)
+        parent = delta
+    bpy.context.view_layer.update()
+    assert (hand.head - wrist).length < 0.003, (name, frame, hand.head, wrist)
+
+
+def optimize(body, rig):
     # Preserve small facial features and fingers during collapse.
     bpy.context.view_layer.objects.active = body
     # GLB splits positions at UV seams. Collapse connected geometry, keep UVs per loop.
@@ -70,9 +192,13 @@ def optimize(body):
     bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
     bpy.ops.object.vertex_group_normalize_all(lock_active=False)
     assert all(abs(sum(g.weight for g in v.groups) - 1) < 0.001 for v in body.data.vertices)
+    accessories(body, rig)
     body.shape_key_add(name="Basis")
     blink, smile, speak = [
         body.shape_key_add(name=k, from_mix=False) for k in ("Blink", "Smile", "Speak")
+    ]
+    raise_brow, frown, doubt = [
+        body.shape_key_add(name=k, from_mix=False) for k in ("Surprise", "Frown", "Doubt")
     ]
     # Landmark coordinates are specific to the 170 cm Alice C export.
     for v in body.data.vertices:
@@ -86,7 +212,15 @@ def optimize(body):
         mouth = ramp(abs(x), 0.072, 0.042) * ramp(abs(z - 1.337), 0.044, 0.012)
         smile.data[v.index].co.z += mouth * ramp(abs(x), 0.006, 0.045) * 0.011
         speak.data[v.index].co.z -= mouth * ramp(z, 1.345, 1.328) * 0.008
-    for key in (blink, smile, speak):
+        brow = ramp(z, 1.432, 1.457) * ramp(z, 1.49, 1.472) * ramp(abs(x), 0.118, 0.085)
+        raise_brow.data[v.index].co.z += (
+            0.014 * brow + 0.12 * eye * (z - 1.409) - 0.009 * mouth * ramp(z, 1.345, 1.328)
+        )
+        frown.data[v.index].co.z -= 0.013 * brow * ramp(
+            abs(x), 0.094, 0.028
+        ) + 0.008 * mouth * ramp(abs(x), 0.01, 0.04)
+        doubt.data[v.index].co.z += (0.013 if x > 0 else -0.005) * brow * ramp(abs(x), 0, 0.035)
+    for key in (blink, smile, speak, raise_brow, frown, doubt):
         key.value = 0.0
         assert max((p.co - v.co).length for p, v in zip(key.data, body.data.vertices)) > 0.005
     body.active_shape_key_index = 0
@@ -94,6 +228,24 @@ def optimize(body):
 
 def motion_poses():
     poses = source.animation_poses()
+    for frame, pose in poses["talk"]:
+        pose["head"] = (0.075, -0.045, -0.14) if 1 < frame < 36 else (-0.015, 0, -0.04)
+    poses["drink"] = [
+        (f, {"head": (tilt, 0, 0)})
+        for f, tilt in [(1, 0.08), (15, 0.05), (29, -0.04), (39, 0.05), (48, 0.08)]
+    ]
+    poses["phone"] = [
+        (1, {"head": (0, -0.04, 0)}),
+        (20, {"head": (0.07, -0.06, 0.05)}),
+        (40, {"head": (0, -0.04, 0)}),
+    ]
+    poses["idle"] = [
+        (1, {}),
+        (13, {"spine": (-0.018, 0, 0.013), "head": (0.025, 0.024, 0.09)}),
+        (25, {"spine": (-0.035, 0, 0.018), "head": (0.04, 0.018, 0.09)}),
+        (37, {"spine": (-0.016, 0, 0), "head": (0.012, 0, -0.025)}),
+        (48, {}),
+    ]
     for name, length, swing in (("walk", 24, 0.36), ("jog", 18, 0.54)):
         frames = []
         for i in range(9):
@@ -105,7 +257,10 @@ def motion_poses():
             for side, sign in (("L", 1), ("R", -1)):
                 knee = max(0, math.sin(phase) * sign)
                 bend = 0.055 + (0.52 if name == "walk" else 0.94) * knee
-                pose["thigh." + side] = (swing * sign * math.cos(phase) - bend * 0.48, 0, 0)
+                angle = swing * sign * math.cos(phase)
+                if name == "walk" and knee < 0.001:
+                    angle = sign * swing * (abs(i - 4) / 2 - 1)
+                pose["thigh." + side] = (angle - bend * 0.48, 0, 0)
                 pose["shin." + side] = (bend, 0, 0)
                 pose["upper_arm." + side] = (-0.7 * swing * sign * math.cos(phase), 0, 0)
                 pose["forearm." + side] = (-0.24 if name == "walk" else -0.85, 0, 0)
@@ -173,7 +328,7 @@ assert (
 )
 folder = folder / "optimized"
 folder.mkdir(exist_ok=True)
-optimize(mesh)
+optimize(mesh, rig)
 mapping = {"pelvis": "pelvis", "spine": "spine_01", "head": "head"}
 for old, new in [
     ("upper_arm", "upperarm"),
@@ -218,6 +373,25 @@ for name, poses in motion_poses().items():
             bone.rotation_mode = "QUATERNION"
             bone.rotation_quaternion = rest.inverted() @ delta @ rest
             bone.keyframe_insert("rotation_quaternion", frame=frame)
+        pelvis = rig.pose.bones["pelvis"]
+        drop = 0
+        for side in "lr":
+            foot = rig.pose.bones["foot_" + side]
+            pitch = 0
+            if name == "walk":
+                thigh = rotations["thigh." + side.upper()][0]
+                knee = rotations["shin." + side.upper()][0]
+                pitch = -(thigh + knee)
+                if knee < 0.06:
+                    drop = max(drop, 0.72 * (1 - math.cos(thigh + 0.027)))
+            rest = foot.bone.matrix_local.to_quaternion()
+            foot.rotation_quaternion = rest.inverted() @ Quaternion((1, 0, 0), pitch) @ rest
+            foot.keyframe_insert("rotation_quaternion", frame=frame)
+        pelvis.location = pelvis.bone.matrix_local.to_quaternion().inverted() @ Vector(
+            (0, 0, -drop)
+        )
+        pelvis.keyframe_insert("location", frame=frame)
+        grasp(rig, name, frame)
     rig.animation_data.action = None
 for bone in rig.pose.bones:
     bone.matrix_basis.identity()
@@ -232,8 +406,8 @@ with (folder / "character.glb").open("rb") as stream:
     size = int.from_bytes(stream.read(4), "little")
     assert stream.read(4) == b"JSON"
     exported = json.loads(stream.read(size))
-    assert len(exported["animations"]) == 18 and len(exported["skins"][0]["joints"]) == 66
-    assert exported["meshes"][0]["weights"] == [0, 0, 0]
+    assert len(exported["animations"]) == 18 and len(exported["skins"][0]["joints"]) == 68
+    assert exported["meshes"][0]["weights"] == [0] * 6
 (folder / "manifest.json").write_text(
     json.dumps(
         {

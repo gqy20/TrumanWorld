@@ -29,6 +29,8 @@ class UResidentMotion : public UAnimInstance
     bool Seated = false, Paused = false, Talking = false;
     bool HasExpressions = false;
     float FaceTime = 0, Conversation = 0;
+    FString Action;
+    float Surprise = 0, Doubt = 0, Frown = 0;
     TArray<FVector> Route;
 
     void Pose(UAnimSequence *Clip, float Seconds, float Delta);

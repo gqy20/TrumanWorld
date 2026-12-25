@@ -60,7 +60,7 @@ def build_lods(result):
     editor = ue.get_editor_subsystem(ue.SkeletalMeshEditorSubsystem)
     names = [str(n) for n in mesh.get_all_morph_target_names()]
     ue.log(f"TW_MORPHS {names}")
-    if not {"Blink", "Smile", "Speak"}.issubset(names):
+    if not {"Blink", "Smile", "Speak", "Surprise", "Frown", "Doubt"}.issubset(names):
         raise RuntimeError("Missing Alice face morphs")
     for slot in mesh.get_editor_property("materials"):
         material = slot.material_interface.get_base_material()
@@ -93,7 +93,7 @@ def build_lods(result):
 
 if "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
     sample = OUT / "Alice-C/optimized"
-    result = import_one("alice_c_v2", sample)
+    result = import_one("alice_c_v4", sample)
     build_lods(result)
     (sample / "imported.json").write_text(json.dumps(result, indent=2))
 else:
