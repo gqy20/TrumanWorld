@@ -1,0 +1,40 @@
+# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B）
+
+Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
+
+```powershell
+python tools/unreal/ue.py check
+```
+
+也可用 `make ue-check`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
+
+## 单步排查
+
+用 `python tools/unreal/ue.py <命令>` 单独执行。`check` 顺序执行前七项，失败即停。下列路径相对 `unreal/TrumanWorldUE/`。
+
+|命令|完成条件|
+|---|---|
+|`doctor`|检查引擎、VS 编译器、UBT 与 Win64 SDK；实际兼容性由 build 验证|
+|`build`|构建 TrumanWorldUEEditor Win64 Development，最多 3 个并行任务|
+|`import`|刷新资产清单并用 Interchange 导入 Web 静态 GLB，写入 `Saved/Automation/models.json`|
+|`generate`|独立 Python Commandlet 重建 `/Game/Generated/Automation/Sandbox` 和四个基础体材质实例，再加载检查|
+|`inspect`|另起进程读取已保存关卡，校验标签、几何体位置、网格与材质，导出 `Saved/Automation/world.json`；不生成资产|
+|`test`|以 `-game -NullRHI` 运行 `TrumanWorld.Sandbox`，断言九个标签各一次、三个导入对象各有一个盒碰撞且玩家使用沙盒机位|
+|`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Screenshots/WindowsEditor/Sandbox.png` 为新 PNG；需要桌面及 GPU|
+|`assets`|仅盘点三类资产，写入 `Saved/Automation/assets.json`，不启动编辑器|
+|`run`|以同一机位打开独立游戏窗口，关闭窗口后返回；不是打包版|
+|`logs`|显示最近一次调用的日志尾部；完整输出在 `Saved/Automation/<命令>.log`|
+
+## 模型来源与导入边界
+
+- `tools/unreal/catalog.py` 扫描 Web、Godot 与 Blender 目录。Web 复用 GLB 根节点的 `extras.assetId`，其他文件以仓库相对路径索引。LFS 指针显示为 `lfs_pointer`，不能作为模型加载。源文件重建见 [资产管线](ASSET_PIPELINE.md)，重建不等同于恢复原始 LFS 对象。
+- `import` 仅用于受信任的 `frontend/public/world` 顶点色静态 GLB（+Z 朝前、三角形、无外部缓冲和贴图）。不是任意下载模型的通用导入器。每个文件使用唯一文件名，合并为一个原生 Static Mesh，统一使用 `M_VertexColor`。盒碰撞是展示代理，不适用于可进入的建筑。不要将外部模型直接放入此目录。
+- 首次运行或清空 Saved 后必须先 `import` 再 `generate`；`check` 自动包含这两步。重导覆盖专用目录中的同名资产，不删除旧资产。`models.json` 映射 ID 到 UE 对象路径；`world.json` 是使用这些资产的关卡实例，不是资产总表。
+
+## 修改与复验
+
+- 编辑 `Content/Python/sandbox.py` 的 `SHAPES` 修改布局（位置单位厘米，缩放相对引擎基础体）。住宅、咖啡馆和橡树由 `PLACEMENTS` 指定资产 ID、底面中心 X/Y 和展示高度（厘米）。按包围盒等比缩放，正面朝向道路。Alice 与 Bob 仍用圆柱占位。使用 Actor Tag 而非自动生成对象名。新增对象时同步更新 C++ 测试。
+- 重新执行 `generate`、`inspect`、`test` 和 `capture`。检查截图与 JSON，不能把进程正常退出等同于画面正确。重复生成时比较 `world.json`，不要求 `.umap` 二进制一致。
+- `Content/Generated/Automation` 为可覆盖、可重建的保留目录。手工地图放在其他目录，用 Git LFS 管理。编辑器默认打开引擎 Entry 空地图，生成后可在内容浏览器打开 `Generated/Automation/Sandbox`。
+- 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `python -m unittest discover -s tools/unreal -v` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。
+- 当前只验证静态沙盒，不提供实时世界同步、AI 决策、寻路或打包。编辑器脚本不进入游戏逻辑。

@@ -13,6 +13,7 @@
 
 - [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md)
 - [DEVELOPMENT.md](DEVELOPMENT.md)
+- [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md) - UE5.9 工程、沙盒生成、自动化测试和截图
 - [CLI.md](CLI.md) - 统一命令行控制、自动化与调试入口
 - [GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md) - Godot Web 3D 客户端前置技术验证计划
 - [GODOT_WORLD_IMPLEMENTATION.md](GODOT_WORLD_IMPLEMENTATION.md) - Godot 具身世界客户端、地图管线与后端模拟的完整实施方案

@@ -49,6 +49,10 @@ sync-agent-logos:
 
 install: backend-install frontend-install sync-agent-logos
 
+.PHONY: ue-check
+ue-check:
+	uv run --no-project python tools/unreal/ue.py check
+
 hooks-install:
 	git config --unset-all core.hooksPath 2>/dev/null || true
 	$(PRE_COMMIT) install --hook-type pre-commit --hook-type pre-push

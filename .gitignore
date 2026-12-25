@@ -66,6 +66,15 @@ out/
 coverage/
 *.tsbuildinfo
 
+# Unreal 编辑器、构建产物和可重建的沙盒地图
+unreal/**/.vs/
+unreal/**/*.sln*
+unreal/**/Binaries/
+unreal/**/DerivedDataCache/
+unreal/**/Intermediate/
+unreal/**/Saved/
+unreal/**/Content/Generated/Automation/
+
 # Godot editor and generated Web export
 godot/**/.godot/
 godot/**/*.import
