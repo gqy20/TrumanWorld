@@ -6,6 +6,7 @@ import pytest
 from app.agent import goals
 from app.experiments.checkpoint import capture
 from app.experiments.review import Review, diagnose, evaluate, propose
+from app.infra.settings import get_settings
 from app.sim.service import SimulationService
 from tests.factories import make_run
 
@@ -90,7 +91,10 @@ def test_review_requires_disjoint_evidence_gain_and_manual_approval(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_real_branches_cannot_promote_without_gain(db_session, archive_inserted_test_runs):
+async def test_real_branches_cannot_promote_without_gain(
+    db_session, archive_inserted_test_runs, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "director_auto_intervention_enabled", False)
     initial = goals.repeat_hours.get()
     cases = []
     for key in ("train", "holdout"):
