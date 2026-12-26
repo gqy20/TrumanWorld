@@ -1,6 +1,7 @@
 """Isolated scale and silhouette checks for the narrative town and its residents."""
 
 import json
+import re
 from pathlib import Path
 
 import unreal as ue
@@ -21,18 +22,28 @@ views = (
     if studio
     else ("HarborStreet", "Residents")
 )
+sample = re.search(r"-TWCafeSample=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
+if sample:
+    if not studio:
+        raise ValueError("Cafe comparison requires -TWStudioCast")
+    imported = json.loads((folder / "runs" / sample[1] / "imported.json").read_text())
+    if not imported["mesh"].startswith("/Game/Generated/Automation/PBR/P_"):
+        raise ValueError("Expected an imported PBR mesh")
+    models["cafe.corner"] = imported["mesh"]
+    views = ("StudioCafe",)
 for view in views:
     world = maps.new_blank_map(False)
     box(0, 0, -6, 3000, 3200, 12, "Sand")
     box(550, 0, 500, 12, 3200, 1200, "Sky")
-    if view == "StudioStreet":
+    if view in ("StudioStreet", "StudioCafe"):
         box(-313, 0, 1, 180, 3200, 2, "Asphalt")
         for y in range(-1400, 1401, 100):
             box(-313, y, 2, 5, 48, 1, "Brass")
         for y in range(-1000, 1001, 80):
             box(-149, y, 3, 148, 79, 6, "Paper")
         for y, key in [(-455, "home.row"), (0, "cafe.corner"), (524, "mall.harbor")]:
-            prop(ue.load_asset(models[key]), 175, y, 0, 320, 90)
+            yaw = 180 if sample and key == "cafe.corner" else 90
+            prop(ue.load_asset(models[key]), 175, y, 0, 320, yaw)
         for y in (-221, 222):
             prop(ue.load_asset(models["garden.lantern"]), -95, y, 6, 186, 90)
             prop(ue.load_asset(models["park.old-oak"]), 240, y, 0, 366, 60)

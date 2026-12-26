@@ -74,6 +74,8 @@ uv run --project backend --no-sync python tools/unreal/ue.py snapshot --fixture 
 
 在仓库根目录用 `node frontend/scripts/generate-world-assets.mjs` 重建七处建筑、橡树和灯柱花坛。依次运行 `ue.py import`、`ue.py build` 和 `ue.py snapshot --studio-cast` 查看实际路网及六名居民。旧清单缺少 garden.lantern 时仍使用简易道路。花坛与滨水围栏按当前叙事地图摆放，修改地图时需复核入口。在已有精制角色清单的环境中给 town_review.py 传入 `-TWStudioCast` 可生成 StudioStreet，专门对照 Alice、Truman 和店铺的比例。
 
+[咖啡馆](../references/streetscape/cafe.png)与[住宅](../references/streetscape/home.png)为外观样板参考。运行 `ue.py pbr --glb <咖啡馆模型路径>` 校验贴图和网格。向同一出图脚本传入 `-TWStudioCast -TWCafeSample=<pbr 运行 ID>`，会单独生成 StudioCafe。相机、人物和灯光与 StudioStreet 一致，咖啡馆按 320 cm 总高放置。检查门高、入口位置和朝向后再决定是否替换正式模型。
+
 先查 `snapshot.plan` 的 simulation_run、tick、实体数，再按同一 ID 对照 `TW_ENTITY`（输入坐标和资产）、`TW_PRESENT`（显示坐标）、`TW_POSE`（动作和播放状态）、`TW_MATERIAL`（建筑材质）。`TW_SNAPSHOT_READY` 的角色、地点、道路计数必须与输入一致。加载失败时检查最后一个实体、生成资源和地图版本。原始用户快照只在本地使用，不提交带人物资料或对话的快照。
 
 ## M2.1：多帧回放

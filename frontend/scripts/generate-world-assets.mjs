@@ -178,21 +178,37 @@ function buildCafeCorner() {
   opaque.push(coloredGeometry(box, PALETTE.stone, { position: [0, 1.17, 0], scale: [1.62, 0.08, 1.52] }));
   addDoorFrame(opaque, box, { x: 0, z: 0.72 });
   opaque.push(coloredGeometry(box, PALETTE.paving, { position: [0, 0.07, 0.86], scale: [0.48, 0.06, 0.28] }));
-  opaque.push(coloredGeometry(box, PALETTE.ink, { position: [0, 0.78, 0.765], scale: [1.34, 0.08, 0.04] }));
-  opaque.push(coloredGeometry(box, PALETTE.limewash, { position: [0, 0.9, 0.86], scale: [1.3, 0.12, 0.34] }));
-  for (const [index, x] of [-0.48, -0.16, 0.16, 0.48].entries()) {
-    opaque.push(coloredGeometry(box, index % 2 === 0 ? PALETTE.brick : PALETTE.limewash, {
-      position: [x, 0.9, 1.02], scale: [0.18, 0.12, 0.05],
+  const enamel = 0x265955;
+  for (const side of [-1, 1]) {
+    opaque.push(coloredGeometry(box, enamel, { position: [0.47 * side, 0.25, 0.707], scale: [0.54, 0.36, 0.048] }));
+    for (const x of [0.213, 0.693]) {
+      opaque.push(coloredGeometry(box, enamel, { position: [x * side, 0.49, 0.723], scale: [0.053, 0.84, 0.065] }));
+    }
+    for (const y of [0.15, 0.41]) {
+      opaque.push(coloredGeometry(box, 0xc99553, { position: [0.46 * side, y, 0.74], scale: [0.455, 0.024, 0.025] }));
+    }
+  }
+  // A sloped fabric canopy with a scalloped hem.
+  for (let i = -5; i <= 5; i++) {
+    const x = i * 0.13;
+    const color = i % 2 ? 0xd55536 : 0xffe6bb;
+    opaque.push(coloredGeometry(box, color, {
+      position: [x, 0.905, 0.87], rotation: [0.31, 0, 0], scale: [0.13, 0.045, 0.36],
+    }));
+    opaque.push(coloredGeometry(cylinder, color, {
+      position: [x, 0.845, 1.035], rotation: [Math.PI / 2, 0, 0], scale: [0.13, 0.04, 0.13],
     }));
   }
   opaque.push(coloredGeometry(box, PALETTE.brick, { position: [0.48, 1.42, 0.12], scale: [0.16, 0.48, 0.16] }));
-  opaque.push(coloredGeometry(box, PALETTE.wood, { position: [-0.56, 0.22, 0.98], scale: [0.42, 0.1, 0.42] }));
-  opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [-0.56, 0.48, 0.98], scale: [0.07, 0.5, 0.07] }));
-  opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [-0.76, 0.17, 0.98], scale: [0.08, 0.34, 0.08] }));
-  opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [-0.36, 0.17, 0.98], scale: [0.08, 0.34, 0.08] }));
-  opaque.push(coloredGeometry(box, PALETTE.wood, { position: [0.68, 0.25, 0.88], scale: [0.26, 0.2, 0.26] }));
-  opaque.push(coloredGeometry(foliage, PALETTE.leaf, { position: [0.68, 0.46, 0.88], scale: [0.34, 0.28, 0.34] }));
-  opaque.push(coloredGeometry(box, PALETTE.ember, { position: [0.7, 0.86, 0.765], scale: [0.26, 0.2, 0.04] }));
+  for (const [y, diameter, height, color] of [
+    [0.026, 0.27, 0.052, enamel], [0.21, 0.055, 0.36, enamel], [0.394, 0.42, 0.05, PALETTE.wood],
+    [0.424, 0.39, 0.014, 0xda9d60], [0.44, 0.125, 0.018, 0xffefd8], [0.482, 0.088, 0.071, 0xffefd8],
+    [0.518, 0.07, 0.004, 0x562f22],
+  ]) {
+    opaque.push(coloredGeometry(cylinder, color, { position: [-0.56, y, 0.98], scale: [diameter, height, diameter] }));
+  }
+  opaque.push(coloredGeometry(cylinder, PALETTE.brick, { position: [0.68, 0.15, 0.88], scale: [0.24, 0.3, 0.24] }));
+  opaque.push(coloredGeometry(foliage, PALETTE.leaf, { position: [0.68, 0.36, 0.88], scale: [0.31, 0.3, 0.31] }));
 
   for (const x of [-0.46, 0.46]) {
     addFrontWindow(opaque, windows, box, { x, y: 0.62, z: 0.735 });
@@ -221,9 +237,10 @@ function buildCafeCorner() {
   tiledRoof(opaque, 0, 1.22, 1.68, 1.56, 0xd76441);
   opaque.push(coloredGeometry(box, PALETTE.slate, { position: [0.48, 1.68, 0.12], scale: [0.22, 0.065, 0.22] }));
   // Enamel coffee cup and saucer above the awning.
-  opaque.push(coloredGeometry(cylinder, 0x265955, {
-    position: [0, 1.09, 0.78], rotation: [Math.PI / 2, 0, 0], scale: [0.31, 0.065, 0.31],
+  opaque.push(coloredGeometry(cylinder, enamel, {
+    position: [0, 1.115, 0.78], rotation: [Math.PI / 2, 0, 0], scale: [0.31, 0.065, 0.31],
   }));
+  opaque.push(coloredGeometry(new THREE.TorusGeometry(0.151, 0.012, 6, 24), 0xe4ad52, { position: [0, 1.115, 0.81] }));
   opaque.push(coloredGeometry(box, 0xffdfab, { position: [0, 1.1, 0.83], scale: [0.14, 0.1, 0.045] }));
   opaque.push(coloredGeometry(box, 0xffdfab, { position: [0, 1.03, 0.83], scale: [0.19, 0.018, 0.03] }));
   opaque.push(coloredGeometry(new THREE.TorusGeometry(0.034, 0.011, 6, 12), 0xffdfab, { position: [0.075, 1.11, 0.83] }));
@@ -266,11 +283,27 @@ function buildHomeRow() {
   opaque.push(coloredGeometry(box, PALETTE.paving, { position: [0.34, 0.07, 0.84], scale: [0.46, 0.06, 0.28] }));
   addFrontWindow(opaque, windows, box, { x: -0.42, y: 0.64, z: 0.705 });
   addFrontWindow(opaque, windows, box, { x: -0.05, y: 0.64, z: 0.705 });
-  opaque.push(coloredGeometry(box, PALETTE.moss, { position: [-0.42, 0.64, 0.745], scale: [0.38, 0.04, 0.04] }));
+  for (let i = 0; i < 11; i++) {
+    opaque.push(coloredGeometry(box, i % 2 ? 0xc4ded8 : 0xd0e6dc, {
+      position: [-0.18, 0.13 + i * 0.096, 0.69], scale: [1.125, 0.09, 0.022],
+    }));
+  }
+  for (const x of [-0.65, 0.173]) {
+    opaque.push(coloredGeometry(box, 0x2b6a72, { position: [x, 0.65, 0.724], scale: [0.087, 0.36, 0.043] }));
+    for (let i = 0; i < 6; i++) {
+      opaque.push(coloredGeometry(box, 0x459594, {
+        position: [x, 0.52 + i * 0.052, 0.75], scale: [0.07, 0.021, 0.019],
+      }));
+    }
+  }
+  opaque.push(coloredGeometry(box, 0xffedd0, { position: [0.345, 0.908, 0.81], scale: [0.46, 0.066, 0.34] }));
+  for (const x of [0.145, 0.545]) {
+    opaque.push(coloredGeometry(box, 0xffedd0, { position: [x, 0.485, 0.937], scale: [0.051, 0.79, 0.051] }));
+  }
   opaque.push(coloredGeometry(box, PALETTE.wood, { position: [-0.43, 0.2, 0.87], scale: [0.5, 0.1, 0.18] }));
   opaque.push(coloredGeometry(box, PALETTE.wood, { position: [-0.62, 0.13, 0.87], scale: [0.08, 0.26, 0.08] }));
   opaque.push(coloredGeometry(box, PALETTE.wood, { position: [-0.24, 0.13, 0.87], scale: [0.08, 0.26, 0.08] }));
-  opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [0.7, 0.26, 0.62], scale: [0.22, 0.22, 0.22] }));
+  opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [0.7, 0.203, 0.62], scale: [0.22, 0.25, 0.22] }));
   opaque.push(coloredGeometry(foliage, PALETTE.leaf, { position: [0.7, 0.43, 0.62], scale: [0.34, 0.28, 0.34] }));
 
   for (const x of [-0.42, -0.05]) windowBox(opaque, x, 0.38, 0.78);
@@ -314,6 +347,13 @@ function buildHarbor(assetId) {
       block(ink, [0.18 * Math.sin(a), 1.32 + 0.18 * Math.cos(a), 0.35], [0.014, 0.04, 0.012], [0, 0, -a]);
     }
     for (const a of [-1, 1]) block(ink, [0.06 * Math.sin(a), 1.355, 0.363], [0.022, 0.15, 0.02], [0, 0, -a]);
+    disc(brass, 1.32, 0.055, 0.366);
+    for (const side of [-1, 1]) {
+      for (const [color, diameter, offset] of [[brass, 0.49, 0.299], [cream, 0.42, 0.322]]) {
+        block(color, [offset * side, 1.32, 0], [diameter, 0.04, diameter], [0, 0, Math.PI / 2], drum);
+      }
+      for (const a of [-1, 1]) block(ink, [side * 0.352, 1.355, a * 0.056], [0.02, 0.15, 0.02], [a, 0, 0]);
+    }
     for (const x of [-0.65, 0.65]) {
       block(wood, [x, 0.23, 0], [0.2, 0.13, 0.62]);
       block(wood, [x * 1.14, 0.36, 0], [0.05, 0.18, 0.62]);
@@ -348,6 +388,9 @@ function buildHarbor(assetId) {
       block(cream, [0, 1.31, 0.78], [0.22, 0.24, 0.04], [0, 0.78, 0], new THREE.ConeGeometry(0.5, 1, 4));
       block(cream, [0, 1.15, 0.78], [0.29, 0.05, 0.04]);
       block(slate, [0, 1.44, -0.1], [1.48, 0.15, 0.72]);
+      for (let i = -4; i <= 4; i++) {
+        block(0x87c5c7, [i * 0.16, 1.517, -0.1], [0.14, 0.008, 0.63]);
+      }
     } else {
       addEntranceCanopy(parts, box, { x: 0, z: 0.77 });
       for (const y of [1.26, 1.88]) {
@@ -355,6 +398,7 @@ function buildHarbor(assetId) {
         block(slate, [0, y - 0.2, 0.74], [1.42, 0.045, 0.28]);
         block(ink, [0, y - 0.015, 0.86], [1.42, 0.025, 0.025]);
         for (let i = -7; i <= 7; i++) block(ink, [i / 10, y - 0.1, 0.86], [0.016, 0.18, 0.016]);
+        windowBox(parts, y > 1.5 ? -0.48 : 0.48, y - 0.065, 0.88);
       }
       block(slate, [0.25, 2.37, -0.2], [0.72, 0.22, 0.64]);
     }
@@ -417,6 +461,11 @@ function buildOfficeMidrise() {
   for (const x of [-0.55, 0.55]) {
     opaque.push(coloredGeometry(box, 0x77a654, { position: [x, 1.9, 0], scale: [0.16, 0.13, 1.16] }));
   }
+  for (const x of [-0.076, 0, 0.076]) {
+    opaque.push(coloredGeometry(box, 0xd59647, {
+      position: [x, 1.39, 0.69], scale: [0.039, x === 0 ? 0.9 : 0.73, 0.042],
+    }));
+  }
   root.add(buildVertexColorMesh("OfficeShell", opaque));
   root.add(buildWindowGlowMesh("OfficeWindowGlow", windows));
   return root;
@@ -453,6 +502,12 @@ function buildClinicCorner() {
 
   addDoorFrame(opaque, box, { x: 0.28, z: 0.69, width: 0.34, height: 0.84 });
   addEntranceCanopy(opaque, box, { x: 0.28, z: 0.84, width: 0.62, color: PALETTE.brick });
+  opaque.push(coloredGeometry(cylinder, 0x53a094, {
+    position: [-0.35, 1.056, 0.688], rotation: [Math.PI / 2, 0, 0], scale: [0.508, 0.044, 0.508],
+  }));
+  opaque.push(coloredGeometry(cylinder, 0xfff5df, {
+    position: [-0.35, 1.056, 0.706], rotation: [Math.PI / 2, 0, 0], scale: [0.455, 0.024, 0.455],
+  }));
   addFrontWindow(opaque, windows, box, {
     x: -0.35, y: 0.58, z: 0.69, width: 0.3, height: 0.24, frame: PALETTE.moss,
   });
@@ -463,10 +518,10 @@ function buildClinicCorner() {
   }
 
   opaque.push(coloredGeometry(box, PALETTE.brick, {
-    position: [-0.35, 1.08, 0.704], scale: [0.42, 0.11, 0.055],
+    position: [-0.35, 1.056, 0.73], scale: [0.365, 0.11, 0.055],
   }));
   opaque.push(coloredGeometry(box, PALETTE.brick, {
-    position: [-0.35, 1.08, 0.704], scale: [0.11, 0.42, 0.055],
+    position: [-0.35, 1.056, 0.73], scale: [0.11, 0.365, 0.055],
   }));
   opaque.push(coloredGeometry(box, PALETTE.wood, {
     position: [-0.58, 0.17, 0.82], scale: [0.28, 0.16, 0.22],
@@ -492,27 +547,43 @@ function buildGarden() {
   root.userData = { assetId: "garden.lantern", forward: "+Z", unit: "meter" };
   const parts = [];
   const ball = new THREE.IcosahedronGeometry(0.5, 1);
-  const post = new THREE.CylinderGeometry(0.45, 0.5, 1, 12);
+  const petal = new THREE.IcosahedronGeometry(0.5);
+  const post = new THREE.CylinderGeometry(0.45, 0.5, 1, 24);
   const add = (shape, color, position, scale) =>
     parts.push(coloredGeometry(shape, color, { position, scale }));
-  add(post, 0xedd3a3, [0, 0.055, 0], [2.52, 0.11, 1.62]);
-  add(post, 0x508951, [0, 0.13, 0], [2.38, 0.08, 1.5]);
+  add(post, 0xb8865d, [0, 0.05, 0], [2.45, 0.1, 1.55]);
+  add(post, 0xffebbd, [0, 0.107, 0], [2.52, 0.055, 1.62]);
+  add(post, 0x2f6246, [0, 0.14, 0], [2.23, 0.05, 1.35]);
   for (let i = 0; i < 11; i++) {
     const a = i * 2 * Math.PI / 11;
     const h = 0.47 + 0.12 * Math.sin(i * 4);
     add(ball, [0x397555, 0x86ae46, 0x55a66a][i % 3],
-      [0.78 * Math.cos(a), 0.28, 0.38 * Math.sin(a)], [0.61, h, 0.6]);
-    for (let j = -1; j <= 1; j++) {
-      add(ball, [0xffbf39, 0xff7458, 0xfff0bf][i % 3],
-        [0.81 * Math.cos(a) + j * 0.11, 0.29 + h / 2, 0.42 * Math.sin(a) + j * j * 0.08],
-        [0.12, 0.12, 0.12]);
+      [0.78 * Math.cos(a), 0.31, 0.38 * Math.sin(a)], [0.61, h, 0.6]);
+    const color = [0xffbf39, 0xff7458, 0xfff0bf][i % 3];
+    const y = 0.31 + h / 2;
+    for (const side of [-1, 1]) {
+      const x = 0.84 * Math.cos(a) - side * 0.091 * Math.sin(a);
+      const z = 0.44 * Math.sin(a) + side * 0.091 * Math.cos(a);
+      for (let k = 0; k < 5; k++) {
+        const angle = k * 2 * Math.PI / 5;
+        add(petal, color, [x + 0.045 * Math.cos(angle), y, z + 0.045 * Math.sin(angle)],
+          [0.085, 0.078, 0.085]);
+      }
+      add(petal, 0xffdd61, [x, y + 0.029, z], [0.066, 0.056, 0.066]);
     }
   }
   for (const [y, w, h, color] of [
     [1.02, 0.085, 1.8, 0x234652], [0.42, 0.2, 0.52, 0x234652],
-    [1.84, 0.37, 0.1, 0x234652], [2.04, 0.3, 0.34, 0xffda78],
-    [2.23, 0.46, 0.08, 0x234652], [2.32, 0.22, 0.12, 0xbe7937],
+    [0.68, 0.22, 0.06, 0xdba34e], [0.74, 0.15, 0.07, 0x234652],
+    [1.76, 0.16, 0.13, 0xdba34e], [1.84, 0.37, 0.1, 0x234652],
+    [2.04, 0.3, 0.34, 0xffdf89], [2.204, 0.46, 0.048, 0x234652],
   ]) add(post, color, [0, y, 0], [w, h, w]);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    add(post, 0x234652, [0.15 * Math.cos(a), 2.04, 0.15 * Math.sin(a)], [0.024, 0.34, 0.024]);
+  }
+  add(new THREE.CylinderGeometry(0.065, 0.22, 0.105, 12), 0x326371, [0, 2.275, 0], [1, 1, 1]);
+  add(ball, 0xe6ae49, [0, 2.33, 0], [0.097, 0.1, 0.097]);
   root.add(buildVertexColorMesh("LanternBed", parts));
   return root;
 }
@@ -524,19 +595,35 @@ function buildParkOldOak() {
   const opaque = [];
   const box = new THREE.BoxGeometry(1, 1, 1);
   const cylinder = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
-  const foliage = new THREE.IcosahedronGeometry(0.5, 1);
+  const foliage = new THREE.IcosahedronGeometry(0.5, 2);
 
   opaque.push(coloredGeometry(cylinder, PALETTE.leaf, { position: [0, 0.025, 0], scale: [1.72, 0.05, 1.72] }));
-  opaque.push(coloredGeometry(box, PALETTE.paving, { position: [0.22, 0.12, 0.1], rotation: [0, -0.38, 0], scale: [1.6, 0.05, 0.3] }));
-  opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [-0.34, 0.58, -0.18], scale: [0.3, 1.16, 0.3] }));
+  opaque.push(coloredGeometry(box, PALETTE.paving, { position: [0.22, 0.067, 0.1], rotation: [0, -0.38, 0], scale: [1.6, 0.05, 0.3] }));
+  opaque.push(coloredGeometry(new THREE.CylinderGeometry(0.105, 0.17, 1.16, 12), PALETTE.wood, { position: [-0.34, 0.58, -0.18] }));
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    opaque.push(coloredGeometry(foliage, 0x70432c, {
+      position: [-0.34 + 0.135 * Math.cos(a), 0.096, -0.18 + 0.135 * Math.sin(a)],
+      rotation: [0, -a, -0.45], scale: [0.34, 0.11, 0.12],
+    }));
+  }
   opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [-0.5, 1.02, -0.16], rotation: [0, 0, 0.62], scale: [0.16, 0.78, 0.16] }));
   opaque.push(coloredGeometry(cylinder, PALETTE.wood, { position: [-0.12, 1.08, -0.18], rotation: [0, 0, -0.58], scale: [0.15, 0.7, 0.15] }));
   opaque.push(coloredGeometry(foliage, PALETTE.moss, { position: [-0.42, 1.42, -0.18], scale: [1.04, 0.82, 1.04] }));
   opaque.push(coloredGeometry(foliage, PALETTE.leaf, { position: [-0.76, 1.34, -0.12], scale: [0.72, 0.64, 0.72] }));
   opaque.push(coloredGeometry(foliage, PALETTE.leaf, { position: [-0.06, 1.36, -0.26], scale: [0.78, 0.68, 0.78] }));
-  opaque.push(coloredGeometry(box, PALETTE.wood, { position: [0.48, 0.3, 0.42], rotation: [0, -0.38, 0], scale: [0.68, 0.12, 0.18] }));
-  opaque.push(coloredGeometry(box, PALETTE.wood, { position: [0.28, 0.17, 0.5], scale: [0.1, 0.34, 0.1] }));
-  opaque.push(coloredGeometry(box, PALETTE.wood, { position: [0.7, 0.17, 0.34], scale: [0.1, 0.34, 0.1] }));
+  const bench = (color, x, y, z, scale) => {
+    const position = new THREE.Vector3(x, y, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), -0.38);
+    position.add(new THREE.Vector3(0.48, 0, 0.42));
+    opaque.push(coloredGeometry(box, color, { position: position.toArray(), rotation: [0, -0.38, 0], scale }));
+  };
+  for (const x of [-0.232, 0.232]) {
+    bench(0x234652, x, 0.263, 0, [0.05, 0.051, 0.216]);
+    bench(0x234652, x, 0.132, -0.078, [0.05, 0.264, 0.05]);
+    bench(0x234652, x, 0.26, 0.094, [0.05, 0.52, 0.05]);
+  }
+  for (const z of [-0.06, 0, 0.06]) bench(0xb26739, 0, 0.31, z, [0.68, 0.048, 0.055]);
+  for (const y of [0.424, 0.514]) bench(0xc77b48, 0, y, 0.058, [0.68, 0.08, 0.045]);
   for (const [x, z, color] of [
     [0.62, -0.58, PALETTE.ember],
     [0.78, -0.42, PALETTE.windowAmber],

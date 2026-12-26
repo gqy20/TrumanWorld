@@ -301,21 +301,49 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         for (int Side : {-1, 1})
         {
             Detail(Cube, Sand, {300, Side * 2100., 0}, {3150, 125, 2});
+            // Seat people facing the water, clear of the 125 cm promenade.
+            constexpr double BenchY = 1995;
+            static_assert(BenchY + 27 < 2100 - 125 * 0.5);
+            for (double X : {-260., 430., 1120.})
+            {
+                Detail(Cube, Sand, {X, Side * BenchY, 0}, {192, 86, 2});
+                for (int I : {-1, 0, 1})
+                    Detail(Cube, Wood, {X, Side * (BenchY + 16 * I), 44}, {164, 14, 6});
+                for (int I : {-1, 1})
+                {
+                    Detail(Cube, Road, {X + I * 62, Side * BenchY, 21}, {9, 44, 40});
+                    Detail(Cube, Road, {X + I * 62, Side * (BenchY - 22), 63}, {8, 7, 44});
+                    Detail(Cube, Wood, {X, Side * (BenchY - 16), 69. + I * 9}, {164, 6, 15});
+                }
+                const FVector Bin(X + 122, Side * BenchY, 0);
+                Detail(Disc, Road, Bin + FVector(0, 0, 33), {42, 42, 66});
+                Detail(Disc, Gold, Bin + FVector(0, 0, 67), {47, 47, 7});
+                Detail(Disc, Road, Bin + FVector(0, 0, 71), {29, 29, 2});
+            }
+            const int PierBay = Side > 0 ? 3 : 7;
+            const double PierX = -1100 + PierBay * 280;
             for (int I = 0; I < 12; I++)
             {
                 Detail(Cube, Paper, {-1240. + I * 280, Side * 2240., 32}, {15, 15, 64});
-                if (I < 11)
+                Detail(Disc, Gold, {-1240. + I * 280, Side * 2240., 65}, {24, 24, 7});
+                if (I < 11 && I != PierBay)
                     Detail(Cube, Paper, {-1100. + I * 280, Side * 2240., 47}, {280, 8, 9});
             }
+            for (int I = 0; I < 19; ++I)
+                Detail(Cube, Wood, {PierX, Side * (2180. + I * 25), -3}, {265, 24, 12});
+            for (int Edge : {-1, 1})
+                for (double Y : {2350., 2480., 2610.})
+                {
+                    const FVector Post(PierX + Edge * 119, Side * Y, 0);
+                    Detail(Disc, Wood, Post + FVector(0, 0, -31), {28, 28, 150});
+                    Detail(Disc, Paper, Post + FVector(0, 0, 42), {31, 31, 9});
+                }
             for (auto P : {FVector(-145, 315, 0), FVector(-837, 617, 0), FVector(1380, 326, 0),
-                           FVector(-1045, 1210, 0), FVector(48, 904, 0)})
+                           FVector(-1045, 1210, 0), FVector(75, 834, 0)})
                 Detail(Garden, nullptr, {P.X, P.Y * Side, 0}, {82, 82, 82}, 90);
             for (int I = 0; I < 23; I++)
                 Detail(Cube, Paper, {-1730. + I * 192, Side * (2430. + (I * 137) % 570), -103},
                        {48. + I % 4 * 34, 12, 3});
-        }
-        for (int Side : {-1, 1})
-        {
             Detail(Cube, Sand, {-890, Side * 1590., 0}, {98, 990, 1});
             Detail(Cube, Sand, {-688, Side * 1130., 0}, {420, 94, 1});
         }
@@ -338,7 +366,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         for (int32 Side : {-1, 1})
             for (int32 I = 0; I < 8; ++I)
             {
-                const FVector Point(-850 + 345 * I, Side * (1690 + 137 * (I % 2)), 0);
+                // Leave the waterfront approach at X = -890 free of trunks.
+                const FVector Point(Town && I == 0 ? -1110 : -850 + 345 * I, Side * (1690 + 137 * (I % 2)), 0);
                 const double Scale = (200 + (I * 41) % 115) / Box.GetSize().Z;
                 const float Yaw = Side * I * 53.f;
                 auto *Tree = SpawnMesh(Oak, Point - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw);
