@@ -82,6 +82,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Fetch frontend models
+        run: git lfs pull --include="frontend/public/world/**"
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v6.0.9
         with:
@@ -106,6 +109,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Fetch frontend models
+        run: git lfs pull --include="frontend/public/world/**"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6.0.9
