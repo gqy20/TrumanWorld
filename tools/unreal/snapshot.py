@@ -218,6 +218,9 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         scene["oak_mesh"] = models["park.old-oak"]
         if "garden.lantern" in models:
             scene["garden_mesh"] = models["garden.lantern"]
+            props = ("oak", "shrub", "lamp", "bench", "mailbox", "bike", "car")
+            if all("street." + key in models for key in props):
+                scene["street_props"] = {key: models["street." + key] for key in props}
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)
     return scene

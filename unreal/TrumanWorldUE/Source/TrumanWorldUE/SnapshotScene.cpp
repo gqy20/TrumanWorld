@@ -261,6 +261,33 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     };
     FString GardenPath;
     const bool Town = Data->TryGetStringField(TEXT("garden_mesh"), GardenPath);
+    TMap<FString, UStaticMesh *> Props;
+    if (Town && Data->HasField(TEXT("street_props")))
+    {
+        const FRow *Paths;
+        if (!Data->TryGetObjectField(TEXT("street_props"), Paths))
+            return false;
+        for (auto Key : {TEXT("oak"), TEXT("shrub"), TEXT("lamp"), TEXT("bench"),
+                         TEXT("mailbox"), TEXT("bike"), TEXT("car")})
+        {
+            FString Path;
+            if (!(*Paths)->TryGetStringField(Key, Path))
+                return false;
+            auto *Mesh = GeneratedAsset<UStaticMesh>(Path, TEXT("LOD/Classic_"));
+            if (!Mesh || Mesh->GetBoundingBox().GetSize().Z <= 0)
+                return false;
+            Props.Add(Key, Mesh);
+        }
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_STREET_PROPS_READY count=%d"), Props.Num());
+    }
+    auto PlaceProp = [&](const TCHAR *Key, FVector Pos, double Height, float Yaw) {
+        auto *Mesh = Props.FindChecked(Key);
+        const FBox Box = Mesh->GetBoundingBox();
+        const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+        const double Scale = Height / Box.GetSize().Z;
+        SpawnMesh(Mesh, Pos - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw)
+            ->SetActorScale3D(FVector(Scale));
+    };
     auto Paint = [](const TCHAR *Name) {
         return GeneratedAsset<UMaterialInterface>(
             FString::Printf(TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Name, Name),
@@ -307,13 +334,18 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             for (double X : {-260., 430., 1120.})
             {
                 Detail(Cube, Sand, {X, Side * BenchY, 0}, {192, 86, 2});
-                for (int I : {-1, 0, 1})
-                    Detail(Cube, Wood, {X, Side * (BenchY + 16 * I), 44}, {164, 14, 6});
-                for (int I : {-1, 1})
+                if (!Props.IsEmpty())
+                    PlaceProp(TEXT("bench"), {X, BenchY * Side, 1}, 82, Side * 90.f);
+                else
                 {
-                    Detail(Cube, Road, {X + I * 62, Side * BenchY, 21}, {9, 44, 40});
-                    Detail(Cube, Road, {X + I * 62, Side * (BenchY - 22), 63}, {8, 7, 44});
-                    Detail(Cube, Wood, {X, Side * (BenchY - 16), 69. + I * 9}, {164, 6, 15});
+                    for (int I : {-1, 0, 1})
+                        Detail(Cube, Wood, {X, Side * (BenchY + 16 * I), 44}, {164, 14, 6});
+                    for (int I : {-1, 1})
+                    {
+                        Detail(Cube, Road, {X + I * 62, Side * BenchY, 21}, {9, 44, 40});
+                        Detail(Cube, Road, {X + I * 62, Side * (BenchY - 22), 63}, {8, 7, 44});
+                        Detail(Cube, Wood, {X, Side * (BenchY - 16), 69. + I * 9}, {164, 6, 15});
+                    }
                 }
                 const FVector Bin(X + 122, Side * BenchY, 0);
                 Detail(Disc, Road, Bin + FVector(0, 0, 33), {42, 42, 66});
@@ -339,13 +371,37 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     Detail(Disc, Paper, Post + FVector(0, 0, 42), {31, 31, 9});
                 }
             for (auto P : {FVector(-145, 315, 0), FVector(-837, 617, 0), FVector(1380, 326, 0),
-                           FVector(-1045, 1210, 0), FVector(75, 834, 0)})
-                Detail(Garden, nullptr, {P.X, P.Y * Side, 0}, {82, 82, 82}, 90);
+                           FVector(-1045, 1210, 0), FVector(-255, 816, 0)})
+            {
+                P.Y *= Side;
+                if (Props.IsEmpty())
+                    Detail(Garden, nullptr, P, {82, 82, 82}, 90);
+                else
+                {
+                    Detail(Disc, Sand, P, {122, 172, 10});
+                    PlaceProp(TEXT("lamp"), P + FVector(0, 0, 5), 218, 180);
+                    for (int Edge : {-1, 1})
+                        PlaceProp(TEXT("shrub"), P + FVector(0, Edge * 45., 5), 44, Edge * 73.f);
+                }
+            }
             for (int I = 0; I < 23; I++)
                 Detail(Cube, Paper, {-1730. + I * 192, Side * (2430. + (I * 137) % 570), -103},
                        {48. + I % 4 * 34, 12, 3});
             Detail(Cube, Sand, {-890, Side * 1590., 0}, {98, 990, 1});
             Detail(Cube, Sand, {-688, Side * 1130., 0}, {420, 94, 1});
+        }
+        if (!Props.IsEmpty())
+        {
+            PlaceProp(TEXT("mailbox"), {-306, -1374, 0}, 115, 180);
+            PlaceProp(TEXT("mailbox"), {535, -1390, 0}, 115, 175);
+            PlaceProp(TEXT("bike"), {554, -80, 0}, 104, 180);
+            PlaceProp(TEXT("bike"), {535, 1320, 0}, 102, 165);
+            // Join the parallel parking bay to the road across the raised curb.
+            Detail(Cube, Road, {-779, -240, 0}, {286, 438, 2.2});
+            for (int Side : {-1, 1})
+                Detail(Cube, Paper, {-819, -240. + Side * 198., 1.4}, {176, 6, 0.5});
+            Detail(Cube, Paper, {-906, -240, 1.4}, {6, 400, 0.5});
+            PlaceProp(TEXT("car"), {-817, -240, 1.1}, 142, 180);
         }
         Detail(Disc, Sand, {0, 0, 0}, {510, 510, 1.8});
         Detail(Disc, Gold, {0, 0, 0}, {469, 469, 2});
@@ -358,7 +414,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     FString OakPath;
     if (Data->TryGetStringField(TEXT("oak_mesh"), OakPath))
     {
-        auto *Oak = GeneratedAsset<UStaticMesh>(OakPath, TEXT("Models/"));
+        auto *Oak = Props.IsEmpty() ? GeneratedAsset<UStaticMesh>(OakPath, TEXT("Models/"))
+                                    : Props.FindChecked(TEXT("oak"));
         if (!Oak || Oak->GetBoundingBox().GetSize().Z <= 0)
             return false;
         const FBox Box = Oak->GetBoundingBox();
@@ -443,13 +500,31 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     return false;
                 continue;
             }
-            auto *Mesh = GeneratedAsset<UStaticMesh>(MeshPath, TEXT("Models/"));
+            const bool Studio = MeshPath.StartsWith(TEXT("/Game/Generated/Automation/LOD/Classic_"));
+            auto *Mesh = GeneratedAsset<UStaticMesh>(MeshPath, Studio ? TEXT("LOD/Classic_") : TEXT("Models/"));
             if (!Mesh)
                 return false;
             const FBox Box = Mesh->GetBoundingBox();
             if (Box.GetSize().Z <= 0)
                 return false;
-            const double Scale = 320.0 / Box.GetSize().Z;
+            const FString Asset = Row->GetStringField(TEXT("asset"));
+            const float Yaw = Studio ? 180.f : 90.f;
+            double Height = 320;
+            if (Studio)
+            {
+                if (Asset == TEXT("home.central") || Asset == TEXT("office.midrise"))
+                    Height = 495;
+                else if (Asset == TEXT("civic.clock"))
+                    Height = 350;
+                else if (Asset != TEXT("mall.harbor"))
+                    Height = 380;
+            }
+            // Stagger the two storefronts along the same sightline, keeping logical entrances fixed.
+            if (Studio && Asset == TEXT("office.midrise"))
+                Pos += FVector(100, -175, 0);
+            if (Studio && Asset == TEXT("mall.harbor"))
+                Pos.Y += 98;
+            const double Scale = Height / Box.GetSize().Z;
             if (Town && Row->GetStringField(TEXT("asset")) != TEXT("civic.clock"))
             {
                 Detail(Cube, Sand, Pos + FVector(60, 0, 0), {320, 268, 0.9});
@@ -457,11 +532,12 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     Detail(Cube, Paper, Pos + FVector(-77 + I * 45, 0, 0), {42, 144, 1.1});
             }
             // 剖面展示：建筑向入口背面退让，避免遮挡初始在室内的居民。
-            Pos.X += 215;
-            Pos -= FRotator(0, 90, 0).RotateVector(
+            const FRotator Facing(0, Yaw, 0);
+            Pos.X += Studio ? 58 + Box.GetExtent().X * Scale : 215;
+            Pos -= Facing.RotateVector(
                        FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z)) *
                    Scale;
-            Actor = SpawnMesh(Mesh, Pos, 90);
+            Actor = SpawnMesh(Mesh, Pos, Yaw);
             UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_MATERIAL id=%s material=%s"), *Id,
                    *GetNameSafe(Mesh->GetMaterial(0)));
             Actor->SetActorScale3D(FVector(Scale));

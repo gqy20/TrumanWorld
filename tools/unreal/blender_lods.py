@@ -98,8 +98,9 @@ def build(folder, budget):
     striped = hashlib.sha256(source.read_bytes()).hexdigest() == (
         "e80072e031904a440254a6af9a7a0eac6d5ed535dc365b29d768f12b9b2844cc"
     )
-    for level in range(3):
-        decimate.ratio = min(1.0, (budget >> level) / base)
+    targets = [budget >> i for i in range(3)] if isinstance(budget, int) else budget
+    for level, target in enumerate(targets):
+        decimate.ratio = min(1.0, target / base)
         path = folder / f"LOD{level}" / "candidate.glb"
         path.parent.mkdir()
         if striped:

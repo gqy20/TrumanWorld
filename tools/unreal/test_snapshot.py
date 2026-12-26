@@ -34,6 +34,12 @@ class SnapshotTest(unittest.TestCase):
         models = {v: v for v in (*VISUALS.values(), "park.old-oak", "garden.lantern")}
         scene = project(self.source, self.map, models, self.characters)
         self.assertEqual(scene["garden_mesh"], "garden.lantern")
+        props = ("oak", "shrub", "lamp", "bench", "mailbox", "bike", "car")
+        models.update({"street." + k: k for k in props})
+        scene = project(self.source, self.map, models, self.characters)
+        self.assertEqual(scene["street_props"], {k: k for k in props})
+        del models["street.car"]
+        self.assertNotIn("street_props", project(self.source, self.map, models, self.characters))
         self.assertEqual(scene["roads"], self.plan()["roads"])
 
     def test_motion_overrides_activity_and_pause(self):

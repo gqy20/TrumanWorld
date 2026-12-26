@@ -1,0 +1,52 @@
+# 微缩小镇建筑与街景
+
+国内 Studio 私有模型使用 ImageGen 单图。导出 GLB 时选择 2K 和底部中心轴点，保留三张 PBR 贴图。六个新增任务各扣 60 分，合计 360 分。咖啡馆沿用先前 60 分的样板。
+
+| 参考图 | 原始三角面 | 国内 Studio 任务 |
+|---|---:|---|
+| [cafe](cafe.png) | 95160 | [89d6a580-631e-4b4e-8fa6-78f1e224be49](https://studio.tripo3d.com/workspace/generate/89d6a580-631e-4b4e-8fa6-78f1e224be49) |
+| [home](home.png) | 96848 | [f5585465-c7e1-4d82-abef-c6a544613589](https://studio.tripo3d.com/workspace/generate/f5585465-c7e1-4d82-abef-c6a544613589) |
+| [mall](mall.png) | 95210 | [c03e4327-c603-4721-8c25-07cdb707c501](https://studio.tripo3d.com/workspace/generate/c03e4327-c603-4721-8c25-07cdb707c501) |
+| [clinic](clinic.png) | 94986 | [c572a0c0-cb0b-4e50-a4f1-e765e722dc3f](https://studio.tripo3d.com/workspace/generate/c572a0c0-cb0b-4e50-a4f1-e765e722dc3f) |
+| [clock](clock.png) | 97932 | [f4461b30-ebfc-4902-8221-f829860b8fff](https://studio.tripo3d.com/workspace/generate/f4461b30-ebfc-4902-8221-f829860b8fff) |
+| [office](office.png) | 97112 | [72d6e19f-9de7-46a0-a7e7-42ed8c004e3c](https://studio.tripo3d.com/workspace/generate/72d6e19f-9de7-46a0-a7e7-42ed8c004e3c) |
+| [apartment](apartment.png) | 99210 | [435d4f3b-728c-47e3-90fb-8e7dfe8a592a](https://studio.tripo3d.com/workspace/generate/435d4f3b-728c-47e3-90fb-8e7dfe8a592a) |
+
+## 重建
+
+在仓库根目录运行以下命令，沿用已有 UE 环境和居民资产。先确保 [源模型](../../../art/tripo/narrative_world/buildings) 已通过 Git LFS 完整检出。
+
+```powershell
+uv run --project backend --no-sync python scripts/assets/blender/build_street_lods.py art/tripo/narrative_world/buildings
+uv run --project backend --no-sync python tools/unreal/ue.py build
+uv run --project backend --no-sync python tools/unreal/ue.py import
+uv run --project backend --no-sync python tools/unreal/ue.py generate
+uv run --project backend --no-sync python tools/unreal/ue.py snapshot --studio-cast
+```
+
+Blender 从原始网格独立生成三档，目标上限为 32,000、12,000、4,000 面。每档都保留源纹理。UE 在屏幕尺寸 0.22 和 0.08 切换，检查结果见 `Saved/Automation/Buildings/ue-lods.json`。七栋就绪时，导入器在检查网格、UV、材质和面数后统一更新 `models.json`，供 snapshot、live、replay 和场景重建使用。未准备整套建筑时导入原有简模。精制居民开关只决定人物版本。
+
+本批模型以 +X 为正面，UE 绕 Z 轴旋转 180°。替换源文件后要复查建筑朝向、入口和占地。门窗与招牌属于静态外观，咖啡馆剖面仍使用原有室内方案。
+
+
+## 绿化和街道设施
+
+国内 Studio 单图生成，2K GLB，底部中心轴点，每件 60 分，共 420 分。[原始模型与扣费记录](../../../art/tripo/narrative_world/street) 按文件名关联任务 ID 和 SHA-256。下表面数为单个模型，不含场景中重复摆放的实例。
+
+| ImageGen 参考图 | 原始 | LOD0 | LOD1 | LOD2 |
+|---|---:|---:|---:|---:|
+| [橡树](oak.png) | 96,402 | 12,000 | 4,800 | 1,600 |
+| [花灌木](shrub.png) | 99,824 | 7,998 | 3,000 | 898 |
+| [路灯](lamp.png) | 98,762 | 6,000 | 2,400 | 800 |
+| [滨水长椅](bench.png) | 99,778 | 9,000 | 3,600 | 1,200 |
+| [邮箱](mailbox.png) | 98,920 | 6,000 | 2,400 | 800 |
+| [自行车](bike.png) | 99,684 | 22,000 | 11,000 | 5,000 |
+| [汽车](car.png) | 95,274 | 24,000 | 10,000 | 3,500 |
+
+在上面的 import 步骤之前运行以下命令。替换源文件时同步核对 studio.json，避免错误关联任务。
+
+```powershell
+uv run --project backend --no-sync python scripts/assets/blender/build_street_lods.py art/tripo/narrative_world/street --props
+```
+
+UE 将三档模型挂接结果写入 `Saved/Automation/StreetProps/ue-lods.json`。七件齐备后，全镇模式启用新街景，旧清单仍可使用原有树带和花坛。用 `town_review.py -TWStudioCast` 生成 StudioStreet 和 Promenade 两个独立对照场景。车和自行车是静态道具，装饰网格不参与寻路碰撞。

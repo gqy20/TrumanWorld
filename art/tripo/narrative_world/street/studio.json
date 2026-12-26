@@ -1,0 +1,37 @@
+{
+  "lamp": {
+    "task": "6ac61399-498d-4d1c-9fab-3c57c33e04c0",
+    "credits": 60,
+    "sha256": "0fbb878d9c1ebbf41df0f8f0bd8a9f9336a915a3b80594a6910726b6df56c697"
+  },
+  "oak": {
+    "task": "5fd95d34-5468-4db5-8cd7-759b09323e56",
+    "credits": 60,
+    "sha256": "3c6ac892451d66cfa5cb9d0976c2412b0cd77a3f6da836510699ab48f4459cfa"
+  },
+  "bench": {
+    "task": "70a1f486-48f0-4556-a526-2e9811be0b68",
+    "credits": 60,
+    "sha256": "3d564a5f294954f39a26b232b21c18e4f4548c6c0f3f3e79044555baf84c0b49"
+  },
+  "shrub": {
+    "task": "24a6fd74-b7a0-4202-95c2-1b162cb7ef3b",
+    "credits": 60,
+    "sha256": "1287d5ae44bf672720a5343bda57e0196d2a2226a1872f90559438ff4eac2d3c"
+  },
+  "mailbox": {
+    "task": "b72671ca-8f58-4c39-bb34-9765b743cf07",
+    "credits": 60,
+    "sha256": "814989417b14609868daa48eb7ebe6afa204b4281b0e69a59daf56116d772877"
+  },
+  "car": {
+    "task": "3f16ab95-3e80-4708-98e0-89dcc5edc483",
+    "credits": 60,
+    "sha256": "6e8b7632d784a369c05c4e7aa653329fa29d5af46bb6635f7ed0534f3b5c15dc"
+  },
+  "bike": {
+    "task": "c1a891a9-2b78-40b3-bd43-a1592199e074",
+    "credits": 60,
+    "sha256": "470510559e8ee872181825a85fa7adb6cff5b57afc5a7ee96cedaa12bd85c09e"
+  }
+}

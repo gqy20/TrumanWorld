@@ -186,10 +186,11 @@ def import_pbr(run, batch=False, baseline=False):
     ue.log(f"TW_PBR_IMPORTED id={key} textures={len(textures)}")
 
 
-def attach_lods(run, originals):
+def attach_lods(run, originals, levels=None):
     # Commandlets don't initialize the interactive mesh editor. These operations act on mesh arguments.
     subsystem = ue.get_default_object(ue.StaticMeshEditorSubsystem)
-    levels = json.loads((run / "lods.json").read_text(encoding="utf-8"))
+    if levels is None:
+        levels = json.loads((run / "lods.json").read_text(encoding="utf-8"))
     meshes, report = {}, {}
     for name, original in originals.items():
         folder = (
@@ -231,6 +232,21 @@ def attach_lods(run, originals):
     return meshes
 
 
+def import_group(run, keys, models):
+    if all((run / name / "LOD2/pbr.json").is_file() for name in keys):
+        levels = {
+            name: [
+                json.loads((run / name / f"LOD{i}/pbr.json").read_text())
+                for i in range(3)
+            ]
+            for name in keys
+        }
+        originals = {name: import_pbr(run / name, True, True) for name in keys}
+        meshes = attach_lods(run, originals, levels)
+        models.update({keys[name]: mesh.get_path_name() for name, mesh in meshes.items()})
+        ue.log(f"TW_{run.name.upper()}_READY")
+
+
 match = re.search(r"-TWPBR=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
 batch_match = re.search(r"-TWBatch=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
 if batch_match:
@@ -264,5 +280,20 @@ else:
     models = {
         row["id"]: import_model(row, material) for row in rows if row["source"] == "web"
     }
-    (OUT / "models.json").write_text(json.dumps(models, indent=2), encoding="utf-8")
+    buildings = OUT / "Buildings"
+    keys = {
+        "cafe": "cafe.corner",
+        "home": "home.row",
+        "clinic": "clinic.corner",
+        "office": "office.midrise",
+        "apartment": "home.central",
+        "mall": "mall.harbor",
+        "clock": "civic.clock",
+    }
+    import_group(buildings, keys, models)
+    props = ("oak", "shrub", "lamp", "bench", "mailbox", "bike", "car")
+    import_group(OUT / "StreetProps", {k: "street." + k for k in props}, models)
+    pending = OUT / "models.tmp"
+    pending.write_text(json.dumps(models, indent=2), encoding="utf-8")
+    pending.replace(OUT / "models.json")
     ue.log("TW_MODELS_IMPORTED")

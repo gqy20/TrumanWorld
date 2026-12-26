@@ -9,6 +9,8 @@
 ## [Unreleased]
 
 ### Added
+- UE 小镇更新橡树、花灌木、路灯和长椅，新增邮箱、停放的自行车与复古汽车。七件街景资产均使用三档 LOD。
+- [七处精制建筑](docs/references/streetscape/README.md) 接入 UE 小镇，支持 Blender 三档减面、PBR 材质与自动 LOD 切换。
 - 微缩街区补齐店铺雨篷、住宅百叶窗、花坛路灯、滨水长椅与木栈台。StudioCafe 可复用精制街景镜头检查外部咖啡馆模型。
 - 七处建筑补充圆角、分格窗与分层屋顶等细节。UE 小镇新增路缘、过街线、广场铺装、灯柱花坛和滨水步道，精制居民可在 StudioStreet 中对照建筑尺度。
 - [微缩小镇精制居民](docs/references/characters/README.md) 新增五份四视图和 Studio 模型处理流程。UE 快照和实时观察可用 `--studio-cast` 预览六位精制角色。

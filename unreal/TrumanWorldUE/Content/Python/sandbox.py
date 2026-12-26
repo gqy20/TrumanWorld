@@ -27,7 +27,8 @@ MODELS = json.loads((Path(ue.Paths.project_saved_dir()) / "Automation/models.jso
 
 def place(name, asset_id, x, y, height):
     mesh = ue.load_asset(MODELS[asset_id])
-    actor = spawn(name, ue.StaticMeshActor, (0, 0, 0), yaw=90)
+    yaw = 180 if "/LOD/Classic_" in MODELS[asset_id] else 90
+    actor = spawn(name, ue.StaticMeshActor, (0, 0, 0), yaw=yaw)
     actor.static_mesh_component.set_static_mesh(mesh)
     _, extent = actor.get_actor_bounds(False)
     scale = height / (2 * extent.z)
@@ -159,7 +160,13 @@ def inspect():
                 or abs(center.x - x) > 0.1
                 or abs(center.y - y) > 0.1
                 or abs(row["height_cm"] - height) > 0.1
-                or component.get_material(0).get_name() != "M_VertexColor"
+                or component.get_material(0) != mesh.get_material(0)
+                or not (
+                    mesh.get_num_lods() == 3
+                    and component.get_material(0).get_path_name().startswith(ROOT + "/LOD/Original/")
+                    if "/LOD/Classic_" in MODELS[asset_id]
+                    else component.get_material(0).get_name() == "M_VertexColor"
+                )
             ):
                 raise RuntimeError(str(row))
         ue.log("TW_INSPECT " + json.dumps(row))
