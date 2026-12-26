@@ -292,13 +292,16 @@ async def load_active_conversations(
         if not isinstance(speaker_agent_id, str) or not speaker_agent_id:
             continue
 
+        existing = conversations.get(conversation_id)
+        # Summaries shared with new participants must not include pre-join speech.
+        if existing and not set(normalized_participants).issubset(existing.participant_ids):
+            speech_history.pop(conversation_id, None)
         message = payload.get("message")
         if isinstance(message, str) and message.strip() and event.event_type == "speech":
             speech_history.setdefault(conversation_id, []).append(
                 (event.tick_no, speaker_agent_id, message.strip())
             )
 
-        existing = conversations.get(conversation_id)
         if existing is None:
             conversations[conversation_id] = ActiveConversationState(
                 id=conversation_id,

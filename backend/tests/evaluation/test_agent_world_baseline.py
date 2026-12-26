@@ -227,12 +227,11 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
                 == (call.run_id, call.tick_no, event.event_type)
             )
             assert event.tick_no == call.tick_no + 1
-    # Stage B should remove PRIVATE while keeping the legitimate relay visible.
     assert requests == [
         {PROMISE},  # Still at home.
-        {PRIVATE, PROMISE},  # Late arrival currently discloses yesterday's private speech.
-        {PRIVATE, RELAY, PROMISE},  # Direct retelling is a distinct piece of evidence.
-        {PRIVATE, RELAY},  # Promise still in the cache but outside the prompt window.
+        {PROMISE},  # Arrival does not confer access to yesterday's private speech.
+        {RELAY, PROMISE},  # Only the retelling is observable.
+        {RELAY},  # Promise still in the cache but outside the prompt window.
     ]
     assert lookups == ([True] * 4 if provider == "claude_sdk" else [])
 

@@ -71,6 +71,7 @@ class ActionResult:
     event_payload: dict[str, Any] = field(default_factory=dict)
     rule_evaluation: RuleEvaluationResult | None = None
     governance_execution: GovernanceExecutionResult | None = None
+    observer_memories: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 class ActionResolver:
@@ -1013,6 +1014,9 @@ class ActionResolver:
             "paused_activity_ids": paused_activity_ids,
             "paused_movement_ids": paused_movement_ids,
         }
+        # Only the scheduler can grant access to a conversation.
+        for key in ("participant_ids", "conversation_id", "conversation_role"):
+            event_payload.pop(key, None)
         self._append_conversation_metadata(intent.agent_id, event_payload)
 
         return self._build_result(

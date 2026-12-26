@@ -3,7 +3,9 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
+from app.scenario.runtime_config import build_scenario_runtime_config
 from app.scenario.types import get_world_role
+from app.store.repository_modules.agents import visible_agent_events
 from app.sim.context import ContextBuilder
 from app.sim.location_utils import resolve_agent_location_id
 from app.sim.relationship_policy import derive_relationship_level
@@ -174,11 +176,10 @@ async def build_agent_recent_events(
     agents: list[Agent],
     agent_states: dict[str, AgentState],
     location_states: dict[str, LocationState],
+    support_roles: set[str],
 ) -> dict[str, list[dict[str, Any]]]:
     context_builder = ContextBuilder(session)
-    from collections import defaultdict
-
-    from sqlalchemy import and_, case, func, literal, or_, select, union_all
+    from sqlalchemy import and_, case, func, literal, select, union_all
 
     from app.store.models import Event
 
@@ -187,14 +188,11 @@ async def build_agent_recent_events(
 
     agent_rows = []
     for agent in agents:
-        include_director_system_events = get_world_role(agent.profile) == "cast"
-        current_location_id = (
-            agent_states[agent.id].location_id if agent.id in agent_states else None
-        )
+        role = get_world_role(agent.profile)
+        include_director_system_events = role is not None and role in support_roles
         agent_rows.append(
             select(
                 literal(agent.id).label("agent_id"),
-                literal(current_location_id).label("current_location_id"),
                 literal(include_director_system_events).label("include_director_system_events"),
             )
         )
@@ -234,20 +232,8 @@ async def build_agent_recent_events(
             agent_inputs,
             and_(
                 Event.run_id == run_id,
-                or_(
-                    Event.actor_agent_id == agent_inputs.c.agent_id,
-                    Event.target_agent_id == agent_inputs.c.agent_id,
-                    and_(
-                        agent_inputs.c.current_location_id.is_not(None),
-                        Event.location_id == agent_inputs.c.current_location_id,
-                        Event.actor_agent_id != agent_inputs.c.agent_id,
-                        Event.target_agent_id != agent_inputs.c.agent_id,
-                    ),
-                    and_(
-                        agent_inputs.c.include_director_system_events.is_(True),
-                        Event.visibility == "system",
-                        Event.event_type.startswith("director_"),
-                    ),
+                visible_agent_events(
+                    session, agent_inputs.c.agent_id, agent_inputs.c.include_director_system_events
                 ),
             ),
         )
@@ -294,6 +280,7 @@ async def build_agent_snapshots(
         agents=agents,
         agent_states=agent_states,
         location_states=location_states,
+        support_roles=build_scenario_runtime_config(run.scenario_type).support_role_set(),
     )
 
     # 预加载记忆数据到内存缓存（避免在 anyio task 中创建 DB session）

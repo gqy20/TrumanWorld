@@ -99,6 +99,7 @@ class TickOrchestrator:
             agents=list(agents),
             agent_states=world.agents,
             location_states=world.locations,
+            support_roles=self._runtime_role_semantics.support_role_set(),
         )
 
         memories = await build_agent_memory_cache(

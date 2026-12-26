@@ -1,7 +1,66 @@
 from __future__ import annotations
 # ruff: noqa: F403,F405
 
+from sqlalchemy import ColumnElement, literal
+
 from app.store.repository_modules._common import *
+
+
+def visible_agent_events(
+    session: AsyncSession,
+    agent_id: str | ColumnElement[str],
+    include_director: ColumnElement[bool],
+) -> ColumnElement[bool]:
+    """Apply recipient evidence before ranking. Location at read time grants no access."""
+
+    def listed(key: str) -> ColumnElement[bool]:
+        if session.get_bind().dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import JSONB
+
+            data = cast(Event.payload[key], JSONB)
+            return and_(func.jsonb_typeof(data) == "array", data.bool_op("?")(agent_id))
+        members = func.json_each(Event.payload, f"$.{key}").table_valued("value")
+        return (
+            select(1)
+            .select_from(members)
+            .where(
+                members.c.value == agent_id, func.json_type(Event.payload, f"$.{key}") == "array"
+            )
+            .correlate_except(members)
+            .exists()
+        )
+
+    director = and_(
+        Event.visibility == "system", Event.event_type.startswith("director_", autoescape=True)
+    )
+    recipients = or_(
+        Event.actor_agent_id == agent_id,
+        Event.target_agent_id == agent_id,
+        and_(
+            Event.event_type.in_(
+                [
+                    "speech",
+                    "talk",
+                    "listen",
+                    "conversation_started",
+                    "conversation_joined",
+                    "conversation_closed",
+                ]
+            ),
+            listed("participant_ids"),
+        ),
+    )
+    return or_(
+        and_(~director, recipients),
+        and_(
+            director,
+            include_director,
+            or_(Event.target_agent_id.is_(None), Event.target_agent_id == agent_id),
+            or_(
+                Event.payload["target_agent_ids"].as_string().is_(None), listed("target_agent_ids")
+            ),
+        ),
+    )
 
 
 class AgentRepository:
@@ -117,36 +176,10 @@ class AgentRepository:
         include_director_system_events: bool = False,
         current_location_id: str | None = None,
     ) -> Sequence[Event]:
-        """List recent events for an agent.
-
-        Includes:
-        - Events where agent is actor or target
-        - Events at agent's current location (for observer awareness)
-        - Director system events (if enabled)
-
-        Results are ordered by event priority first (social/move before work/rest),
-        then by recency, so that meaningful interactions always surface within
-        the limit window instead of being displaced by repetitive work/rest noise.
-        """
-        # Direct participation events
-        agent_events = or_(Event.actor_agent_id == agent_id, Event.target_agent_id == agent_id)
-        event_scope = agent_events
-
-        # Location-based observer events (same location, not already included)
-        if current_location_id:
-            location_events = and_(
-                Event.location_id == current_location_id,
-                Event.actor_agent_id != agent_id,
-                Event.target_agent_id != agent_id,
-            )
-            event_scope = or_(agent_events, location_events)
-
-        if include_director_system_events:
-            director_events = and_(
-                Event.visibility == "system",
-                Event.event_type.startswith("director_"),
-            )
-            event_scope = or_(event_scope, director_events)
+        """Current location is retained for caller compatibility, never for authorization."""
+        event_scope = visible_agent_events(
+            self.session, agent_id, literal(include_director_system_events)
+        )
 
         # Priority ordering: social and movement events surface before work/rest noise.
         # Within the same priority tier events are ordered by recency.

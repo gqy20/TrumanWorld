@@ -7,7 +7,7 @@ from app.scenario.embodiment_config import (
     SocialSpatialConfig,
 )
 from app.sim.movement import AgentMovementState
-from app.sim.perception import build_encounter_candidates, observe_world
+from app.sim.perception import build_encounter_candidates, nearby_observers, observe_world
 from app.sim.runner import SimulationRunner
 from app.sim.world import AgentState, LocationState, WorldState
 from app.sim.world_map import WorldMapNode, WorldMapTopology
@@ -122,3 +122,26 @@ def test_runner_emits_authoritative_encounter_candidate_after_spatial_advance() 
     assert candidate.event_payload["agent_id"] == "alice"
     assert candidate.event_payload["target_agent_id"] == "bob"
     assert candidate.event_payload["position_meters"] == [0.5, 0.0, 0.0]
+
+
+def test_observers_must_be_in_range_and_in_the_same_zone():
+    world = _world()
+    assert nearby_observers(world, "alice", 1.0) == {"bob"}
+    assert nearby_observers(world, "alice", 0.99) == set()
+    assert nearby_observers(_world(second_zone="library"), "alice", 8) == set()
+
+
+def test_arrival_is_visible_at_destination_without_disclosing_route():
+    world = _world()
+    world.social_spatial_config = _config()
+    world.agents["alice"].movement = AgentMovementState(
+        id="move",
+        from_location_id="run-quad",
+        to_location_id="run-quad-side",
+        started_tick=0,
+        arrival_tick=1,
+    )
+    result = SimulationRunner(world).tick([])
+    (arrival,) = [item for item in result.accepted if item.action_type == "move_arrived"]
+    assert arrival.observer_memories == {"bob": "Saw Alice arrive."}
+    assert "observer_memories" not in arrival.event_payload
