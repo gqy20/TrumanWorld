@@ -86,10 +86,17 @@ frontend-dev: frontend-clean-port sync-agent-logos
 	# 不设置 NEXT_PUBLIC_API_BASE_URL：Git Bash 会把 /api 转成 Windows 路径，留空走 Next rewrites
 	cd $(FRONTEND_DIR) && INTERNAL_API_BASE_URL=http://127.0.0.1:$(BACKEND_PORT)/api pnpm dev --port $(FRONTEND_PORT) --hostname 0.0.0.0 2>&1 | tee "$${LOG_FILE_FRONTEND}"
 
+CACHE_TOOL := uv run --project $(BACKEND_DIR) --frozen python tools/unreal/project_cache.py
+CACHE_DAYS ?= 14
+.PHONY: cache-status cache-prune
+cache-status:
+	@$(CACHE_TOOL) status --days $(CACHE_DAYS)
+
+cache-prune:
+	@$(CACHE_TOOL) prune --days $(CACHE_DAYS) $(if $(filter 1,$(APPLY)),--apply)
+
 logs-prune:
-	@mkdir -p $(LOGS_DIR)
-	@echo "清理 $(LOG_RETENTION_DAYS) 天前的本地开发日志"
-	@find "$(CURDIR)/$(LOGS_DIR)" -maxdepth 1 -type f -name 'dev_*.log' -mtime +$(LOG_RETENTION_DAYS) -print -delete
+	@$(CACHE_TOOL) prune --logs-only --days $(LOG_RETENTION_DAYS) --apply
 
 frontend-clean-port:
 	@echo "🧹 清理前端端口和锁文件..."

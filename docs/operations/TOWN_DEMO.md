@@ -318,6 +318,31 @@ Win64 本地启发式运行 `b5c9da0dca0b46dab21e9b1bb46cf8aa` 持续 155 秒，
 
 录制时记录运行 ID。合成后检查视频能否解码、时长及首尾画面，确认不需要重剪或已归档后，只回收该次的 `Frame*.png`、`Motion*.png`。保留关键截图、JSON 和日志。未归档的原始帧不能随整个 build 目录清空。
 
+### 查看和清理缓存
+
+在仓库根目录执行。先结束相关测试和录制。统计按文件逻辑大小相加，硬链接和磁盘压缩会影响实际可释放空间。
+
+```powershell
+make cache-status
+make cache-prune CACHE_DAYS=14
+make cache-prune CACHE_DAYS=14 APPLY=1
+```
+
+前两条只读。第三条重新扫描并删除符合条件的文件。保留天数按修改时间计算，默认为 14 天，至少 1 天。可回收范围仅包括根目录和 backend 下的 pytest、Ruff 缓存，`tmp/root-caches` 中的同类缓存，`logs/dev_*.log` 和 `build/temp` 直属的 `.log`、`.tmp` 文件。原有 `make logs-prune` 仍直接清理开发日志，默认保留 7 天。
+
+按时间清理不会触碰模型下载、安装副本、Zen、UE 截图和录制帧。不会遍历 C 盘用户目录。遇到链接不跟随，文件在扫描后变化时停止删除。
+
+### 合成和回收单次录制
+
+需要 PATH 中的 ffmpeg（支持 libx264）和 ffprobe。使用录制时的实际帧率。下面的运行 ID 需替换为自己的目录名。
+
+```powershell
+uv run --project backend --frozen python tools/unreal/project_cache.py encode RUN_ID --source packaged --series Frame --fps 30
+uv run --project backend --frozen python tools/unreal/project_cache.py encode RUN_ID --source editor --series Motion --fps 30 --remove-frames
+```
+
+两个例子分别处理打包版和编辑器中的不同录制。输出为 `dist/recordings/<来源>-<运行 ID>-<序列>.mp4`，同名文件不会覆盖。工具检查序列从 0000 连续编号，再完整解码成片，核对帧数和时长。默认保留原帧。只有本次合成指定 `--remove-frames` 且验证通过才回收选中的序列。需要人工检查画面或以后重剪时，请保留原帧。工具不会依据旧 MP4 的时长反推并删除历史帧。
+
 ## 排查顺序
 
 使用 Python 启动器时，先看末行的 `routes_ok` 和 `unresolved_routes`。若有阻塞，按 `line` 回查原始日志，`leg` 标记室内外路段，`start`、`goal` 和障碍边界使用 UE 世界坐标，单位为厘米。可按[自动化日志说明](../engineering/UNREAL_AUTOMATION.md)关联后端请求。双击离线脚本不会生成这份摘要。
