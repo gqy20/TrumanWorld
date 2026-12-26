@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.infra.db import SessionLocal
 from app.scenario.run_snapshot import snapshot_summary
-from app.store.models import Event, LlmCall, SimulationRun
+from app.store.models import AgentGrowth, Event, LlmCall, SimulationRun
 
 
 async def inspect_agent(session, run_id: str, agent_id: str, tick: int) -> dict:
@@ -36,7 +36,38 @@ async def inspect_agent(session, run_id: str, agent_id: str, tick: int) -> dict:
             .order_by(Event.id)
         )
     ).all()
+    growth = await session.scalars(
+        select(AgentGrowth)
+        .where(
+            AgentGrowth.run_id == run_id,
+            AgentGrowth.agent_id == agent_id,
+            AgentGrowth.tick_no <= tick,
+        )
+        .order_by(AgentGrowth.tick_no, AgentGrowth.id)
+    )
+    timeline = []
+    history = {}
+    for row in growth:
+        previous = history.get(row.previous_id, {})
+        timeline.append(
+            dict(
+                id=row.id,
+                tick=row.tick_no,
+                kind=row.kind,
+                source_event_id=row.source_event_id,
+                previous_id=row.previous_id,
+                state=row.details["state"],
+                prior_state=previous.get("state"),
+                confidence=row.details.get("confidence"),
+                prior_confidence=previous.get("confidence"),
+                due=row.details.get("due"),
+                related_agent_id=row.details.get("related_agent_id"),
+                content_changed=bool(previous and previous["content"] != row.details["content"]),
+            )
+        )
+        history[row.id] = row.details
     return {
+        "growth_timeline": timeline,
         "run_id": run_id,
         "agent_id": agent_id,
         "input_tick": tick,

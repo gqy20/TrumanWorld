@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     llm_thinking_budget: int | None = None
     llm_session_cache_enabled: bool = False
     decision_tools_enabled: bool = True
+    agent_learning_enabled: bool = True
     langgraph_reactor_structured_enabled: bool = False
     langgraph_reactor_prompt_cache_enabled: bool = True
     langgraph_reactor_max_concurrency: int = 4

@@ -340,7 +340,8 @@ class PromptLoader:
             lines.append("以下是今天发生的事情：")
             lines.append("")
             for evt in daily_events:
-                lines.append(self._format_event(evt))
+                source = f"[event_id={evt['event_id']}] " if evt.get("event_id") else ""
+                lines.append(source + self._format_event(evt))
             lines.append("")
         lines.extend(
             [

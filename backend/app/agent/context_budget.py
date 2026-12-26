@@ -84,6 +84,11 @@ def pack_context(context: dict, task: str, report: dict | None = None) -> dict:
             original_chars=original,
             budget_chars=limit,
             dropped=dropped,
+            growth_ids=[
+                r["id"]
+                for r in packed.get("world", {}).get("growth", [])
+                if isinstance(r, dict) and r.get("id")
+            ],
             memory_ids=[
                 r["id"]
                 for r in packed.get("world", {}).get("recent_memories", [])

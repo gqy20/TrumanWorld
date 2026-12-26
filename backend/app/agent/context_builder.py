@@ -72,6 +72,7 @@ class ContextBuilder:
             "occupation": agent.occupation,
             "home": agent.home,
             "personality": agent.personality,
+            **({"motivation": agent.motivation} if agent.motivation else {}),
             "world": filtered_world,
             "memory": memory or {},
             "world_common_knowledge": self._build_world_knowledge(),

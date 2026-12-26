@@ -325,6 +325,9 @@ class AgentRuntime:
         Returns a dict with keys {morning, daytime, evening, intention} or None on failure.
         """
         context: dict[str, Any] = {**world_context}
+        config = self.registry.get_config(agent_id)
+        if config and config.motivation:
+            context["motivation"] = config.motivation
         if recent_memories:
             context["recent_memories"] = recent_memories
         context = pack_context(context, "planner")
@@ -366,9 +369,16 @@ class AgentRuntime:
         Returns a dict with keys {reflection, mood, key_person, tomorrow_intention} or None on failure.
         """
         context: dict[str, Any] = {**world_context}
-        context["daily_events"] = daily_events or []
+        config = self.registry.get_config(agent_id)
+        if config and config.motivation:
+            context["motivation"] = config.motivation
+        # Preserve dialogue and recent evidence when a long day exceeds the budget.
+        context["daily_events"] = sorted(
+            daily_events or [],
+            key=lambda e: (e.get("event_type") not in {"speech", "talk"}, -(e.get("tick_no") or 0)),
+        )
         context = pack_context(context, "reflector")
-        daily_events = context.pop("daily_events", [])
+        daily_events = sorted(context.pop("daily_events", []), key=lambda e: e.get("tick_no") or 0)
         prompt = self.prompt_loader.render_reflector_prompt(
             agent_name=agent_name,
             context=context,
@@ -385,7 +395,7 @@ class AgentRuntime:
             if runtime_ctx is not None
             else None
         )
-        return await self.backend.reflect_day(
+        result = await self.backend.reflect_day(
             ReflectionInvocation(
                 agent_id=agent_id,
                 agent_name=agent_name,
@@ -394,3 +404,13 @@ class AgentRuntime:
             ),
             runtime_ctx=backend_runtime_ctx,
         )
+        if isinstance(result, dict) and isinstance(result.get("growth"), list):
+            visible = {e["event_id"] for e in daily_events if e.get("event_id")}
+            result["growth"] = [
+                p
+                for p in result["growth"][:4]
+                if isinstance(p, dict)
+                and isinstance(p.get("source_event_id"), str)
+                and p["source_event_id"] in visible
+            ]
+        return result

@@ -1,6 +1,7 @@
 id: alice
 name: Alice
 world_role: cast
+motivation: "让街角咖啡馆留住熟客，重视体贴和分寸。需要被信任，遇到含糊的偏好先询问，忙时优先处理已答应的订单。"
 occupation: barista
 skills: [barista]
 work_description: "咖啡师，制作咖啡、服务顾客"

@@ -98,6 +98,7 @@ class AgentConfig(BaseModel):
     work_description: str | None = None  # inline work description (replaces WORK_DESCRIPTIONS dict)
     home: str
     personality: dict = Field(default_factory=dict)
+    motivation: str = Field(default="", max_length=240)
     skills: list[Literal["barista"]] = Field(default_factory=list, max_length=1)
     capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
     model: AgentModelConfig = Field(default_factory=AgentModelConfig)

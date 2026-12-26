@@ -29,6 +29,7 @@ from app.sim.mental_state import (
     read_emotions,
     reconcile_emotions_with_mood,
 )
+from app.sim.growth import focus, latest_growth, revisions
 from app.sim.memory_constants import MemoryCategory, should_consolidate_memory
 from app.store.models import Agent, Event, Memory
 from app.store.repositories import AgentRepository, MemoryRepository
@@ -224,11 +225,14 @@ def _summarize_yesterday_execution(plan_text: str, events: list[Event]) -> str:
 
 def _serialize_reflection_event(event: Event) -> dict:
     return {
+        "event_id": event.id,
+        "actor_name": event.actor_agent_id or "环境",
+        "target_name": event.target_agent_id or "",
+        "message": str((event.payload or {}).get("message") or "")[:320],
         "event_type": event.event_type,
         "tick_no": event.tick_no,
         "actor_agent_id": event.actor_agent_id,
         "target_agent_id": event.target_agent_id,
-        "payload": event.payload or {},
     }
 
 
@@ -342,6 +346,7 @@ async def run_morning_planning(
             current_tick=tick_no,
             ticks_per_day=ticks_per_day,
         )
+        growth = await latest_growth(read_session, run_id, [a.id for a in pending])
 
     if not pending:
         return {}
@@ -360,6 +365,8 @@ async def run_morning_planning(
             **world_ctx,
             "personality": agent.personality or {},
         }
+        if personal := focus(growth.get(agent.id, [])):
+            extended_ctx["growth"] = personal
         mental_state_summary = derive_mental_state_summary(agent.status)
         if mental_state_summary is not None:
             extended_ctx["self_mental_state"] = mental_state_summary
@@ -491,6 +498,7 @@ async def run_evening_reflection(
             tick_no=tick_no,
             ticks_per_day=ticks_per_day,
         )
+        growth = await latest_growth(read_session, run_id, [a.id for a in pending])
 
     if not pending:
         return
@@ -502,7 +510,13 @@ async def run_evening_reflection(
 
     async def reflect_one(agent: Agent) -> tuple[str, str, dict | None]:
         config_id = (agent.profile or {}).get("agent_config_id") or agent.id
-        world_context = {**world_ctx, "personality": agent.personality or {}}
+        world_context = {
+            **world_ctx,
+            "personality": agent.personality or {},
+            "self_id": agent.id,
+            "growth": focus(growth.get(agent.id, [])),
+            "learning": settings.agent_learning_enabled,
+        }
         mental_state_summary = derive_mental_state_summary(agent.status)
         if mental_state_summary is not None:
             world_context["self_mental_state"] = mental_state_summary
@@ -547,6 +561,17 @@ async def run_evening_reflection(
                 logger.debug(f"[day_boundary] Reflector returned nothing for {agent_name}")
                 continue
 
+            if settings.agent_learning_enabled:
+                write_session.add_all(
+                    revisions(
+                        run_id,
+                        agent_id,
+                        tick_no,
+                        events_by_agent.get(agent_id, []),
+                        growth.get(agent_id, []),
+                        reflection.get("growth"),
+                    )
+                )
             reflection_text = reflection.get("reflection", "")
             mood = reflection.get("mood", "neutral")
             key_person = reflection.get("key_person")

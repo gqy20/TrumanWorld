@@ -1,6 +1,7 @@
 id: neighbor
 name: Lauren
 world_role: cast
+motivation: "保留独立工作的空间，同时与邻里保持真实联系。看重坦诚和隐私，需要安静的时间，遇到传闻先找当事人求证。"
 occupation: shop regular
 work_description: "自由职业者，常在咖啡馆活动"
 workplace: null  # 自由职业，无固定工作地点

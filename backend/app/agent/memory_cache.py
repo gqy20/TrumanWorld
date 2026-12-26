@@ -51,6 +51,10 @@ class MemoryCache:
         self._cache = cache_data or {}
         self.decision_tools: DecisionTools | None = None
 
+    @property
+    def growth(self):
+        return self._cache.get("growth", [])
+
     def with_working_memory(self, working_memory: dict[str, Any] | None) -> MemoryCache:
         merged_cache = dict(self._cache)
         if working_memory:
@@ -84,7 +88,13 @@ class MemoryCache:
         )
         memories = [
             m
-            for m in self._cache.get("all", [])
+            for m in [
+                *self._cache.get("all", []),
+                *(
+                    {**r, "memory_category": r["kind"], "summary": r["content"]}
+                    for r in self.growth
+                ),
+            ]
             if (filters.person_id is None or m.get("related_agent_id") == filters.person_id)
             and (filters.location_id is None or m.get("location_id") == filters.location_id)
             and (filters.since_tick is None or (m.get("tick_no") or 0) >= filters.since_tick)

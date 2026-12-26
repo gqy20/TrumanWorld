@@ -93,6 +93,9 @@ async def build_agent_memory_cache(
             "location_id": mem.location_id,
         }
 
+    from app.sim.growth import focus, latest_growth
+
+    growth = await latest_growth(session, run_id, agent_ids)
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for agent_id in agent_ids:
         short_term: list[dict[str, Any]] = []
@@ -126,6 +129,8 @@ async def build_agent_memory_cache(
             "about_others": dict(about_others),
             "all": all_memories,
         }
+        if active := focus(growth.get(agent_id, [])):
+            cache[agent_id]["growth"] = active
 
     return cache
 

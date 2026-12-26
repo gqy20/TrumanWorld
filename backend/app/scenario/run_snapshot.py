@@ -66,6 +66,7 @@ def _model_settings() -> dict:
         include={
             "agent_backend",
             "decision_tools_enabled",
+            "agent_learning_enabled",
             "agent_budget_usd",
             "llm_provider",
             "llm_model",
