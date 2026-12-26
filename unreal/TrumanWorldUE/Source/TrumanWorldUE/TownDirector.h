@@ -29,6 +29,7 @@ class ATownDirector : public AHUD
     bool Script = false, Paused = false;
     FVector RoomEye = FVector::ZeroVector, RoomAim = FVector::ZeroVector;
     float RoomFov = 0;
+    int32 ExitFrames = 0;
     bool InPassage = false;
     void WalkThroughDoor(int32 Beat, float Progress);
     void BlendPorchView(float Weight);
@@ -49,6 +50,7 @@ class ATownDirector : public AHUD
     bool Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark);
 
   public:
+    FString FollowedResident() const;
     bool Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const TSharedPtr<FJsonObject> &Scene);
     void ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene);
     virtual void DrawHUD() override;

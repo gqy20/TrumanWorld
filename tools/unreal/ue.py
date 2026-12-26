@@ -340,7 +340,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             ),
         }
     if name == "build":
-        return execute(
+        execute(
             name,
             [
                 *ubt,
@@ -363,6 +363,13 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         "-FullStdOutLogOutput",
         "-UTF8Output",
     ]
+    if name == "build":
+        script = ROOT / "Content/Python/resident_tree.py"
+        return execute(
+            "resident-tree",
+            [*args, "-run=pythonscript", f"-script={script}", "-NullRHI"],
+            ["TW_RESIDENT_TREE_READY"],
+        )
     if name == "characters":
         repo = ROOT.parents[1]
         blender = blender_path()
@@ -790,11 +797,12 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         args.extend(
             [
                 "-NullRHI",
-                "-ExecCmds=Automation RunTests TrumanWorld.Sandbox",
+                "-ExecCmds=Automation RunTests TrumanWorld.",
                 "-TestExit=Automation Test Queue Empty",
             ]
         )
         markers.append("Result={Success} Name={Sandbox}")
+        markers.append("Result={Success} Name={StationClaims}")
     if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
         args.append(f"-TWEvidence={RUN.name}")
@@ -834,7 +842,7 @@ def main():
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
     parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用六位 Studio 居民")
     parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier",
-                                               "Home", "Flat", "Cafe", "Office"),
+                                               "Home", "Flat", "Cafe", "Office", "Clinic", "Mall"),
                         help="snapshot: 全岛、住宅、海岸或后街")
     parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")
     parser.add_argument("--portrait", action="store_true", help="live: 近景跟拍 Alice 样板")

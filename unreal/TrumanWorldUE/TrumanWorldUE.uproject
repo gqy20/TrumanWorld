@@ -10,6 +10,7 @@
   ],
   "Plugins": [
     { "Name": "SmartObjects", "Enabled": true },
+    { "Name": "StateTree", "Enabled": true },
     { "Name": "WorldConditions", "Enabled": true },
     { "Name": "AndroidFileServer", "Enabled": false },
     {

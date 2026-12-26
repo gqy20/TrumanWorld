@@ -1,5 +1,6 @@
 #include "SandboxGameMode.h"
 #include "ResidentMotion.h"
+#include "ResidentTree.h"
 #include "TownExterior.h"
 #include "TownDirector.h"
 #include "SmartObjectSubsystem.h"
@@ -1204,10 +1205,13 @@ bool ASandboxGameMode::ConsumeLive()
         for (auto &Pair : Initial)
             WorldAgents.Add(Pair.Key, Pair.Value);
     }
+    if (!PrepareTownInterior(Data) || !SyncTownInteractions(Data))
+        return false;
     const FString Status = Data->GetStringField(TEXT("status"));
     const float Speed = Data->GetNumberField(TEXT("speed"));
     struct FLiveAgent : FWorldAgentState
     {
+        FRow Source;
         UAnimSequence *Wait = nullptr;
         UAnimSequence *Upper = nullptr;
         bool Jogging = false;
@@ -1226,6 +1230,7 @@ bool ASandboxGameMode::ConsumeLive()
         const FString Id = Row->GetStringField(TEXT("id"));
         auto *Mesh = GeneratedAsset<USkeletalMesh>(Row->GetStringField(TEXT("mesh")), TEXT("Characters/"));
         FLiveAgent State;
+        State.Source = Row;
         State.Action = Row->GetStringField(TEXT("action"));
         Row->TryGetBoolField(TEXT("seated"), State.bSeated);
         State.ClipPath = Row->GetStringField(TEXT("clip"));
@@ -1248,6 +1253,7 @@ bool ASandboxGameMode::ConsumeLive()
             !ReadPoint(Row, TEXT("position"), State.Position) || States.Contains(Id))
             return false;
         State.Position.Y += Row->GetNumberField(TEXT("offset"));
+        ClearTownLanding(State.Position);
         State.Yaw = Row->GetNumberField(TEXT("yaw"));
         State.bPaused = Row->GetBoolField(TEXT("paused"));
         States.Add(Id, State);
@@ -1262,6 +1268,9 @@ bool ASandboxGameMode::ConsumeLive()
         {
             if (Actor)
                 Actor->Destroy();
+            if (auto *Run = Executions.FindRef(It.Key()).Get())
+                Run->Stop();
+            Executions.Remove(It.Key());
             It.RemoveCurrent();
         }
     }
@@ -1293,6 +1302,21 @@ bool ASandboxGameMode::ConsumeLive()
             if (!Motion)
                 return false;
         }
+        auto &Run = Executions.FindOrAdd(Pair.Key);
+        if (!Run)
+            Run = NewObject<UResidentExecution>(this);
+        Run->Id = Pair.Key;
+        Run->Motion = Motion;
+        Run->Intent = State.Action;
+        Run->Interaction.Reset();
+        Run->InteractionId.Reset();
+        Run->LocationId.Reset();
+        Run->ResourceId.Reset();
+        State.Source->TryGetStringField(TEXT("intent"), Run->Intent);
+        State.Source->TryGetStringField(TEXT("interaction"), Run->Interaction);
+        State.Source->TryGetStringField(TEXT("interaction_id"), Run->InteractionId);
+        State.Source->TryGetStringField(TEXT("location_id"), Run->LocationId);
+        State.Source->TryGetStringField(TEXT("resource_id"), Run->ResourceId);
         Motion->Walk = Walks[Pair.Key];
         Motion->Wait = State.Wait;
         Motion->Jogging = State.Jogging;
@@ -1323,27 +1347,25 @@ bool ASandboxGameMode::ConsumeLive()
             Motion->Expected = State.Position;
             Motion->Seat = State.bSeated ? 1.f : 0.f;
             Motion->Pose(State.Clip, Motion->Seat * State.Clip->GetPlayLength(), 0);
-            Slot->SetActorRotation(FRotator(0,State.Yaw,0));
+            Slot->SetActorLocationAndRotation(Motion->Expected, FRotator(0,State.Yaw,0));
         }
-        else if (!Motion->Target.Equals(Goal, 0.01))
+        if (RouteTownInterior(Pair.Key, Motion, State.Position, Initial))
+        {
+            Run->Blocked = false;
+            continue;
+        }
+        if (!Initial && (Run->Blocked || !Motion->Target.Equals(Goal, 0.01)))
         {
             FVector Start = Motion->Expected;
             if (Motion->Seat > 0)
-                Start.Z = 3;
+                Start.Z = Motion->GroundZ;
             auto &Barriers = Motion->Barriers;
-            Barriers = Footprints;
-            for (const FVector &Chair : Chairs)
-            {
-                FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(58,58,1));
-                if (!Space.IsInsideXY(Start) && !Space.IsInsideXY(Goal))
-                    Barriers.Add(Space);
-            }
-            if (!ResidentRoute(Start, Goal, Barriers, Motion->Route))
+            StreetBarriers(Start, Goal, Barriers);
+            Run->Blocked = !ResidentRoute(Start, Goal, Barriers, Motion->Route);
+            if (Run->Blocked)
             {
                 UE_LOG(LogTrumanSnapshot, Warning, TEXT("TW_PATH_BLOCKED id=%s goal=%s"), *Pair.Key, *Goal.ToString());
-                Motion->Expected = State.Position;
-                Motion->Seat = State.bSeated ? 1.f : 0.f;
-                Slot->SetActorLocation(State.Position);
+                Motion->Route.Reset();
             }
             UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PATH id=%s segments=%d goal=%s"),
                    *Pair.Key, Motion->Route.Num(), *Goal.ToString());
@@ -1431,6 +1453,7 @@ void ASandboxGameMode::StepLive()
     }
     if (bLiveStale)
         return;
+    TickTownDoors();
     if (bFilm && LiveStep % 2 == 0 && !FScreenshotRequest::IsScreenshotRequested())
         FScreenshotRequest::RequestScreenshot(EvidenceDir() / FString::Printf(TEXT("Motion%04d.png"), FilmFrame++), false, false);
     for (auto &Pair : WorldAgents)
@@ -1463,9 +1486,25 @@ void ASandboxGameMode::StepLive()
             FVector Direction = FVector::ZeroVector;
             if (!Peer->Paused && !Peer->Route.IsEmpty())
                 Direction = (Peer->Route.Last() - Position).GetSafeNormal2D();
+            // Symmetric approaches to the same landing need one leader before both start dodging.
+            if (!Direction.IsNearlyZero() && Motion->Route.Last().Equals(Peer->Route.Last(), .1))
+            {
+                const FVector Landing = Motion->Route.Last();
+                const double Gap = FVector::Dist2D(Motion->Expected, Landing) - FVector::Dist2D(Position, Landing);
+                if (Gap < -1 || (FMath::Abs(Gap) <= 1 && Pair.Key < Other.Key))
+                    continue;
+                if (Relative.SizeSquared2D() < 95 * 95)
+                    Direction = (Landing - Motion->Expected).GetSafeNormal2D();
+            }
             Peers.Add(FResidentPeer{Position, Direction});
         }
-        Motion->Advance(*Actor, MotionRate / 30.f, Peers);
+        auto *Run = Executions.FindRef(Pair.Key).Get();
+        if (!Run || !Run->Step(MotionRate / 30.f, Peers))
+        {
+            UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_LIVE_FAILED reason=state_tree id=%s"), *Pair.Key);
+            FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
         if (bFilm && Motion->HasExpressions && FParse::Param(FCommandLine::Get(), TEXT("TWPortrait")))
         {
             auto *Controller = GetWorld()->GetFirstPlayerController();
@@ -1478,4 +1517,5 @@ void ASandboxGameMode::StepLive()
             }
         }
     }
+    StepTownInteractions(MotionRate / 30.f);
 }

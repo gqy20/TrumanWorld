@@ -291,6 +291,20 @@ void UResidentMotion::NativeUpdateAnimation(float DeltaSeconds)
     Express(DeltaSeconds, Action == TEXT("walk") || Action == TEXT("jog"));
 }
 
+void UResidentMotion::AnimateCup(float Progress)
+{
+    if (!Upper || !CafeCup.IsValid())
+        return;
+    const float Edge = FMath::Min(Progress, 1.f - Progress);
+    UpperWeight = FMath::SmoothStep(0.f, .07f, Edge);
+    const bool Held = CupLift > 0;
+    CupLift = FMath::SmoothStep(.08f, .16f, Edge);
+    if (Held != (CupLift > 0))
+        UE_LOG(LogTemp, Display, TEXT("TW_CUP state=%s"), CupLift > 0 ? TEXT("lift") : TEXT("placed"));
+    const float Sips = FMath::Clamp((Progress - .16f) / .68f, 0.f, 1.f) * 3.f;
+    UpperTime = FMath::Frac(Sips) * Upper->GetPlayLength();
+}
+
 void UResidentMotion::NativePostEvaluateAnimation()
 {
     Super::NativePostEvaluateAnimation();
@@ -452,7 +466,7 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         if (Rising)
             Yaw = Actor.GetActorRotation().Yaw;
         Seat = FMath::Clamp(Seat + (Rising ? -Delta : Delta) / Sit->GetPlayLength(), 0.f, 1.f);
-        Expected.Z = 3 - 32 * FMath::SmoothStep(0.f, 1.f, Seat);
+        Expected.Z = GroundZ - 32 * FMath::SmoothStep(0.f, 1.f, Seat);
         Pose(Sit, Seat * Sit->GetPlayLength(), Delta);
     }
     else if (Moving)

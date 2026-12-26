@@ -57,6 +57,13 @@ class ASandboxGameMode : public AGameModeBase
     bool Overcast = false;
     bool SyncCafe(const TSharedPtr<FJsonObject> &Data);
     TSharedPtr<struct FTownInteriors> Interiors;
+    TSharedPtr<struct FTownInteraction> TownInteractions;
+    void RegisterTownInteractions(const FString &View, const FString &LocationId,
+                                  const TMap<FString, FTransform> &Slots, AActor *Room);
+    void ResetTownInteractions();
+    bool SyncTownInteractions(const TSharedPtr<FJsonObject> &Data);
+    bool TownInteractionSlot(const FString &Id, FString &SlotName) const;
+    void StepTownInteractions(float Delta);
     bool InitInteriors(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera);
     friend class ATownDirector;
     bool InitDirector(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera,
@@ -91,6 +98,8 @@ class ASandboxGameMode : public AGameModeBase
 
     TArray<FReplayFrame> ReplayFrames;
     TMap<FString, TWeakObjectPtr<ASkeletalMeshActor>> WorldAgents;
+    UPROPERTY()
+    TMap<FString, TObjectPtr<class UResidentExecution>> Executions;
     TArray<TPair<double, FString>> ReplayShots;
     FTimerHandle ReplayTimer;
     int32 ReplayFrameIndex = 0;
@@ -101,6 +110,14 @@ class ASandboxGameMode : public AGameModeBase
 
   public:
     bool ShowInterior(const FString &View);
+    bool PrepareTownInterior(const TSharedPtr<FJsonObject> &Data);
+    void ClearTownLanding(FVector &Position) const;
+    void StreetBarriers(FVector Start, const FVector &Goal, TArray<FBox> &Out) const;
+    bool RouteTownInterior(const FString &Id, class UResidentMotion *Motion,
+                           const FVector &OutdoorGoal, bool Initial);
+    bool TownRoomDraining() const;
+    void TickTownDoors();
+    bool AutoTownInterior() const;
     FString ActiveInterior() const;
     bool InteriorSlot(const FString &Slot, FVector &Position, float &Yaw) const;
     void SetInteriorDoor(bool Open);

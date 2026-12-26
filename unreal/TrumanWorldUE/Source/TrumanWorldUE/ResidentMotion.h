@@ -31,7 +31,8 @@ class UResidentMotion : public UAnimInstance
     float RightGrip = 0, LeftGrip = 0, Nod = 0;
     TWeakObjectPtr<class UStaticMeshComponent> CafeCup;
     FTransform CupRest;
-    float CupLift = 0;
+    float CupLift = 0, GroundZ = 3;
+    void AnimateCup(float Progress);
     UPROPERTY()
     TObjectPtr<UAnimSequence> Current;
     UPROPERTY()

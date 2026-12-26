@@ -180,6 +180,8 @@ def main():
             "Flat",
             "Cafe",
             "Office",
+            "Clinic",
+            "Mall",
         ),
     )
     game.add_argument("--director", action="store_true")

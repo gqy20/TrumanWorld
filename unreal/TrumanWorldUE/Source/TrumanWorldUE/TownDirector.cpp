@@ -212,7 +212,12 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
         {
             FString Other;
             Row->TryGetStringField(TEXT("face_peer"), Other);
-            const int32 Score = Action == TEXT("talk") && !Other.IsEmpty() ? 4 :
+            // Keep a claimed activity on camera until its owner finishes using the prop.
+            FString Resource;
+            Row->TryGetStringField(TEXT("resource_id"), Resource);
+            const bool UsingProp = !Resource.IsEmpty() &&
+                (Action == TEXT("drink") || Action == TEXT("use_object"));
+            const int32 Score = UsingProp ? 5 : Action == TEXT("talk") && !Other.IsEmpty() ? 4 :
                 Action == TEXT("walk") ? 2 : Action == TEXT("sit") ? 1 : 3;
             if (Score > Priority || (Score == Priority && Id == Focus))
             {
@@ -270,7 +275,9 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
     bool Closed = false;
     Scene->TryGetBoolField(TEXT("cafe_closed"), Closed);
     const bool Incident = Town->CafeBlackout || Closed;
-    if (!Incident && Mode == 8 && LatestTick >= 0 && Town->LiveTick - LatestTick <= 1)
+    if (Mode == 8 && Priority == 5)
+        StoryLines.Reset();
+    else if (!Incident && Mode == 8 && LatestTick >= 0 && Town->LiveTick - LatestTick <= 1)
     {
         const auto &LeadActor = *CastList.FindByPredicate([&](const FResident &R) { return R.Id == Lead; });
         Candidate = Lead;
@@ -297,6 +304,15 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
     Selected = FMath::Max(0, CastList.IndexOfByPredicate([&](const FResident &R) { return R.Id == Focus; }));
 }
 
+FString ATownDirector::FollowedResident() const
+{
+    if (Mode == 8 && LiveLens == 7 && Town->ActiveInterior() != TEXT("Cafe"))
+        return {};
+    if (Script || !CastList.IsValidIndex(Selected) || (Mode != 3 && Mode != 4 && Mode != 5 && Mode != 8))
+        return {};
+    return CastList[Selected].Id;
+}
+
 void ATownDirector::SelectMode(int32 Next)
 {
     Mode = Next;
@@ -305,7 +321,8 @@ void ATownDirector::SelectMode(int32 Next)
         if (Town->ActiveInterior().IsEmpty())
             Town->ShowInterior(TEXT("Home"));
     }
-    else if (!Town->ActiveInterior().IsEmpty())
+    else if (!Town->ActiveInterior().IsEmpty() &&
+             (!Town->AutoTownInterior() || FollowedResident().IsEmpty()))
         Town->ShowInterior(TEXT(""));
     if (CastList.IsValidIndex(Selected))
         UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_SHOT lens=%d id=%s"), Mode, *CastList[Selected].Id);
@@ -603,8 +620,31 @@ void ATownDirector::Advance()
 
 void ATownDirector::Frame()
 {
-    if (!Town->ActiveInterior().IsEmpty())
+    const bool CafeIncident = Mode == 8 && LiveLens == 7 && Town->ActiveInterior() != TEXT("Cafe");
+    if (!Town->ActiveInterior().IsEmpty() && !CafeIncident)
     {
+        if (!Script && (Town->AutoTownInterior() || Town->TownRoomDraining()))
+        {
+            ExitFrames = 16;
+            FVector Entry;
+            float Yaw;
+            auto *Subject = CastList.IsValidIndex(Selected) ? ActorAt(Selected) : nullptr;
+            if (!Subject || !Town->InteriorSlot(TEXT("entry"), Entry, Yaw))
+                return;
+            const FVector Person = Subject->GetActorLocation();
+            const FVector Center = Entry + FVector(205,0,0);
+            const float Inside = FMath::SmoothStep(-180.f,100.f,float(Person.X-Entry.X)) *
+                (1.f - FMath::SmoothStep(460.f,620.f,float(FVector::Dist2D(Person,Center))));
+            const FVector Focus = FMath::Lerp(Person + FVector(0,0,91), Center + FVector(0,0,72), .58f*Inside);
+            const FVector Desired = FMath::Lerp(Person + FVector(-360,-92,368),
+                Center + FVector(-815,-95,680),Inside);
+            const FVector Eye = FMath::VInterpTo(Camera->GetActorLocation(), Desired,1.f/30,4.f);
+            Camera->SetActorLocationAndRotation(Eye,FMath::RInterpTo(Camera->GetActorRotation(),
+                (Focus-Eye).Rotation(),1.f/30,6.f));
+            auto *Lens = Camera->GetCameraComponent();
+            Lens->SetFieldOfView(FMath::FInterpTo(Lens->FieldOfView,54.f+10.f*Inside,1.f/30,4.f));
+            return;
+        }
         Mode = 6;
         if (Script && !Paused && Cue >= 0 && Cue+1 < UE_ARRAY_COUNT(Story) &&
             Town->ActiveInterior() == Story[Cue].Room)
@@ -688,8 +728,16 @@ void ATownDirector::Frame()
         if (Lens == 3 && Camera->GetActorLocation().Equals(Eye, 140))
             Eye = FMath::VInterpTo(Camera->GetActorLocation(), Eye, 1.f/30, 9.f);
     }
+    FRotator ViewRotation = (Aim-Eye).Rotation();
+    if (!Script && ExitFrames > 0)
+    {
+        const float Alpha = 1.f / ExitFrames--;
+        Eye = FMath::Lerp(Camera->GetActorLocation(),Eye,Alpha);
+        ViewRotation = FMath::Lerp(Camera->GetActorRotation(),ViewRotation,Alpha);
+        Fov = FMath::Lerp(Camera->GetCameraComponent()->FieldOfView,Fov,Alpha);
+    }
     Camera->GetCameraComponent()->SetFieldOfView(Fov);
-    Camera->SetActorLocationAndRotation(Eye, (Aim-Eye).Rotation());
+    Camera->SetActorLocationAndRotation(Eye, ViewRotation);
 }
 
 void ATownDirector::DrawHUD()
@@ -713,7 +761,7 @@ void ATownDirector::DrawHUD()
     FString Heading = Script
         ? FString::Printf(TEXT("SCRIPTED DEMO    %02d:%02d     %s%s"), Time/60,Time%60,*Caption,
                           Paused ? TEXT("   /   PAUSED") : TEXT(""))
-        : TEXT("SNAPSHOT    1-8 Camera     TAB Resident     CTRL 1-4 Rooms");
+        : TEXT("SNAPSHOT    1-8 Camera     TAB Resident     CTRL 1-6 Rooms");
     if (Town->LiveTick >= 0)
         Heading = FString::Printf(TEXT("LIVE    %s     TICK %d     %s"), *LiveClock, Town->LiveTick,
             Town->bLiveStale ? TEXT("DISCONNECTED") : *LiveStatus);
