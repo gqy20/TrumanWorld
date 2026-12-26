@@ -82,8 +82,8 @@ MCP 定位为 L4 的**实时交互备选**（编辑器已打开时的增量操�
 | 框架 | 决策 | 理由 |
 |---|---|---|
 | Gameplay Framework / Subsystems / Gameplay Tags / Data Assets | 采用 | 数据驱动与语义统一的基础；Tags 应从后端协议生成而非三处手写 |
-| StateTree（M3） | 采用，仅做**表现执行** | 后端出意图（去咖啡馆），StateTree 出执行（行走/入座/播放动画）；不在 UE 重建第二套社会决策 |
-| Smart Objects（M2.4） | 采用 | 建筑交互语义（affordance/锚点/槽位）；资源占用权仍归后端，UE 只做空间槽位表现 |
+| StateTree（M3） | 已接入 Live | 每名居民独立运行 `ST_Resident`，按后端事件和本地路径切换等待、起身、接近、入座、执行和空闲。后端负责社会决策 |
+| Smart Objects（M2.4、M3） | 已接入六处室内 | 有明确资源 ID 时优先映射对应槽位，其余按活动选择。先预约，到达后占用，换目标时释放。候位和局部避让只影响 UE 画面，见[小镇验收](../operations/TOWN_DEMO.md) |
 | PCG（M5） | 采用 | AI 出语义/风格/约束，确定性布局算法出坐标，PCG 出实例；AI 不直接摆几千个 Actor |
 | Interchange | 采用（已落地） | 静态 GLB 与骨骼角色的官方自动导入路径 |
 | Mass Entity / MassAI | 暂缓 | 当前核心是有人格的少数居民；且引擎内标记 Experimental |

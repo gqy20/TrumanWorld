@@ -25,12 +25,12 @@
 | `3` / `4` / `5` | 跟拍 / 肖像 / 对话。对话机位尝试纳入附近另一名居民 |
 | `6` / `7` / `8` | 室内剖面 / 咖啡馆街景 / 活动跟踪。活动跟踪适合 Live 中的动作变化 |
 | `Tab` | 轮换当前居民并转入跟拍，左上角显示角色标识、动作和机位 |
-| `Ctrl+1` 至 `Ctrl+4` | 依次查看住宅、公寓、咖啡馆和办公室 |
+| `Ctrl+1` 至 `Ctrl+6` | 依次查看住宅、公寓、咖啡馆、办公室、医院和商场 |
 | `Ctrl+E` / `Ctrl+0` | 开关当前室内的门 / 返回室外。每处门的状态独立 |
 | `F9` / `F10` | 切换阴天 / 将画面时刻往后调 3 小时。不会改变后端时间 |
 | 空格 | 暂停或继续编排与角色动作，不暂停 Live |
 
-编排会在下一幕重新指定演员和镜头，并持续更新光照。长时间观察某个细节请使用手动导演模式。室内为单间剖面，切换视图不指挥居民入座或进屋。
+编排会在下一幕重新指定演员和镜头，并持续更新光照。长时间观察某个细节请使用手动导演模式。室内为单间剖面，离线切换视图不指挥居民入座或进屋。Live 中居民按后端地点和活动进入当前展示的房间。
 
 ## 从源资产重建
 
@@ -123,10 +123,10 @@ foreach ($mode in '-TWAliceSample','-TWStudioCast') {
 
 `characters` 生成基础 `characters.json`。精制版先导入 Alice，再读取 `Alice-C/optimized/imported.json` 合并另外五名角色，输出 `StudioCast/imported.json`。检查六人及每人 18 段动作。单独运行 `ue.py check` 不会替代上述 Studio 角色和道具导入。
 
-### 5. 查看全镇和四处室内
+### 5. 查看全镇和六处室内
 
 ```powershell
-foreach ($view in 'Island','Garden','Lane','Coast','Pier','Home','Flat','Cafe','Office') {
+foreach ($view in 'Island','Garden','Lane','Coast','Pier','Home','Flat','Cafe','Office','Clinic','Mall') {
     Invoke-TownTool tools/unreal/ue.py snapshot --studio-cast --town-view $view
 }
 Invoke-TownTool tools/unreal/town_benchmark.py --view Island
@@ -146,6 +146,12 @@ $shot = ($result[0] | ConvertFrom-Json).run
 
 ### 6. 连接 Live 并核对干预反馈
 
+先执行 `Invoke-TownTool tools/unreal/ue.py build`。该命令编译编辑器，并通过 `resident_tree.py` 生成 `/Game/Generated/Automation/ST_Resident`。这个资源和其他生成资产一起打包。出现 `reason=state_tree` 时检查 `resident-tree.log` 和 `TW_RESIDENT_TREE_READY`，重新生成后再打包。
+
+本地自主演示每 7 秒推进一个时步。数字键 3、4、5、8 可跟随居民进出建筑。一次只显示一间室内剖面，换房时先让本房间居民走出。暂停期间人员不会完成离场。手动观察时可使用 `--view Clinic` 或 `--view Mall` 固定机位。
+
+核对行为时按居民 ID 和时步查找 `TW_STATE_TREE`、`TW_ROOM_ROUTE`、`TW_RESERVE`、`TW_OCCUPIED`、`TW_USE`、`TW_RELEASE`。预约不等于已经使用，需等人物走到工位。后端已指定的资源优先，UE 的备用站位只供画面使用。路线失败检查 `TW_PATH_BLOCKED` 与 `TW_ROOM_BLOCKED`。
+
 想先看自主互动，可以直接运行 `uv run --project backend --no-sync python tools/unreal/live_demo.py`。脚本在本机随机端口启动 heuristic 后端，使用临时 SQLite，关闭 UE 后自动退出并清理临时库。不会加载日常数据库和模型密钥。带 `--duration 32` 可离屏检查启动和退出。需要保留剧情或用控制台干预时，请改用下面的已有运行。
 
 自动镜头下，左下角按时间显示同一会话、移动或活动最近的 2–4 条公开事件，金色为最新一条。数字表示仿真时步。发言来自公开原文，长行按屏幕宽度截断。只有当前时步仍有相关事件时才展示。没有关联记录时回到普通跟踪，断线时以左上角连接状态为准。排查镜头来源可在 `packaged.log` 中按 `TW_LIVE_STORY` 的事件 ID 对照后端。
@@ -163,7 +169,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --studio-cast 
 
 Live 加 `--director` 默认自动选镜。咖啡馆停电或关店优先切到店外，其次跟随对话和居民活动，无活动时回到全岛。按 1–7 或 Tab 手动接管，按 8 恢复自动跟踪。查看 `TW_AUTO_SHOT` 可核对时步、镜头和选镜原因。当前跟踪最新快照，轮询间隔内开始又结束的事件可能不会入镜。
 
-住宅、公寓、咖啡馆和办公室按运行中的地点 ID 分区停电。停电时室内灯和建筑中心 380 厘米内的局部灯熄灭，环境光保留。复电后室外灯按时间恢复。自动切镜只响应咖啡馆的停电和关店，其他地点用 `--view Home`、`--view Flat` 或 `--view Office` 观察。
+六处室内按运行中的地点 ID 分区停电。停电时室内灯和建筑中心 380 厘米内的局部灯熄灭，环境光保留。复电后室外灯按时间恢复。自动切镜只响应咖啡馆的停电和关店，其他地点用 `--view` 指定机位观察。
 
 验收时先启动 Live，再在控制台对目标地点发起持续 6 个时步的停电。查看 `TW_TOWN_POWER` 中的地点 ID 和 `TW_INTERIOR_POWER` 中的 powered 值，应先从 1 变为 0，复电后回到 1。两处住宅共用 home 类型，检查其中一处停电时另一处保持供电。
 
@@ -189,7 +195,7 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 `--story` 默认播放 600 秒并自动退出，接受 1 至 3600 秒。加速仅用于检查流程，无法代表正常节奏和动作质量。`--verify-story` 离屏运行，检查 `TW_DEMO_DONE`。`--capture` 与 `--duration` 分别输出快照和 Live 截图。自定义 `--scene` 要传经投影的 `scene.json`，原始 API 世界响应应交给 `ue.py snapshot --fixture` 处理。
 
-固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe 和 Office。固定镜头可以与 Live 配合，和导演、脚本互斥。Live 导演面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
+固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe、Office、Clinic 和 Mall。固定镜头可以与 Live 配合，和导演、脚本互斥。Live 导演面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
 
 ## 本机性能对照
 
@@ -218,6 +224,12 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 - 新版的公寓、办公室、住宅和咖啡馆均通过打包版停复电检查。公寓使用自动运行，其余三处使用手动 tick。公寓测试后，SQLite 在自动运行暂停时再次发生写锁冲突。调度器现为 SQLite 正在执行的回调保留最多 0.5 秒收尾时间，超时通过外层任务取消。隔离服务连续八次恢复和暂停通过，期间 tick 从 100 推进到 118。
 
 ### 连续互动验收
+
+Win64 的六组固定输入分别验证住宅厨房、公寓沙发、咖啡馆窗边、办公室打印机、医院候诊椅和商场收银台。每组都需看到 `TW_ROOM_ROUTE`、`TW_OCCUPIED`、`TW_LIVE_DONE`。咖啡馆两人指定同一座位时，第二人应转入候位点，日志只出现一次 `prop=cup`。办公室另查 `prop=sheet`。本机录像 `dist/UE-Demo/Residents.mp4` 取自六次离屏验收，使用加速播放，不能用它评估实际步速或自主决策。
+
+自动导演优先跟随正在使用已分配资源的居民，避免邻居的新对白中断拿杯。检查换景时还要确认前一房间的所有人都已到达门外，且后续时步没有再次走回门口。首帧位置异常查 `TW_POSITION_DRIFT`。
+
+Win64 本地启发式运行 `b5c9da0dca0b46dab21e9b1bb46cf8aa` 持续 155 秒，到第 18 步正常退出。住宅两人入座，公寓三人离场，咖啡馆两人分别使用窗边和中间座位的杯子。主角随后抵达办公室外并进入 `Perform / work`。本轮自动镜头没有跟进办公室，打印机出纸由上面的独立固定机位验证。
 
 本轮加速回放 `20261226T100640-861710Z` 完成 23 幕、900 帧。日志含三次 `TW_DOOR_WALK` 以及依次出现的 `TW_CUP` 四个状态。上文 600 秒记录属于加入过门和取杯之前的版本。取杯动作使用手臂逆向运动学和手腕变换，杯子保持同一个组件。坐姿和手指按这套人物与桌椅校准，未实现任意物品的物理抓取。
 

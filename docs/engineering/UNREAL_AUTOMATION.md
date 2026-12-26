@@ -21,12 +21,12 @@ uv run --project backend --no-sync python tools/unreal/ue.py check
 |命令|完成条件|
 |---|---|
 |`doctor`|检查引擎、VS 编译器、UBT 与 Win64 SDK；实际兼容性由 build 验证|
-|`build`|构建 TrumanWorldUEEditor Win64 Development，最多 3 个并行任务|
+|`build`|构建 TrumanWorldUEEditor Win64 Development，最多 3 个并行任务。随后执行 `resident_tree.py` 编译并保存 `/Game/Generated/Automation/ST_Resident`，检查 `TW_RESIDENT_TREE_READY`|
 |`import`|刷新资产清单并用 Interchange 导入 Web 静态 GLB，写入 `Saved/Automation/models.json`|
 |`characters`|调用已有 Blender 角色构建器，按骨架合并并检查角色与动作，输出 `Saved/Automation/characters.json`|
 |`generate`|独立 Python Commandlet 重建 `/Game/Generated/Automation/Sandbox` 和两个基础体材质实例，再加载检查|
 |`inspect`|另起进程读取已保存关卡，校验标签、几何体位置、网格与材质，导出 `Saved/Automation/world.json`；不生成资产|
-|`test`|以 `-game -NullRHI` 运行 `TrumanWorld.Sandbox`，断言九个标签各一次、三个导入对象各有一个盒碰撞且玩家使用沙盒机位|
+|`test`|以 `-game -NullRHI` 运行 `TrumanWorld.` 下的测试。Sandbox 检查标签、碰撞、机位与寻路，Interaction.StationClaims 检查后端指定座位优先、竞争者候位和释放后重新分配|
 |`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Automation/runs/<ID>/Sandbox.png` 为新 PNG；需要桌面及 GPU|
 |`snapshot`|读取 narrative_world 快照，在空关卡中运行时生成地点、道路和居民，输出 `Saved/Automation/runs/<ID>/Snapshot.png`|
 |`replay`|以合成相遇脚本驱动同一批 Actor 多帧移动，内部连跑两次并逐字节比对 `replay-final.json`，每次输出三张 `Replay*.png`；详见下方 M2.1|
