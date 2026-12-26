@@ -95,6 +95,8 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     Town = OwnerTown;
     Camera = Lens;
     Script = FParse::Param(FCommandLine::Get(), TEXT("TWDemo"));
+    if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
+        Mode = 8;
     if (Script && FParse::Param(FCommandLine::Get(), TEXT("TWStoryFilm")))
         FilmFrame = 0;
     if (Script && (FParse::Param(FCommandLine::Get(), TEXT("TWLive")) ||
@@ -181,6 +183,8 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
 
     // Follow the accepted simulation frame even in free camera and interior views.
     FString Focus = CastList.IsValidIndex(Selected) ? CastList[Selected].Id : FString();
+    FString Candidate, Partner;
+    int32 Priority = 0;
     TArray<FResident> Next;
     for (const auto &Value : Scene->GetArrayField(TEXT("items")))
     {
@@ -189,15 +193,37 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
             continue;
         const FString Id = Row->GetStringField(TEXT("id"));
         const FString Action = Row->GetStringField(TEXT("action"));
-        if (Mode == 8 && Action != TEXT("idle"))
+        if (Action != TEXT("idle"))
         {
-            const auto *Old = CastList.FindByPredicate([&](const FResident &R) { return R.Id == Id; });
-            if (!Old || Old->Action != Action)
-                Focus = Id;
+            FString Other;
+            Row->TryGetStringField(TEXT("face_peer"), Other);
+            const int32 Score = Action == TEXT("talk") && !Other.IsEmpty() ? 4 :
+                Action == TEXT("walk") ? 2 : Action == TEXT("sit") ? 1 : 3;
+            if (Score > Priority || (Score == Priority && Id == Focus))
+            {
+                Priority = Score;
+                Candidate = Id;
+                Partner = Other;
+            }
         }
         Next.Add(FResident{Id, Row->GetStringField(TEXT("asset")), Action, nullptr, FTransform::Identity});
     }
     CastList = MoveTemp(Next);
+    bool Closed = false;
+    Scene->TryGetBoolField(TEXT("cafe_closed"), Closed);
+    const bool Incident = Town->CafeBlackout || Closed;
+    const int32 Lens = Incident ? 7 : Priority == 4 ? 5 : Priority == 2 ? 3 : Priority ? 8 : 1;
+    const FString Beat = Town->CafeBlackout ? TEXT("Cafe power outage") :
+        Closed ? TEXT("Cafe closed") : Priority == 4 ? TEXT("Conversation") :
+        Priority == 2 ? TEXT("On the move") : Priority ? TEXT("Daily activity") : TEXT("Town overview");
+    if (Mode == 8 && !Incident && !Candidate.IsEmpty())
+        Focus = Candidate;
+    if (Mode == 8 && (Beat != LiveBeat || !CastList.IsValidIndex(Selected) || CastList[Selected].Id != Focus))
+        UE_LOG(LogTownDirector, Display, TEXT("TW_AUTO_SHOT tick=%d lens=%d reason=%s focus=%s"),
+               Town->LiveTick, Lens, *Beat, *Focus);
+    LiveLens = Lens;
+    LiveBeat = Beat;
+    Peer = Partner;
     Selected = FMath::Max(0, CastList.IndexOfByPredicate([&](const FResident &R) { return R.Id == Focus; }));
 }
 
@@ -228,11 +254,8 @@ bool ATownDirector::Play(int32 I, const TCHAR *Action)
     auto *Mesh = Avatar->GetSkeletalMeshComponent();
     if (!Clip || !Mesh->GetSkeletalMeshAsset() || Clip->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton())
         return false;
-    const bool Sit = FCString::Strcmp(Action, TEXT("sit")) == 0;
-    Mesh->bPauseAnims = false;
-    Mesh->PlayAnimation(Clip, !Sit);
-    if (Sit)
-        Mesh->SetPosition(Clip->GetPlayLength() - .001f, false);
+    if (!UResidentMotion::PlayScript(Mesh, Clip, Action))
+        return false;
     CastList[I].Action = Action;
     return true;
 }
@@ -379,6 +402,7 @@ void ATownDirector::Frame()
     }
     if (Mode == 6)
         Mode = 1;
+    const int32 Lens = Mode == 8 && Town->LiveTick >= 0 ? LiveLens : Mode;
     if (Mode == 2)
     {
         auto *PC = GetOwningPlayerController();
@@ -401,24 +425,25 @@ void ATownDirector::Frame()
     FVector Aim = Avatar->GetActorLocation() + FVector(0,0,87);
     FVector Eye;
     float Fov = 55;
-    if (Mode == 1)
+    if (Lens == 1)
     {
         Aim = {80,0,0};
         Eye = FRotator(0,Script ? 10 * FMath::Sin(Seconds*.07f) : 0,0).RotateVector({-2420,0,3550});
         Fov = 90;
     }
-    else if (Mode == 4)
+    else if (Lens == 4)
     {
         Aim.Z += 54;
         Eye = Aim + Avatar->GetActorRightVector() * 214 + FVector(-42,0,39);
         Fov = 45;
     }
-    else if (Mode == 5)
+    else if (Lens == 5)
     {
         double Nearest = 800.;
         FVector Other = Aim;
         for (int32 I = 0; I < CastList.Num(); ++I)
-            if (const auto *Partner = ActorAt(I); I != Selected && Partner && !Partner->IsHidden())
+            if (const auto *Partner = ActorAt(I); I != Selected && Partner && !Partner->IsHidden() &&
+                (Mode != 8 || CastList[I].Id == Peer))
             {
                 const FVector Point = Partner->GetActorLocation()+FVector(0,0,87);
                 if (const double D = FVector::Distance(Point,Aim); D < Nearest)
@@ -433,7 +458,7 @@ void ATownDirector::Frame()
         Aim = (Aim+Other)*.5;
         Eye = Aim + Side * FMath::Max(412.,Nearest*1.5) + FVector(0,0,138);
     }
-    else if (Mode == 7)
+    else if (Lens == 7)
     {
         Aim = Places.FindRef(TEXT("cafe.corner")) + FVector(0,0,94);
         Eye = Aim + FVector(-670,-272,490);
@@ -441,8 +466,8 @@ void ATownDirector::Frame()
     }
     else
     {
-        Eye = Aim + (Mode == 8 ? FVector(-495,204,436) : FVector(-359,-126,238));
-        if (Mode == 3 && Camera->GetActorLocation().Equals(Eye, 140))
+        Eye = Aim + (Lens == 8 ? FVector(-395,154,321) : FVector(-359,-126,238));
+        if (Lens == 3 && Camera->GetActorLocation().Equals(Eye, 140))
             Eye = FMath::VInterpTo(Camera->GetActorLocation(), Eye, 1.f/30, 9.f);
     }
     Camera->GetCameraComponent()->SetFieldOfView(Fov);
@@ -471,7 +496,7 @@ void ATownDirector::DrawHUD()
         return;
     const auto &Person = CastList[Selected];
     const FString Label = FString::Printf(TEXT("%s     /     %s     /     %s   %s"),
-        *Person.Name.ToUpper(), *Person.Action, ShotNames[Mode], *Town->ActiveInterior());
+        *Person.Name.ToUpper(), *Person.Action, Mode == 8 && Town->LiveTick >= 0 ? *LiveBeat : ShotNames[Mode], *Town->ActiveInterior());
     DrawText(Label,FLinearColor::White,32*Scale,51*Scale,GEngine->GetMediumFont(),Scale);
     if (Script)
         DrawRect(Gold,18*Scale,80*Scale,458*Scale*Seconds/600,2*Scale);

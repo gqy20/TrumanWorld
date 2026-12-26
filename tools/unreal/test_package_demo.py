@@ -84,9 +84,18 @@ class DemoTest(unittest.TestCase):
     def test_live_polls_before_launch(self):
         (self.package / "bridge.json").write_text("[{},{}]")
         with patch.object(demo, "Live") as bridge:
-            self.run_cli("launch", "--package", str(self.package), "--run-id", "demo")
+            self.run_cli(
+                "launch",
+                "--package",
+                str(self.package),
+                "--run-id",
+                "demo",
+                "--view",
+                "Cafe",
+            )
         bridge.return_value.poll.assert_called_once_with()
         self.assertIn("-TWLive", self.execute.call_args.args[1])
+        self.assertIn("-TWTownView=Cafe", self.execute.call_args.args[1])
         self.assertNotIn("-TWSnapshot", self.execute.call_args.args[1])
         self.assertIs(self.execute.call_args.kwargs["live"], bridge.return_value)
 

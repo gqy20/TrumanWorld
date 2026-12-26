@@ -96,6 +96,19 @@ FString ASandboxGameMode::ActiveInterior() const
     return Interiors ? Interiors->Active : FString();
 }
 
+void ASandboxGameMode::RefreshInteriorLights() const
+{
+    if (!Interiors || !Interiors->Room.IsValid())
+        return;
+    const bool Powered = !CafeBlackout || Interiors->Active != TEXT("Cafe");
+    TInlineComponentArray<UPointLightComponent *> Lights;
+    Interiors->Room->GetComponents(Lights);
+    for (auto *Light : Lights)
+        Light->SetVisibility(Powered);
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_POWER view=%s powered=%d lights=%d"),
+           *Interiors->Active, Powered, Lights.Num());
+}
+
 bool ASandboxGameMode::InteriorSlot(const FString &Slot, FVector &Position, float &Yaw) const
 {
     const auto *Placement = Interiors ? Interiors->Slots.Find(Slot) : nullptr;
@@ -253,19 +266,41 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         Shape({266,Y,190}, {6,5,110}, TEXT("Paper"));
         Shape({266,Y,190}, {6,150,5}, TEXT("Paper"));
         Shape({263,Y,130}, {22,178,6}, TEXT("Paper"));
+        for (double Edge : {-1.,1.})
+        {
+            Shape({261,Y+Edge*81,191}, {9,15,127}, Trim);
+            Shape({255,Y+Edge*81,171}, {5,16,7}, TEXT("Brass"));
+        }
+        Shape({261,Y,256}, {11,183,6}, TEXT("Oak"));
+        Shape({252,Y-50,149}, {23,23,32}, TEXT("Pine"), false, TEXT("plant"));
+    }
+    for (double Y : {-244.,0.,244.})
+    {
         auto *Light = NewObject<UPointLightComponent>(Room);
         Light->SetupAttachment(Root);
-        Light->SetRelativeLocation({30,Y,235});
+        Light->SetRelativeLocation({Y == 0 ? -170. : 18.,Y,285});
+        Light->SetMobility(EComponentMobility::Movable);
+        Light->SetLightFalloffExponent(2.f);
         Light->SetUseInverseSquaredFalloff(false);
-        Light->SetAttenuationRadius(610);
-        Light->SetIntensity(4.5f);
-        Light->SetLightColor(FLinearColor(1.f,.73f,.45f));
+        Light->SetAttenuationRadius(520);
+        Light->SetIntensity(Y == 0 ? 1.2f : 2.0f);
+        Light->SetLightColor(Office ? FLinearColor(1.f,.91f,.8f) : FLinearColor(1.f,.78f,.55f));
         Light->SetCastShadows(false);
         Light->RegisterComponent();
     }
     for (int I = 0; I < 4; ++I)
         Shape({-296.-I*24.,0,-9.-I*17.}, {24,128,17}, TEXT("Oak"));
     Slot(TEXT("entry"), -205, 0, 0);
+    RefreshInteriorLights();
+    auto Rug = [&](double X, double Y, double Depth, double Width, const TCHAR *Color) {
+        Shape({X,Y,.6}, {Depth,Width,1.2}, Color);
+        for (double Side : {-1.,1.})
+        {
+            Shape({X+Side*(Depth/2-8),Y,1.4}, {3,Width-12,.4}, TEXT("Paper"));
+            Shape({X,Y+Side*(Width/2-8),1.4}, {Depth-12,3,.4}, TEXT("Paper"));
+        }
+    };
+    Rug(-221,0,112,134,Cafe ? TEXT("Clay") : TEXT("Pine"));
     auto Chair = [&](double X, double Y, const TCHAR *Key, const TCHAR *Name, float Yaw) {
         if (S.Paths.Contains(Key))
             Shape({X,Y,46}, {58,55,92}, Trim, false, Key, Yaw);
@@ -291,21 +326,24 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     {
         Shape({90,198,50}, {82,356,100}, Trim, true, TEXT("E01"));
         Shape({90,198,103}, {88,362,6}, TEXT("Sand"));
-        Shape({90,308,132}, {60,78,52}, TEXT("Slate"), false, TEXT("coffee_machine"));
+        Shape({90,308,132}, {60,78,52}, TEXT("Slate"), false, TEXT("coffee_machine"),0);
         Shape({90,238,127}, {32,33,42}, TEXT("Bean"), false, TEXT("E04"));
-        Shape({90,142,139}, {62,122,66}, TEXT("Sky"), false, TEXT("E02"));
-        Shape({90,142,181}, {41,104,18}, TEXT("Clay"), false, TEXT("E08"));
-        Shape({90,48,121}, {42,36,30}, TEXT("Slate"), false, TEXT("E03"));
-        Shape({257,0,190}, {9,140,97}, Trim, false, TEXT("E06"));
+        Shape({90,157,140}, {52,94,68}, TEXT("Sky"), false, TEXT("E02"));
+        Shape({90,157,184}, {44,60,20}, TEXT("Clay"), false, TEXT("E08"));
+        Shape({90,78,125}, {34,32,38}, TEXT("Slate"), false, TEXT("E03"));
+        Shape({245,-50,193}, {46,98,118}, Trim, false, TEXT("E06"));
         Shape({242,160,71}, {60,113,142}, TEXT("Oak"), true);
         Shape({242,160,161}, {48,95,38}, TEXT("Brass"), false, TEXT("E05"));
         Shape({213,-224,46}, {93,320,92}, Trim, true, TEXT("E09"));
+        Rug(42,-218,249,362,TEXT("Clay"));
         for (int I = 0; I < 2; ++I)
         {
             const double Y = I ? -126 : -314;
             Table(79, Y, 102, TEXT("D12"));
             Chair(0,Y,TEXT("chair"),I ? TEXT("chair") : TEXT("window"),0);
             Shape({68,Y,82}, {12,12,12}, TEXT("Paper"), false, TEXT("cup"), 180, true);
+            Shape({85,Y+25,84}, {28,35,16}, TEXT("Clay"), false, TEXT("E08"));
+            Shape({204,Y,279}, {147,5,5}, TEXT("Oak"));
             Shape({135,Y,252}, {39,39,50}, TEXT("Brass"), false, TEXT("E07"), 180, true);
         }
         Slot(TEXT("service"), 174, 51, 180);
@@ -317,38 +355,46 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         for (int I = 0; I < 2; ++I)
         {
             const double Y = I ? 220 : -220;
-            Shape({50,Y,1}, {312,278,2}, Trim);
-            Table(65,Y,178,TEXT("F01"));
-            Chair(-18,Y,TEXT("F02"),I ? TEXT("chair") : TEXT("desk"),0);
-            Shape({77,Y,104}, {35,79,56}, TEXT("Slate"), false, TEXT("F03"));
-            Shape({68,Y+65,87}, {28,32,22}, TEXT("Bean"), false, TEXT("F05"));
-            Shape({222,Y,77}, {78,156,154}, TEXT("Oak"), true, TEXT("F04"));
+            Rug(45,Y,281,263,I ? TEXT("Pine") : TEXT("Lagoon"));
+            Table(31,Y,163,TEXT("F01"));
+            Chair(116,Y,TEXT("F02"),I ? TEXT("chair") : TEXT("desk"),180);
+            Shape({22,Y-26,105}, {44,66,58}, TEXT("Slate"), false, TEXT("F03"),0);
+            Shape({41,Y+57,88}, {21,28,24}, TEXT("Bean"), false, TEXT("F05"));
+            Shape({52,Y+21,77}, {26,19,2}, TEXT("Paper"),false,nullptr,7);
+            Shape({58,Y+39,82}, {10,10,12}, TEXT("Paper"),false,TEXT("cup"));
+            Shape({224,Y,69}, {85,121,138}, TEXT("Oak"), true, TEXT("F04"));
         }
+        Shape({265,0,193}, {10,146,91}, TEXT("Oak"));
+        Shape({258,0,193}, {5,138,83}, TEXT("Sand"));
+        for (int I = 0; I < 5; ++I)
+            Shape({254,-50.+25*I,185.+(I%2)*19}, {4,20,27}, I == 2 ? TEXT("Marigold") : TEXT("Paper"));
         Shape({228,0,42}, {76,130,84}, TEXT("Oak"), true);
         Shape({228,0,108}, {55,89,48}, TEXT("Paper"), false, TEXT("F06"));
-        Slot(TEXT("phone"), -25, -138, 0);
+        Slot(TEXT("phone"), 117, -127, 180);
         Slot(TEXT("printer"), 128, 0, 0);
     }
     else
     {
-        Shape({0,-135,1}, {240,222,2}, Trim);
+        Rug(-53,-170,230,222,Flat ? TEXT("Clay") : TEXT("Lagoon"));
         Shape({186,-302,39}, {170,220,78}, TEXT("Paper"), true, TEXT("D06"));
         Shape({180,-153,32}, {62,62,64}, TEXT("Oak"), true, TEXT("D07"));
         Shape({230,-45,95}, {75,124,190}, TEXT("Clay"), true, TEXT("D08"));
-        Shape({-22,-371,76}, {72,98,152}, TEXT("Sky"), true, TEXT("D14"));
-        Shape({-68,-149,43}, {92,184,86}, Trim, false, TEXT("D01"), 0);
-        Shape({32,-138,22}, {62,104,44}, TEXT("Oak"), true, TEXT("D02"));
+        Shape({-22,-389,76}, {72,98,152}, TEXT("Sky"), true, TEXT("D14"),90);
+        Shape({-26,-159,45}, {88,185,90}, Trim, false, TEXT("D01"));
+        Shape({-123,-162,22}, {57,100,44}, TEXT("Oak"), true, TEXT("D02"));
+        Shape({-125,-180,50}, {12,12,12}, TEXT("Paper"), false, TEXT("cup"));
+        Shape({-120,-143,46}, {25,19,4}, TEXT("Pine"), false, nullptr,12);
         Shape({233,93,83}, {79,74,166}, TEXT("Paper"), true, TEXT("D09"));
         Shape({232,208,50}, {80,148,100}, Trim, true, TEXT("D10"));
         Shape({232,355,50}, {80,138,100}, TEXT("Oak"), true, TEXT("D11"));
         Shape({-208,-347,70}, {50,50,140}, TEXT("Brass"), false, TEXT("D05"), 180, true);
-        Shape({-212,-199,47}, {62,167,94}, TEXT("Oak"), true, TEXT("D03"), 0);
-        Shape({-211,326,89}, {62,163,178}, TEXT("Oak"), true, TEXT("D04"), 0);
+        Shape({-221,-191,52}, {55,137,104}, TEXT("Oak"), true, TEXT("D03"), 0);
+        Shape({-97,390,87}, {74,144,174}, TEXT("Oak"), true, TEXT("D04"), -90);
         Table(42,233,155,Flat ? TEXT("F01") : TEXT("D12"));
         Chair(-42,233,Flat ? TEXT("F02") : TEXT("D13"),Flat ? TEXT("desk") : TEXT("table"),0);
         Shape({43,233,Flat ? 100. : 86.}, {42,95,Flat ? 48. : 20.}, TEXT("Paper"),
               false, Flat ? TEXT("F03") : TEXT("D15"));
-        Slot(TEXT("sofa"), -68, -147, 0, true);
+        Slot(TEXT("sofa"), -26, -159, 180, true);
         Slot(TEXT("kitchen"), 135, 345, 0);
         Slot(TEXT("bed"), 39, -285, 0);
         if (Flat)
@@ -367,7 +413,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     Hinge->SetupAttachment(Root);
     Hinge->SetRelativeLocation(Pivot);
     Hinge->RegisterComponent();
-    auto *Door = Shape(Pivot+FVector(0,64,99), {7,125,198}, Trim);
+    auto *Door = Shape(Pivot+FVector(0,64,48), {7,125,96}, Trim);
     if (!Door || !Valid)
     {
         ShowInterior(TEXT(""));
@@ -375,6 +421,15 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     }
     Door->AttachToComponent(Hinge, FAttachmentTransformRules::KeepWorldTransform);
     Door->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    auto DoorTrim = [&](FVector Offset, FVector Size, const TCHAR *Color) {
+        if (auto *Part = Shape(Pivot + Offset, Size, Color))
+            Part->AttachToComponent(Hinge, FAttachmentTransformRules::KeepWorldTransform);
+    };
+    for (double Y : {6.,122.})
+        DoorTrim({0,Y,147}, {7,8,102}, Trim);
+    DoorTrim({0,64,195}, {7,125,8}, Trim);
+    DoorTrim({0,64,96}, {10,125,5}, TEXT("Oak"));
+    DoorTrim({-6,110,85}, {10,7,7}, TEXT("Brass"));
     Hinge->SetRelativeRotation(FRotator(0, S.Closed.Contains(View) ? 0 : 90, 0));
     if (S.Closed.Remove(View))
         SetInteriorDoor(false);

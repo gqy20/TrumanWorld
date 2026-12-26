@@ -41,6 +41,15 @@ class LiveTest(unittest.TestCase):
             self.target.unlink()
             return row
 
+    def test_cafe_effects_change_without_mutating_place_geometry(self):
+        cafe = next(p for p in self.data["locations"] if p["location_type"] == "cafe")
+        self.assertFalse(self.poll()["cafe_blackout"])
+        cafe.update(power_outage=True, closed_by_director=True)
+        frame = self.poll()
+        self.assertTrue(frame["cafe_blackout"] and frame["cafe_closed"])
+        cafe.update(power_outage=False)
+        self.assertFalse(self.poll()["cafe_blackout"])
+
     def test_live_walk_uses_idle_after_arrival(self):
         agent = self.data["agents"][0]
         agent["movement"] = {"state": "in_transit"}

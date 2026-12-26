@@ -744,6 +744,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             if (Box.GetSize().Z <= 0)
                 return false;
             const FString Asset = Row->GetStringField(TEXT("asset"));
+            if (Asset == TEXT("cafe.corner"))
+                CafeLightCenter = Pos;
             const float Yaw = Studio ? 180.f : 90.f;
             double Height = 320;
             if (Studio)
@@ -1347,9 +1349,17 @@ bool ASandboxGameMode::ConsumeLive()
         }
         Motion->Target = Goal;
     }
-    double Hour;
-    if (Data->TryGetNumberField(TEXT("hour"), Hour))
-        SetTownHour(Hour);
+    double Hour = LastHour;
+    Data->TryGetNumberField(TEXT("hour"), Hour);
+    bool Blackout = false;
+    if (Data->TryGetBoolField(TEXT("cafe_blackout"), Blackout) && CafeBlackout != Blackout)
+    {
+        CafeBlackout = Blackout;
+        LastHour = -1;
+        RefreshInteriorLights();
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_CAFE_POWER tick=%d outage=%d"), Tick, Blackout);
+    }
+    SetTownHour(Hour);
     LiveTick = Tick;
     if (auto *Player = GetWorld()->GetFirstPlayerController())
         if (auto *Director = Player->GetHUD<ATownDirector>())

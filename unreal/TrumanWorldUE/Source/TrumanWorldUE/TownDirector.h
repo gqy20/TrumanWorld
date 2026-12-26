@@ -31,6 +31,8 @@ class ATownDirector : public AHUD
     TArray<FVector> Route;
     FString Caption;
     FString LiveClock, LiveStatus;
+    FString LiveBeat, Peer;
+    int32 LiveLens = 1;
     ASkeletalMeshActor *ActorAt(int32 Index) const;
     void SelectMode(int32 Next);
     void Advance();

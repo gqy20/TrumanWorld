@@ -189,8 +189,8 @@ def main():
         return
     if opts.hour is not None and not 0 <= opts.hour < 24:
         parser.error("--hour requires 0 <= hour < 24")
-    if opts.view and (opts.director or opts.story or opts.run_id):
-        parser.error("--view needs a fixed snapshot camera")
+    if opts.view and (opts.director or opts.story):
+        parser.error("--view needs a fixed camera")
     if opts.story is not None and (
         not 1 <= opts.story <= 3600
         or opts.run_id

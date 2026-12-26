@@ -140,30 +140,33 @@ float crest = sin(w * 3.3 + Seconds * 2.2);
 float foam = smoothstep(0.92, 1.0, crest) * smoothstep(-0.7, 0.45, a + b);
 float3 water = lerp(float3(0.025,0.34,0.35), float3(0.009,0.12,0.23), smoothstep(2,11,w));
 water *= 1.0 + lerp(.075,.025,smoothstep(4,13,d)) * (a + b) + .025 * ripple;
-float sparkle = sin(dot(p,float2(-6.1,11.3)) + bend + Seconds * 2.9);
-water += float3(.31,.46,.47) * smoothstep(3.25,3.98,ripple+a+b+sparkle);
 return lerp(water, float3(0.74,0.91,0.90), foam * (1 - smoothstep(3,8,d)));
 """)
     wave(ue.MaterialProperty.MP_NORMAL, 230, """
 float2 p = PosCm.xy * 0.01;
-float a = cos(dot(p, float2(1.2, 0.6)) - Seconds * 1.6);
-float b = cos(dot(p, float2(-0.8, 2.1)) + Seconds * 1.1);
+float bend = sin(dot(p, float2(.42, .67)) - Seconds * .42) + sin(p.y * .82 + Seconds * .31);
+float a = cos(dot(p, float2(1.2, 0.6)) + bend - Seconds * 1.6);
+float b = cos(dot(p, float2(-0.8, 2.1)) + 1.7*sin(p.x*.68) + Seconds * 1.1);
 float c = cos(dot(p, float2(5.8, 2.8)) + b + Seconds * 2.5);
 float e = cos(dot(p, float2(-3.6, 9.7)) + a - Seconds * 3.1);
-return normalize(float3(0.064*a - 0.036*b + 0.048*c - 0.014*e,
-                        0.032*a + 0.085*b + 0.022*c + 0.037*e, 1.0));
+float detail = 1 - smoothstep(3.,15.,length(max(abs(p-float2(3,0))-float2(16.5,23),0.)));
+return normalize(float3(.052*a - .028*b + detail*(.031*c - .009*e),
+                        .026*a + .066*b + detail*(.015*c + .024*e), 1.0));
 """)
     wave(ue.MaterialProperty.MP_WORLD_POSITION_OFFSET, 460, """
 return float3(0, 0, 2.4 * sin(Seconds * 1.15));
 """)
     rough = edit.create_material_expression(mat, ue.MaterialExpressionConstant, -480, 700)
-    rough.set_editor_property("r", 0.10)
+    rough.set_editor_property("r", 0.235)
     if not edit.connect_material_property(rough, "", ue.MaterialProperty.MP_ROUGHNESS):
         raise RuntimeError("Sea roughness")
     specular = edit.create_material_expression(mat, ue.MaterialExpressionConstant, -480, 820)
-    specular.set_editor_property("r", 1.0)
+    specular.set_editor_property("r", 0.30)
     if not edit.connect_material_property(specular, "", ue.MaterialProperty.MP_SPECULAR):
         raise RuntimeError("Sea specular")
+    edit.recompile_material(mat)
+    if not ue.EditorAssetLibrary.save_loaded_asset(mat, only_if_is_dirty=False):
+        raise RuntimeError(mat.get_path_name())
     ue.log("TW_SEA_READY")
 
 

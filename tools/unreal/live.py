@@ -138,6 +138,9 @@ class Live:
             raise ValueError("无效的运行状态或倍速")
         scene = snapshot.project(data, *self.assets, allow_empty=True)
         live_actions(scene, data, self.assets[2])
+        cafe = next((p for p in data["locations"] if p["location_type"] == "cafe"), {})
+        scene["cafe_blackout"] = cafe.get("power_outage") is True
+        scene["cafe_closed"] = cafe.get("closed_by_director") is True
         if len(scene["items"]) > 512 or len(scene["roads"]) > 2048 or scene["tick"] > 2147483647:
             raise ValueError("超出 UE 场景限制")
         scene.update(status=status, speed=speed)

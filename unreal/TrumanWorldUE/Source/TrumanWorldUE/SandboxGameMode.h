@@ -49,6 +49,9 @@ class ASandboxGameMode : public AGameModeBase
     TArray<FVector> LightAnchors;
     TArray<TWeakObjectPtr<class APointLight>> Lanterns;
     float LastHour = -1;
+    bool CafeBlackout = false;
+    FVector CafeLightCenter = FVector::ZeroVector;
+    void RefreshInteriorLights() const;
     bool Overcast = false;
     bool SyncCafe(const TSharedPtr<FJsonObject> &Data);
     TSharedPtr<struct FTownInteriors> Interiors;
