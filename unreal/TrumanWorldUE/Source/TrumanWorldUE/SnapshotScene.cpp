@@ -18,6 +18,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Json.h"
 #include "Materials/MaterialInterface.h"
@@ -26,6 +27,9 @@
 #include "Misc/AutomationTest.h"
 #endif
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMemory.h"
+#include "DynamicRHI.h"
+#include "RHIStats.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #if WITH_EDITOR
@@ -54,6 +58,16 @@ template <typename T> T *GeneratedAsset(const FString &Path, const TCHAR *Folder
     return LoadObject<T>(nullptr, *Path);
 }
 } // namespace
+
+template <typename T> T *ASandboxGameMode::ResidentAsset(const FString &Path)
+{
+    if (auto *Cached = ResidentAssets.FindRef(Path).Get())
+        return Cast<T>(Cached);
+    T *Asset = GeneratedAsset<T>(Path, TEXT("Characters/"));
+    if (Asset)
+        ResidentAssets.Add(Path, Asset);
+    return Asset;
+}
 
 bool ASandboxGameMode::BuildCafe(const FRow &Cafe, FVector Center)
 {
@@ -251,6 +265,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_SNAPSHOT_BEGIN run=%s tick=%d map=%s"),
            *Data->GetStringField(TEXT("run")), Tick, *Data->GetStringField(TEXT("map_id")));
     UWorld *World = GetWorld();
+    const double BuildStart = FPlatformTime::Seconds();
     auto *Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto *Ground = GeneratedAsset<UMaterialInterface>(
         TEXT("/Game/Generated/Automation/MI_ground.MI_ground"), TEXT("MI_"));
@@ -676,14 +691,35 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     if (Town && Data->HasField(TEXT("backlots")))
     {
         const TArray<TSharedPtr<FJsonValue>> *Lots;
-        if (!Data->TryGetArrayField(TEXT("backlots"), Lots))
+        if (!Data->TryGetArrayField(TEXT("backlots"), Lots) || Lots->Num() > 256)
             return false;
-        if (!Lots->IsEmpty())
+        TArray<double> Frontages;
+        FRearStreet Lane;
+        for (const auto &Value : *Lots)
         {
-            Detail(Cube, Mortar, {1410, -527, 0}, {120, 2010, 1.6});
-            for (int I = 0; I < 34; ++I)
-                Detail(Cube, I % 3 ? Sand : Paver, {1410, -1502. + I * 59, 1}, {116, 57, .6});
-            Detail(Cube, Sand, {1240, -705, 0}, {330, 96, 1.3});
+            const auto Row = Value->AsObject();
+            FVector Lot;
+            double Yaw = 180;
+            if (!Row || !ReadPoint(Row, TEXT("position"), Lot) ||
+                (Row->HasField(TEXT("yaw")) && (!Row->TryGetNumberField(TEXT("yaw"), Yaw) ||
+                                              (Yaw != 0 && Yaw != 180))))
+                return false;
+            if (Yaw == 180)
+                Frontages.Add(Lot.Y);
+        }
+        const bool Planned = Lane.Plan(Junctions, Frontages);
+        if (Planned)
+        {
+            const double Length = Lane.End - Lane.Start;
+            const int Count = FMath::Clamp(FMath::RoundToInt(Length / 59), 1, 256);
+            const double Pitch = Length / Count;
+            Detail(Cube, Mortar, {Lane.X, (Lane.Start + Lane.End) * .5, 0}, {120, Length, 1.6});
+            for (int I = 0; I < Count; ++I)
+                Detail(Cube, I % 3 ? Sand : Paver, {Lane.X, Lane.Start + (I + .5) * Pitch, 1},
+                       {116, Pitch - 2, .6});
+            Detail(Cube, Sand, {Lane.X - 165, Lane.Junction.Y, 0}, {330, 96, 1.3});
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PCG_BLOCK lots=%d tiles=%d x=%.1f junction_y=%.1f"),
+                   Frontages.Num(), Count, Lane.X, Lane.Junction.Y);
         }
         for (const auto &Value : *Lots)
         {
@@ -699,10 +735,10 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 return false;
             const FBox Box = Mesh->GetBoundingBox();
             double Yaw = 180;
-            if (Row->HasField(TEXT("yaw")) && (!Row->TryGetNumberField(TEXT("yaw"), Yaw) ||
-                                              (Yaw != 0 && Yaw != 180)))
-                return false;
+            Row->TryGetNumberField(TEXT("yaw"), Yaw);
             const double Size = FMath::Min(Height / Box.GetSize().Z, 325. / FMath::Max(Box.GetSize().X, Box.GetSize().Y));
+            if (Planned && Yaw == 180)
+                Lot.X = Lane.LotCenter(Box.GetSize().X * Size);
             const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
             SpawnMesh(Mesh, Lot - FRotator(0, Yaw, 0).RotateVector(Base) * Size, Yaw)
                 ->SetActorScale3D(FVector(Size));
@@ -844,9 +880,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         }
         else if (Kind == TEXT("agent"))
         {
-            auto *Mesh = GeneratedAsset<USkeletalMesh>(MeshPath, TEXT("Characters/"));
-            auto *Clip =
-                GeneratedAsset<UAnimSequence>(Row->GetStringField(TEXT("clip")), TEXT("Characters/"));
+            auto *Mesh = ResidentAsset<USkeletalMesh>(MeshPath);
+            auto *Clip = ResidentAsset<UAnimSequence>(Row->GetStringField(TEXT("clip")));
             if (!Mesh || !Clip || Mesh->GetSkeleton() != Clip->GetSkeleton())
                 return false;
             Pos.Y += Row->GetNumberField(TEXT("offset"));
@@ -961,6 +996,60 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     }
     if (Town && !CafeDefinition && (!InitInteriors(Data, Camera) || !InitDirector(Data, Camera, OutAgents)))
         return false;
+    if (Town && !CafeDefinition)
+    {
+        // Only throttle visual pose evaluation. StateTree and avoidance run at the same rate.
+        GetWorldTimerManager().SetTimer(DetailTimer, FTimerDelegate::CreateWeakLambda(this,
+            [this, Last = FIntVector(-1), NextSample = 0.]() mutable {
+                const auto *Player = GetWorld()->GetFirstPlayerController();
+                if (!Player)
+                    return;
+                FVector Eye;
+                FRotator View;
+                Player->GetPlayerViewPoint(Eye, View);
+                FIntVector Counts(0);
+                const bool Dense = Last.X + Last.Y + Last.Z >= 48;
+                for (TActorIterator<ASkeletalMeshActor> It(GetWorld()); It; ++It)
+                {
+                    if (It->Tags.IsEmpty())
+                        continue;
+                    auto *Body = It->GetSkeletalMeshComponent();
+                    const double Range = FVector::Dist(Eye, It->GetActorLocation());
+                    const float Previous = Body->GetComponentTickInterval();
+                    const int32 Tier = It->IsHidden() || Range > (Previous >= .1f ? 2600 : 3000) ? 2 :
+                        Range > (Previous > 0 ? 1100 : 1300) ? 1 : 0;
+                    const float Interval = Tier == 2 ? .1f : Tier == 1 ? 1.f / 30.f : 0.f;
+                    Body->SetCastShadow(!Dense || Tier < 2);
+                    if (Interval != Previous)
+                    {
+                        Body->SetComponentTickInterval(Interval);
+                        if (Body->GetNumLODs() > 1)
+                            Body->OverrideMinLOD(FMath::Min(Tier, Body->GetNumLODs() - 1));
+                    }
+                    ++Counts[Tier];
+                }
+                if (Counts != Last)
+                {
+                    UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_RESIDENT_BUDGET near=%d mid=%d far=%d"),
+                        Counts.X, Counts.Y, Counts.Z);
+                    Last = Counts;
+                }
+                const double Now = GetWorld()->GetRealTimeSeconds();
+                if (Now >= NextSample && GDynamicRHI)
+                {
+                    FTextureMemoryStats Stats;
+                    RHIGetTextureMemoryStats(Stats);
+                    const auto Memory = FPlatformMemory::GetStats();
+                    UE_LOG(LogTrumanSnapshot, Display,
+                        TEXT("TW_TOWN_HEALTH seconds=%.2f rss_mib=%.1f texture_mib=%.1f resident_assets=%d"),
+                        Now, Memory.UsedPhysical / 1048576.,
+                        (Stats.StreamingMemorySize + Stats.NonStreamingMemorySize) / 1048576., ResidentAssets.Num());
+                    NextSample = Now + 10.;
+                }
+            }), .25f, true);
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_TOWN_LOAD residents=%d resident_assets=%d build_ms=%.2f"),
+               Agents, ResidentAssets.Num(), (FPlatformTime::Seconds() - BuildStart) * 1000.);
+    }
     UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_WORLD_BUILT tick=%d agents=%d places=%d roads=%d"), Tick,
            Agents, Items->Num() - Agents, Roads->Num());
     return true;
@@ -1299,20 +1388,20 @@ bool ASandboxGameMode::ConsumeLive()
         if (Row->GetStringField(TEXT("kind")) != TEXT("agent"))
             continue;
         const FString Id = Row->GetStringField(TEXT("id"));
-        auto *Mesh = GeneratedAsset<USkeletalMesh>(Row->GetStringField(TEXT("mesh")), TEXT("Characters/"));
+        auto *Mesh = ResidentAsset<USkeletalMesh>(Row->GetStringField(TEXT("mesh")));
         FLiveAgent State;
         State.Source = Row;
         State.Action = Row->GetStringField(TEXT("action"));
         Row->TryGetBoolField(TEXT("seated"), State.bSeated);
         State.ClipPath = Row->GetStringField(TEXT("clip"));
-        State.Clip = GeneratedAsset<UAnimSequence>(State.ClipPath, TEXT("Characters/"));
-        auto *Walk = GeneratedAsset<UAnimSequence>(Row->GetStringField(TEXT("walk_clip")), TEXT("Characters/"));
+        State.Clip = ResidentAsset<UAnimSequence>(State.ClipPath);
+        auto *Walk = ResidentAsset<UAnimSequence>(Row->GetStringField(TEXT("walk_clip")));
         if (!Walk || !Mesh || Walk->GetSkeleton() != Mesh->GetSkeleton())
             return false;
         auto OptionalClip = [&](const TCHAR *Key, UAnimSequence *&Clip) {
             if (!Row->HasField(Key))
                 return true;
-            Clip = GeneratedAsset<UAnimSequence>(Row->GetStringField(Key), TEXT("Characters/"));
+            Clip = ResidentAsset<UAnimSequence>(Row->GetStringField(Key));
             return Clip && Clip->GetSkeleton() == Mesh->GetSkeleton() && Clip->GetPlayLength() > 0;
         };
         if (!OptionalClip(TEXT("wait_clip"), State.Wait) || !OptionalClip(TEXT("upper_clip"), State.Upper))
@@ -1545,16 +1634,23 @@ void ASandboxGameMode::StepLive()
             UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"),
                    LiveTick, *Pair.Key, Drift);
         TArray<FResidentPeer, TInlineAllocator<8>> Peers;
+        if (!Motion->Seated && !Motion->FacePeer.IsEmpty())
+            if (auto *Partner = WorldAgents.FindRef(Motion->FacePeer).Get())
+            {
+                const FVector ToPartner = Partner->GetActorLocation() - Motion->Expected;
+                if (ToPartner.SizeSquared2D() > 1)
+                    Motion->Facing = ToPartner.Rotation().Yaw - 90;
+            }
         for (const auto &Other : WorldAgents)
         {
+            if (Motion->Route.IsEmpty())
+                break;
             auto *Neighbor = Other.Value.Get();
             if (!Neighbor || Neighbor == Actor)
                 continue;
             const FVector Position = Neighbor->GetActorLocation();
             const FVector Relative = Position - Motion->Expected;
-            if (Other.Key == Motion->FacePeer && !Motion->Seated && Relative.SizeSquared2D() > 1)
-                Motion->Facing = Relative.Rotation().Yaw - 90;
-            if (Motion->Route.IsEmpty() || Relative.SizeSquared2D() > 140 * 140)
+            if (Relative.SizeSquared2D() > 140 * 140)
                 continue;
             auto *Peer = CastChecked<UResidentMotion>(Neighbor->GetSkeletalMeshComponent()->GetAnimInstance());
             FVector Direction = FVector::ZeroVector;

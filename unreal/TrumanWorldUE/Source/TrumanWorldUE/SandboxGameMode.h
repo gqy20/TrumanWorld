@@ -104,6 +104,9 @@ class ASandboxGameMode : public AGameModeBase
 
     TArray<FReplayFrame> ReplayFrames;
     TMap<FString, TWeakObjectPtr<ASkeletalMeshActor>> WorldAgents;
+    TMap<FString, TWeakObjectPtr<UObject>> ResidentAssets;
+    template <typename T> T *ResidentAsset(const FString &Path);
+    FTimerHandle DetailTimer;
     UPROPERTY()
     TMap<FString, TObjectPtr<class UResidentExecution>> Executions;
     TArray<TPair<double, FString>> ReplayShots;

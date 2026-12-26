@@ -27,7 +27,7 @@ class DemoImportTest(unittest.TestCase):
         publish(self.out / "CafeProps.json", {"cup": {"mesh": mesh}})
         self.demo = self.out / "Demo"
         ready = {}
-        for name in ("A01", "A02", "A03", "A04", "D01"):
+        for name in ("A01", "A02", "A03", "A04", "D01", "G03"):
             for i, sub in enumerate(("", "LOD0", "LOD1", "LOD2")):
                 folder = self.demo / name / sub
                 folder.mkdir(parents=True)
@@ -61,6 +61,16 @@ class DemoImportTest(unittest.TestCase):
         if index == 2:
             raise RuntimeError("crash after save")
 
+    def test_street_flowers_upgrade_old_material_once(self):
+        report = self.demo / "ue-lods.json"
+        import_demo(self.out, self.run, self.invoke, ["G03"])
+        old = read(report)
+        self.assertTrue(old["G03"].pop("instanced"))
+        publish(report, old)
+        for _ in range(2):
+            import_demo(self.out, self.run, self.invoke, ["G03"])
+        self.assertEqual(self.calls, [["G03"], ["G03"]])
+
     def test_only_source_can_drop_degenerate_faces(self):
         def trimmed(index, keys):
             self.invoke(index, keys)
@@ -82,12 +92,12 @@ class DemoImportTest(unittest.TestCase):
         self.assertNotIn("demo.D01", read(self.out / "models.json"))
         import_demo(self.out, self.run, self.invoke)
         import_demo(self.out, self.run, self.invoke)
-        self.assertEqual(self.calls, [["A01", "A02", "A03", "A04"], ["D01"], ["D01"]])
+        self.assertEqual(self.calls, [["A01", "A02", "A03", "A04"], ["D01", "G03"], ["D01", "G03"]])
         models = read(self.out / "models.json")
         self.assertTrue(
             {"demo.cup", "demo.D01", "demo.A01", "street.pine"} <= models.keys()
         )
-        self.assertEqual(len(read(self.demo / "ue-lods.json")), 5)
+        self.assertEqual(len(read(self.demo / "ue-lods.json")), 6)
 
     def test_selective_import_rejects_missing_or_corrupt_lods(self):
         import_demo(self.out, self.run, self.invoke, ["A01"])

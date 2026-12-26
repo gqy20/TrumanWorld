@@ -31,6 +31,12 @@ class AutomationTest(unittest.TestCase):
                 ue.main()
             self.assertEqual(error.exception.code, 2)
 
+    def test_town_budget_fields_are_numeric(self):
+        health = ue.diagnostic("TW_TOWN_HEALTH seconds=10.5 rss_mib=421.5 texture_mib=375.0 resident_assets=12")
+        self.assertEqual(health["rss_mib"], 421.5)
+        self.assertEqual(health["resident_assets"], 12)
+        self.assertEqual(ue.diagnostic("TW_PCG_STREETS beds=23 layout=00ab")["layout"], "00ab")
+
     def test_motion_log_links_path_to_agent(self):
         detail = ue.diagnostic("LogTrumanSnapshot: TW_PATH id=alice segments=3")
         self.assertEqual(detail["agent_id"], "alice")
@@ -111,6 +117,11 @@ print("LogWindows: Error: [Callstack] Game.exe!GetReadingIndex()")
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.enterContext(patch.object(ue, "OUT", Path(folder.name)))
+
+    def test_commandlet_summary_is_not_a_warning(self):
+        result = ue.execute("summary", [sys.executable, "-c",
+            "print('LogInit: Display: Success - 0 error(s), 0 warning(s)')"])
+        self.assertEqual(result["warnings"], 0)
 
     def test_exit_zero_without_marker_is_not_success(self):
         with self.assertRaisesRegex(RuntimeError, "TW_SANDBOX_READY"):

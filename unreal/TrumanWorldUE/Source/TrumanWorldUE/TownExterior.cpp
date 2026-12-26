@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "Json.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "TimerManager.h"
 
@@ -15,6 +16,74 @@ namespace
 FVector FloorCenter(const FBox &Bounds)
 {
     return FVector(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
+}
+
+using FStreet = TPair<FVector, FVector>;
+
+// Keep the 264 cm paved corridor and the plaza free, including at crossing roads.
+TArray<FVector> StreetBeds(const TArray<FStreet> &Roads, const TArray<FBox> &Obstacles)
+{
+    TArray<FVector> Beds;
+    for (const auto &Road : Roads)
+    {
+        const FVector Delta = Road.Value - Road.Key;
+        const double Length = Delta.Size();
+        if (Length < 360 || Length > 6000)
+            continue;
+        const FVector Across(-Delta.Y / Length, Delta.X / Length, 0);
+        const int32 Count = FMath::FloorToInt((Length - 360) / 132) + 1;
+        for (int32 I = 0; I < Count; ++I)
+        {
+            const FVector Mid = Road.Key + Delta * ((180 + (Length - 360) * (I + .5) / Count) / Length);
+            for (int Side : {-1, 1})
+            {
+                const FVector P = Mid + Across * (Side * 183.);
+                if (P.SizeSquared2D() < 300 * 300 ||
+                    Obstacles.ContainsByPredicate([&](const FBox &Box) { return Box.IsInsideXY(P); }) ||
+                    Roads.ContainsByPredicate([&](const FStreet &Other) {
+                        return FVector::DistSquared(P, FMath::ClosestPointOnSegment(P, Other.Key, Other.Value)) < 178 * 178;
+                    }) ||
+                    Beds.ContainsByPredicate([&](const FVector &Q) { return FVector::DistSquared(P, Q) < 96 * 96; }))
+                    continue;
+                Beds.Add(P);
+                if (Beds.Num() == 64)
+                    return Beds;
+            }
+        }
+    }
+    return Beds;
+}
+
+void PlantStreets(AActor *Owner, UStaticMesh *Flowers, const FJsonObject &Scene, const TArray<FBox> &Obstacles)
+{
+    // SnapshotScene has validated and built these road segments before the exterior pass.
+    auto Point = [](const TArray<TSharedPtr<FJsonValue>> &V) {
+        return FVector(V[0]->AsNumber(), V[1]->AsNumber(), 0);
+    };
+    TArray<FStreet> Roads;
+    for (const auto &Entry : Scene.GetArrayField(TEXT("roads")))
+    {
+        const auto Row = Entry->AsObject();
+        const FVector A = Point(Row->GetArrayField(TEXT("start")));
+        const FVector B = Point(Row->GetArrayField(TEXT("end")));
+        Roads.Emplace(A, B);
+    }
+    const TArray<FVector> Beds = StreetBeds(Roads, Obstacles);
+    auto *Batch = NewObject<UInstancedStaticMeshComponent>(Owner);
+    Batch->SetStaticMesh(Flowers);
+    Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Batch->RegisterComponent();
+    const FBox Box = Flowers->GetBoundingBox();
+    FRandomStream Scatter(1729);
+    uint32 Layout = 0;
+    for (const FVector &P : Beds)
+    {
+        const double Scale = Scatter.FRandRange(44.f, 62.f) / Box.GetSize().Size2D();
+        const FRotator Facing(0, Scatter.FRandRange(0.f, 360.f), 0);
+        Batch->AddInstance(FTransform(Facing, P - Facing.RotateVector(FloorCenter(Box)) * Scale, FVector(Scale)), true);
+        Layout = HashCombine(Layout, GetTypeHash(P));
+    }
+    UE_LOG(LogTemp, Display, TEXT("TW_PCG_STREETS roads=%d beds=%d layout=%08x"), Roads.Num(), Beds.Num(), Layout);
 }
 
 void AnimateHarbor(AStaticMeshActor *Actor, double Phase, bool Gull)
@@ -135,6 +204,11 @@ void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPt
         double Phase, Amplitude;
     };
     TArray<FStem> Stems;
+    TArray<FBox> Obstacles;
+    UStaticMesh *Flowers = nullptr;
+    FString FlowerPath;
+    if (Scene->TryGetObjectField(TEXT("demo_assets"), Props))
+        (*Props)->TryGetStringField(TEXT("G03"), FlowerPath);
     const int32 Before = LightAnchors.Num();
     for (TActorIterator<AStaticMeshActor> It(Sun->GetWorld()); It; ++It)
     {
@@ -142,27 +216,39 @@ void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPt
         if (!Mesh)
             continue;
         const FString Path = Mesh->GetPathName();
+        if (Path == FlowerPath)
+            Flowers = Mesh;
+        const FBox Bounds = It->GetComponentsBoundingBox(true);
+        if (Bounds.IsValid && Bounds.Max.Z > 5 && Bounds.Min.Z < 40)
+        {
+            Obstacles.Add(Bounds.ExpandBy(42.));
+            if (Facades.Contains(Path))
+            {
+                const FVector Front = Bounds.GetCenter() + It->GetActorForwardVector() * (Bounds.GetExtent().X + 60);
+                Obstacles.Add(FBox::BuildAABB(Front, FVector(155, 145, 1)));
+            }
+        }
         if (Foliage.Contains(Path))
         {
-            const FBox Box = It->GetComponentsBoundingBox(true);
-            if (!ensure(Box.IsValid && Box.GetSize().Z > 0))
+            if (!ensure(Bounds.IsValid && Bounds.GetSize().Z > 0))
                 continue;
-            const FVector Root = FloorCenter(Box);
+            const FVector Root = FloorCenter(Bounds);
             Stems.Add(FStem{*It, Root, It->GetActorLocation() - Root, It->GetActorQuat(),
-                            Root.X * .004 + Root.Y * .0015, Box.GetSize().Z < 80 ? .085 : .022});
+                            Root.X * .004 + Root.Y * .0015, Bounds.GetSize().Z < 80 ? .085 : .022});
         }
         else if (Facades.Contains(Path))
         {
-            const FBox Box = It->GetComponentsBoundingBox(true);
-            if (!ensure(Box.IsValid && Box.GetSize().Z > 0))
+            if (!ensure(Bounds.IsValid && Bounds.GetSize().Z > 0))
                 continue;
-            const FVector Extent = Box.GetExtent();
+            const FVector Extent = Bounds.GetExtent();
             const FVector Front = It->GetActorForwardVector();
             const double Depth = FMath::Abs(Front.X) * Extent.X + FMath::Abs(Front.Y) * Extent.Y;
-            LightAnchors.Add(FloorCenter(Box) + Front * (Depth + 34)
+            LightAnchors.Add(FloorCenter(Bounds) + Front * (Depth + 34)
                 + It->GetActorRightVector() * Extent.Y * .38 + FVector(0, 0, Extent.Z * .78));
         }
     }
+    if (Flowers)
+        PlantStreets(Sun, Flowers, *Scene, Obstacles);
     UE_LOG(LogTemp, Display, TEXT("TW_WEATHER trees=%d windows=%d clouds=%d"),
            Stems.Num(), LightAnchors.Num() - Before, HasClouds);
     if (Stems.IsEmpty())
@@ -181,6 +267,56 @@ void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPt
                 }
         }), 1.f / 20, true);
 }
+
+bool FRearStreet::Plan(const TSet<FVector> &Junctions, const TArray<double> &Frontages)
+{
+    if (Junctions.IsEmpty() || Frontages.IsEmpty())
+        return false;
+    Start = End = Frontages[0];
+    for (double Y : Frontages)
+    {
+        Start = FMath::Min(Start, Y);
+        End = FMath::Max(End, Y);
+    }
+    const double Center = (Start + End) * .5;
+    Junction = *Junctions.CreateConstIterator();
+    for (const FVector &Node : Junctions)
+    {
+        const double Distance = FMath::Abs(Node.Y - Center);
+        const double Best = FMath::Abs(Junction.Y - Center);
+        if (Node.X > Junction.X || (Node.X == Junction.X &&
+            (Distance < Best || (Distance == Best && Node.Y < Junction.Y))))
+            Junction = Node;
+    }
+    X = Junction.X + 400;
+    Start = FMath::Min(Start - 200, Junction.Y - 60);
+    End = FMath::Max(End + 200, Junction.Y + 60);
+    return true;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStreetBedTest, "TrumanWorld.Streets",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FStreetBedTest::RunTest(const FString &Parameters)
+{
+    TArray<FStreet> Roads = {{FVector(300, 0, 0), FVector(700, 0, 0)}};
+    const auto Beds = StreetBeds(Roads, {});
+    TestEqual(TEXT("Both verges"), Beds.Num(), 2);
+    TestTrue(TEXT("Stable layout"), Beds == StreetBeds(Roads, {}));
+    const FBox Door = FBox::BuildAABB(FVector(500, 183, 0), FVector(45));
+    TestEqual(TEXT("Clear doorway"), StreetBeds(Roads, {Door}).Num(), 1);
+    Roads.Emplace(FVector(500, -100, 0), FVector(500, 100, 0));
+    TestTrue(TEXT("Clear crossing and short lanes"), StreetBeds(Roads, {}).IsEmpty());
+    FRearStreet Lane;
+    TestFalse(TEXT("No backlots"), Lane.Plan({FVector::ZeroVector}, {}));
+    TestTrue(TEXT("Connect lots"), Lane.Plan({FVector(410, 700, 0), FVector(410, -200, 0)}, {-500, 100}));
+    TestEqual(TEXT("Nearest eastern junction"), Lane.Junction.Y, -200.);
+    TestEqual(TEXT("Facade setback follows road"), Lane.LotCenter(300), 1062.);
+    TestEqual(TEXT("Paving spans the block"), Lane.End - Lane.Start, 1000.);
+    return true;
+}
+#endif
 
 bool FTownExterior::Load(const TSharedPtr<FJsonObject> &Scene)
 {

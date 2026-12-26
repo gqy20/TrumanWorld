@@ -130,6 +130,15 @@ def main():
     occupied = {
         r["view"] for r in rows if r.get("code") == "TW_OCCUPIED" and r["tick"] == 1
     }
+    layouts = {r["view"]: r for r in rows if r.get("code") == "TW_INTERIOR_LAYOUT"}
+    hidden = {
+        r["view"] for r in rows if r.get("code") == "TW_ROOM_DETAIL"
+        and r["visible"] == 0 and r["changed"] == r["total"] > 0
+    }
+    if layouts.keys() != occupied or hidden != occupied or any(
+        r["standby"] != 5 or r["reachable"] < 6 for r in layouts.values()
+    ):
+        raise RuntimeError(f"Missing reachable slots or off-camera detail removal, see {folder}")
     if result["route_blocks"] or occupied != {
         "Cafe",
         "Office",

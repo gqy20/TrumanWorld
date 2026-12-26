@@ -93,6 +93,7 @@ def import_demo(out: Path, run: Path, invoke, names=None):
             type(imported) is int
             and 0 <= source - imported <= max(2, source // 1000)
             and item.get("hashes") == expected["hashes"]
+            and item.get("instanced") == expected.get("instanced")
             and item.get("triangles") == expected["triangles"]
             and mesh.startswith(prefix + "/Level0/")
             and mesh_exists(content, mesh)
@@ -100,6 +101,8 @@ def import_demo(out: Path, run: Path, invoke, names=None):
 
     for key in names or ready:
         expected = fingerprint(root / key, ready[key], catalog["assets"][key]["lod"])
+        if key == "G03":
+            expected["instanced"] = True
         if verified(report.get(key, {}), expected):
             models["demo." + key] = report[key]["mesh"]
         else:

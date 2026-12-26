@@ -232,6 +232,15 @@ def attach_lods(run, originals, levels=None, *, result=None, batch=None):
     if batch:
         for name, record in report.items():
             record["hashes"] = batch[name]["hashes"]
+            if batch[name].get("instanced"):
+                mat = meshes[name].get_material(0)
+                if not isinstance(mat, ue.Material):
+                    raise RuntimeError(f"{name} requires a local base material for instancing")
+                mat.set_editor_property("used_with_instanced_static_meshes", True)
+                if not LIB.save_loaded_asset(mat, only_if_is_dirty=False):
+                    raise RuntimeError(mat.get_path_name())
+                record["instanced"] = True
+                ue.log(f"TW_INSTANCED_MATERIAL id={name}")
     (result or run / "ue-lods.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return meshes
 

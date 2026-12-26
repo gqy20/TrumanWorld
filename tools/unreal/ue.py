@@ -93,11 +93,15 @@ def diagnostic(line):
                 "tick", "index", "playing", "stale", "agents", "frames", "segments",
                 "entering", "partial", "waiting", "obstacles", "slots", "lens", "open",
                 "live_version", "previous_tick", "angle", "rooms",
+                "residents", "resident_assets", "near", "mid", "far", "lots", "tiles",
+                "beds", "roads", "visible", "changed", "total", "standby", "seats",
+                "barriers", "reachable",
             )
             and value.isdecimal()
         ):
             fields[key] = int(value)
-        elif key in ("speed", "delta_cm", "seconds", "duration_s") and re.fullmatch(
+        elif key in ("speed", "delta_cm", "seconds", "duration_s", "build_ms", "width_cm",
+                     "rss_mib", "texture_mib") and re.fullmatch(
             r"\d+(?:\.\d+)?", value
         ):
             fields[key] = float(value)
@@ -110,7 +114,7 @@ def diagnostic(line):
         elif key == "event":
             fields["interaction_id" if match[1] == "TW_STATE_TREE" else "event_id"] = value
         elif key in (
-            "id", "request_id", "status", "from", "to", "reason", "clip", "view", "slot",
+            "id", "request_id", "status", "from", "to", "reason", "clip", "view", "slot", "layout",
             "phase", "intent", "interaction", "location_id", "resource_id", "prop", "leg", "focus", "origin",
         ):
             fields[key] = value
@@ -118,7 +122,7 @@ def diagnostic(line):
 
 
 def execute(
-    step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None
+    step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None, cwd=None
 ):
     log = (RUN or OUT) / f"{step}.log"
     started = time.monotonic()
@@ -163,7 +167,7 @@ def execute(
             if errors <= 4:
                 first_errors.append(f"{number}: {line}"[:600])
                 event("process.error", **common, **frame, line=number, message=line[:600])
-        elif "warning" in line.lower():
+        elif re.search(r"\bwarning\b(?!\(s\))", line, re.I):
             warnings += 1
             category = re.search(r"(Log\w+): Warning:", line)
             source = category[1] if category else "other"
@@ -198,7 +202,7 @@ def execute(
     try:
         with log.open("wb") as stream, log.open("rb") as reader:
             process = subprocess.Popen(
-                args, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT
+                args, cwd=cwd or ROOT, stdout=stream, stderr=subprocess.STDOUT
             )
             while True:
                 try:
@@ -466,7 +470,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         from demo_import import import_demo
 
         script = ROOT / "Content/Python/import_world.py"
-        args.extend(["-run=pythonscript", f"-script={script}", "-NullRHI"])
+        args.extend(["-run=pythonscript", f"-script={script}"])
         base = {}
         if not getattr(opts, "demo_only", False):
             rows = inventory(ROOT.parents[1])
@@ -480,12 +484,14 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 }
             if not any(r["source"] == "web" for r in rows):
                 raise ValueError("无可导入的 Web GLB")
-            base = execute(name, args, ["TW_MODELS_IMPORTED"])
+            # UE 5.9 requires a renderer to compile the procedural sea and ground materials.
+            base = execute(name, [*args, "-AllowCommandletRendering", "-RenderOffscreen"],
+                           ["TW_SEA_READY", "TW_MODELS_IMPORTED"])
 
         def invoke(index, keys):
             execute(
                 f"demo-{index}",
-                [*args, f"-TWDemoBatch={RUN.name}:{index}"],
+                [*args, "-NullRHI", f"-TWDemoBatch={RUN.name}:{index}"],
                 ["TW_DEMO_IMPORTED", *(f"TW_LOD_OK {k} " for k in keys)],
                 context={"batch": index, "assets": keys},
             )
@@ -867,6 +873,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={Sandbox}")
         markers.append("Result={Success} Name={StationClaims}")
         markers.append("Result={Success} Name={LiveEnvelope}")
+        markers.append("Result={Success} Name={Streets}")
+        markers.append("Result={Success} Name={RoomLayout}")
     if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
         args.append(f"-TWEvidence={RUN.name}")

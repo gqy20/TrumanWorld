@@ -25,7 +25,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogTownInteriors, Log, All);
 struct FTownRoom
 {
     FVector Center;
+    static constexpr double BaseHalfWidth = 445;
+    double HalfWidth = BaseHalfWidth;
     TWeakObjectPtr<AActor> Room;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Decoration;
     TWeakObjectPtr<USceneComponent> Hinge;
     TWeakObjectPtr<UStaticMeshComponent> WindowCup;
     FTransform CupRest;
@@ -41,12 +44,46 @@ struct FTownRoom
     FVector Entry() const { return Slots.FindChecked(TEXT("entry")).GetLocation(); }
     FVector Porch() const { return Entry() + FVector(-200,0,-65); }
 
+    double BayY(double Y) const
+    {
+        if (Y == 0)
+            return 0;
+        const double ExtraLane = HalfWidth - BaseHalfWidth;
+        return Y + (Y > 0 ? ExtraLane : -ExtraLane);
+    }
+
+    TArray<FBox> Furniture(FVector A, FVector B) const
+    {
+        TArray<FBox> Obstacles = Barriers;
+        for (const FVector &Chair : Seats)
+        {
+            const FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(54,54,1));
+            if (!Space.IsInsideXY(A) && !Space.IsInsideXY(B))
+                Obstacles.Add(Space);
+        }
+        return Obstacles;
+    }
+
     void Display(bool Visible)
     {
         if (Room.IsValid())
         {
             Room->SetActorHiddenInGame(!Visible);
             Room->SetActorEnableCollision(Visible);
+            int32 Changed = 0;
+            for (const auto &Part : Decoration)
+            {
+                if (!Part.IsValid() || Part->IsRegistered() == Visible)
+                    continue;
+                if (Visible)
+                    Part->RegisterComponent();
+                else
+                    Part->UnregisterComponent();
+                if (ensureMsgf(Part->IsRegistered() == Visible, TEXT("TW_ROOM_DETAIL_FAILED visible=%d"), Visible))
+                    ++Changed;
+            }
+            UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_DETAIL view=%s visible=%d changed=%d total=%d"),
+                   *Room->Tags[0].ToString(), Visible, Changed, Decoration.Num());
         }
     }
 };
@@ -270,7 +307,7 @@ bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
             {
                 const auto *Avatar = WorldAgents.FindRef(Focus).Get();
                 if (Avatar && Avatar->GetActorLocation().Z > 3.1 &&
-                    FVector::Dist2D(Avatar->GetActorLocation(), Pair.Value.Center) < 550)
+                    FVector::Dist2D(Avatar->GetActorLocation(), Pair.Value.Center) < Pair.Value.HalfWidth + 105)
                 {
                     Desired = Pair.Key;
                     break;
@@ -357,7 +394,7 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         const auto &Room = Pair.Value;
         const FVector Local = Start - Room.Center;
         if (!Initial && Room.Occupants.Contains(Id) && Local.Z > -65 &&
-            Local.X > -405 && Local.X < 290 && FMath::Abs(Local.Y) < 445)
+            Local.X > -405 && Local.X < 290 && FMath::Abs(Local.Y) < Room.HalfWidth)
             Origin = Pair.Key;
         TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Room.Interactions);
         FString Slot;
@@ -424,16 +461,6 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         Path.Insert(Leg,0);
         return true;
     };
-    auto Furniture = [](const FTownRoom &Room, FVector A, FVector B) {
-        TArray<FBox> Barriers = Room.Barriers;
-        for (const FVector &Chair : Room.Seats)
-        {
-            const FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(54,54,1));
-            if (!Space.IsInsideXY(A) && !Space.IsInsideXY(B))
-                Barriers.Add(Space);
-        }
-        return Barriers;
-    };
     auto Steps = [&](const FTownRoom &Room, bool Entering, bool OnSteps) {
         const FVector Entry = Room.Entry();
         const FVector Points[] = {Room.Porch(), Entry + FVector(-163,0,-51), Entry + FVector(-139,0,-34),
@@ -452,7 +479,7 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     TArray<FBox> Avoid;
     if (From && From != To)
     {
-        Avoid = Furniture(*From, Start, From->Entry());
+        Avoid = From->Furniture(Start, From->Entry());
         if (!OnSteps)
             Valid = Append(Start, From->Entry(), Origin, Avoid, TEXT("to_exit"));
         Steps(*From, false, OnSteps);
@@ -480,7 +507,7 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         if (!SameFloor)
             Steps(*To, true, OnSteps && From == To);
         const FVector A = SameFloor ? Start : To->Entry();
-        Avoid = Furniture(*To, A, Goal);
+        Avoid = To->Furniture(A, Goal);
         Valid = Append(A, Goal, Destination, Avoid, SameFloor ? TEXT("inside") : TEXT("to_station"));
     }
     if (!Valid)
@@ -538,7 +565,7 @@ void ASandboxGameMode::TickTownDoors()
                 continue;
             }
             if (Pair.Key != S.Active && Local.Z > -65 && Local.X > -405 && Local.X < 290 &&
-                FMath::Abs(Local.Y) < 445)
+                FMath::Abs(Local.Y) < Room.HalfWidth)
                 Hidden.Add(It.Key());
             Crossing |= !It.Value() || Local.X < -220 || Local.Z < -40;
         }
@@ -646,7 +673,8 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     S.Fov = Camera->GetCameraComponent()->FieldOfView;
     auto &Current = S.Rooms.FindChecked(View);
     const FVector Center = Current.Center;
-    const FBox Sight(Center - FVector(700, 465, 10), Center + FVector(310, 465, 650));
+    const double Span = Current.HalfWidth + 20;
+    const FBox Sight(Center - FVector(700, Span, 10), Center + FVector(310, Span, 650));
     for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
         if (!It->IsHidden() && It->GetComponentsBoundingBox(true).Intersect(Sight))
         {
@@ -654,7 +682,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
             It->SetActorHiddenInGame(true);
         }
     Current.Display(true);
-    const FVector Eye = Center + FVector(-890,-98,745);
+    const FVector Eye = Center + FVector(-890,-98,745) * (Current.HalfWidth / FTownRoom::BaseHalfWidth);
     Camera->SetActorLocationAndRotation(Eye, (Center + FVector(0,0,63) - Eye).Rotation());
     Camera->GetCameraComponent()->SetFieldOfView(69.f);
     return true;
@@ -685,8 +713,17 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
     auto *Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     bool Valid = Cube && Round;
     int32 Loaded = 0;
+    const bool Cafe = View == TEXT("Cafe"), Office = View == TEXT("Office"), Flat = View == TEXT("Flat");
+    const bool Clinic = View == TEXT("Clinic"), Mall = View == TEXT("Mall");
+    // Expand the two furnished bays away from the aisle without stretching furniture or grips.
+    const double ExtraLane = Clinic || Mall ? 48. : Cafe || Office ? 32. : Flat ? 16. : 0.;
+    S.HalfWidth += ExtraLane;
+    const double RoomWidth = 2 * S.HalfWidth;
+    bool Furnishing = false;
     auto Shape = [&](FVector P, FVector Size, const TCHAR *Color, bool Block = false,
                      const TCHAR *Key = nullptr, float Yaw = 180.f, bool Disc = false) {
+        if (Furnishing)
+            P.Y = S.BayY(P.Y);
         auto *Mesh = Disc ? Round : Cube;
         bool Textured = false;
         if (const auto *Path = Key ? Interiors->Paths.Find(Key) : nullptr)
@@ -727,33 +764,31 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         return Part;
     };
     auto Slot = [&](const TCHAR *Name, double X, double Y, float Yaw, bool Seat = false) {
-        const FVector Position = Center + FVector(X, Y, 0);
+        const FVector Position = Center + FVector(X, Furnishing ? S.BayY(Y) : Y, 0);
         S.Slots.Add(Name, FTransform(FRotator(0, Yaw, 0), Position));
         if (Seat)
             S.Seats.Add(Position);
         UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_SLOT view=%s id=%s pos=%s"),
                *View, Name, *Position.ToString());
     };
-    const bool Cafe = View == TEXT("Cafe"), Office = View == TEXT("Office"), Flat = View == TEXT("Flat");
-    const bool Clinic = View == TEXT("Clinic"), Mall = View == TEXT("Mall");
     const TCHAR *Trim = Cafe ? TEXT("Pine") : Office ? TEXT("Slate") : Flat ? TEXT("Clay") :
                         Clinic ? TEXT("Sky") : Mall ? TEXT("Dune") : TEXT("Lagoon");
     // The camera faces the open side of a shallow, roofless dollhouse.
-    Shape({0,0,-8}, {580,890,14}, TEXT("Bean"));
+    Shape({0,0,-8}, {580,RoomWidth,14}, TEXT("Bean"));
     for (int I = 0; I < 20; ++I)
-        Shape({-275.5+I*29,0,-1}, {28,886,2}, I % 3 == 0 ? TEXT("Paver") : TEXT("Sand"));
-    Shape({285,0,137}, {12,890,274}, TEXT("Paper"), true);
-    Shape({276,0,52}, {8,878,104}, Trim);
+        Shape({-275.5+I*29,0,-1}, {28,RoomWidth-4,2}, I % 3 == 0 ? TEXT("Paver") : TEXT("Sand"));
+    Shape({285,0,137}, {12,RoomWidth,274}, TEXT("Paper"), true);
+    Shape({276,0,52}, {8,RoomWidth-12,104}, Trim);
     for (double Z : {8., 105., 273.})
-        Shape({270,0,Z}, {12,886,8}, TEXT("Oak"));
+        Shape({270,0,Z}, {12,RoomWidth-4,8}, TEXT("Oak"));
     for (double Side : {-1., 1.})
     {
-        Shape({0,439*Side,49}, {570,12,98}, Trim, true);
-        Shape({0,439*Side,99}, {578,16,6}, TEXT("Oak"));
-        Shape({-285,252*Side,22}, {10,376,44}, Trim, true);
-        Shape({-285,252*Side,46}, {15,376,6}, TEXT("Oak"));
+        Shape({0,(S.HalfWidth-6)*Side,49}, {570,12,98}, Trim, true);
+        Shape({0,(S.HalfWidth-6)*Side,99}, {578,16,6}, TEXT("Oak"));
+        Shape({-285,(252+ExtraLane/2)*Side,22}, {10,376+ExtraLane,44}, Trim, true);
+        Shape({-285,(252+ExtraLane/2)*Side,46}, {15,376+ExtraLane,6}, TEXT("Oak"));
         Shape({-285,69*Side,108}, {15,10,216}, TEXT("Oak"));
-        const double Y = Side * 258;
+        const double Y = Side * (258+ExtraLane);
         Shape({275,Y,190}, {6,162,122}, TEXT("Oak"));
         Shape({271,Y,190}, {4,150,110}, TEXT("Sky"));
         Shape({266,Y,190}, {6,5,110}, TEXT("Paper"));
@@ -767,7 +802,7 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         Shape({261,Y,256}, {11,183,6}, TEXT("Oak"));
         Shape({252,Y-50,149}, {23,23,32}, TEXT("Pine"), false, TEXT("plant"));
     }
-    for (double Y : {-244.,0.,244.})
+    for (double Y : {-244.-ExtraLane,0.,244.+ExtraLane})
     {
         auto *Light = NewObject<UPointLightComponent>(Room);
         Light->SetupAttachment(Root);
@@ -814,6 +849,8 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
                 Shape({X,Y+Side*(Width/2-10),35}, {48,8,70}, Trim);
         }
     };
+    Furnishing = true;
+    Shape({-164,147,43}, {64,64,86}, TEXT("Pine"), false, TEXT("plant"), 180, true);
     if (Cafe)
     {
         Shape({90,198,50}, {82,356,100}, Trim, true, TEXT("E01"));
@@ -912,6 +949,8 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
             Shape({58,Y+39,82}, {10,10,12}, TEXT("Paper"),false,TEXT("cup"));
             Shape({224,Y,69}, {85,121,138}, TEXT("Oak"), true, TEXT("F04"));
         }
+        Slot(TEXT("phone"), 117, -127, 180);
+        Furnishing = false;
         Shape({265,0,193}, {10,146,91}, TEXT("Oak"));
         Shape({258,0,193}, {5,138,83}, TEXT("Sand"));
         for (int I = 0; I < 5; ++I)
@@ -923,7 +962,6 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
             Sheet->ComponentTags.Add(TEXT("TW_PrintSheet"));
             Sheet->SetMobility(EComponentMobility::Movable);
         }
-        Slot(TEXT("phone"), 117, -127, 180);
         Slot(TEXT("printer"), 128, 0, 0);
     }
     else
@@ -954,27 +992,38 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         if (Flat)
             Slot(TEXT("table"), -42, 233, 0);
     }
-    Shape({-164,147,43}, {64,64,86}, TEXT("Pine"), false, TEXT("plant"), 180, true);
+    Furnishing = false;
     // Keep the central aisle and the threshold clear even at full occupancy.
+    const FVector Entry = S.Entry();
+    auto Reachable = [&](FVector Destination) {
+        TArray<FVector> Path;
+        return ResidentRoute(Entry, Destination, S.Furniture(Entry, Destination), Path);
+    };
     int32 Extra = 0;
-    for (double Y : {-363.,363.,-262.,260.,-164.,164.,-85.,85.})
-        for (double X : {-201.,-99.,3.,105.,207.})
-        {
-            if (Extra == 5 || (X == -201 && Y == -363) ||
-                (FMath::Abs(X+164) < 64 && FMath::Abs(Y-147) < 64))
-                continue;
-            const FVector Point = Center + FVector(X,Y,0);
-            if (S.Barriers.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Point); }))
-                continue;
-            bool Clear = true;
-            for (const auto &Existing : S.Slots)
-                Clear = Clear && FVector::Dist2D(Existing.Value.GetLocation(), Point) >= 80;
-            if (Clear)
-                Slot(*FString::Printf(TEXT("standby%d"), ++Extra), X,Y, X < 0 ? 0.f : 180.f);
-        }
-    ensureMsgf(Extra == 5, TEXT("TW_STANDBY_SHORT view=%s count=%d"), *View, Extra);
+    for (double Offset = S.HalfWidth - 82; Offset >= 80 && Extra < 5; Offset -= 92)
+        for (double Side : {-1.,1.})
+            for (double X = -201; X <= 207 && Extra < 5; X += 102)
+            {
+                const double Y = Side * Offset;
+                if ((X == -201 && Y < -300) ||
+                    (FMath::Abs(X+164) < 64 && FMath::Abs(Y-147-ExtraLane) < 64))
+                    continue;
+                const FVector Point = Center + FVector(X,Y,0);
+                if (S.Barriers.ContainsByPredicate([&](const FBox &B) { return B.IsInsideOrOnXY(Point); }))
+                    continue;
+                bool Clear = true;
+                for (const auto &Existing : S.Slots)
+                    Clear = Clear && FVector::Dist2D(Existing.Value.GetLocation(), Point) >= 80;
+                if (Clear && Reachable(Point))
+                    Slot(*FString::Printf(TEXT("standby%d"), ++Extra), X,Y, X < 0 ? 0.f : 180.f);
+            }
+    if (Extra != 5)
+    {
+        UE_LOG(LogTownInteriors, Error, TEXT("TW_STANDBY_SHORT view=%s count=%d"), *View, Extra);
+        Valid = false;
+    }
     for (const auto &Mark : S.Slots)
-        if (S.Barriers.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Mark.Value.GetLocation()); }))
+        if (!Mark.Key.StartsWith(TEXT("standby")) && !Reachable(Mark.Value.GetLocation()))
         {
             UE_LOG(LogTownInteriors, Error, TEXT("TW_SLOT_BLOCKED view=%s slot=%s"), *View, *Mark.Key);
             Valid = false;
@@ -1011,12 +1060,48 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
     }), 1.f/30.f, true);
     RegisterTownInteractions(View, Interiors->LocationIds.FindChecked(View), S.Slots, Room);
     S.Interactions = MoveTemp(TownInteractions);
+    // Keep hinges, colliders and props animated by the Live simulation registered off camera.
+    TInlineComponentArray<UStaticMeshComponent *> Parts(Room);
+    for (auto *Part : Parts)
+        if (Part->GetAttachParent() == Root && Part->ComponentTags.IsEmpty() &&
+            Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+            S.Decoration.Add(Part);
     S.Display(false);
     TInlineComponentArray<UPointLightComponent *> Lights;
     Room->GetComponents(Lights);
     for (auto *Light : Lights)
         Light->SetVisibility(false);
+    UE_LOG(LogTownInteriors, Display,
+           TEXT("TW_INTERIOR_LAYOUT view=%s width_cm=%.0f barriers=%d seats=%d reachable=%d standby=%d"),
+           *View, RoomWidth, S.Barriers.Num(), S.Seats.Num(), S.Slots.Num(), Extra);
     UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_READY view=%s slots=%d props=%d"),
            *View, S.Slots.Num(), Loaded);
     return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownRoomLayoutTest, "TrumanWorld.Interaction.RoomLayout",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FTownRoomLayoutTest::RunTest(const FString &Parameters)
+{
+    for (double Extra : {0.,16.,32.,48.})
+    {
+        FTownRoom Room;
+        Room.HalfWidth += Extra;
+        TestEqual(TEXT("Keep doorway centered"), Room.BayY(0), 0.);
+        TestEqual(TEXT("Preserve cup offset"), Room.BayY(-300) - Room.BayY(-314), 14.);
+        TestEqual(TEXT("Preserve shelf clearance"), Room.HalfWidth - Room.BayY(390), 55.);
+        const FVector Door(-205, 0, 0), Chair(7, Room.BayY(-314), 0);
+        Room.Seats.Add(Chair);
+        Room.Barriers.Add(FBox::BuildAABB(FVector(79, Chair.Y, 0), FVector(69,83,1)));
+        TestEqual(TEXT("Seat remains available to owner"), Room.Furniture(Door, Chair).Num(), 1);
+        TestEqual(TEXT("Other paths avoid seat"), Room.Furniture(Door, FVector::ZeroVector).Num(), 2);
+        TArray<FVector> Path;
+        TestTrue(TEXT("Accessible table"), ResidentRoute(Door, Chair, Room.Furniture(Door, Chair), Path));
+    }
+    return true;
+}
+#endif
