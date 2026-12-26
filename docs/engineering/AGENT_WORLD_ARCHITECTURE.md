@@ -1,6 +1,6 @@
 # TrumanWorld 多智能体世界架构与分阶段开发计划
 
-**状态**　设计提案，尚未实施。2026-12-26 按仓库 `943f223` 附近的实现核对。本文说明目标边界和交付顺序，[当前架构](CURRENT_ARCHITECTURE.md) 记录已有实现，[世界规则专题](world_design/README.md) 记录规则细节。除明确标为已有的路径、表和接口外，下文的名称均为设计用语。
+**状态**　阶段 A 已在共同基线 `2571b07` 完成离线验证（见 §10.4），阶段 B 至 F 仍为提案。本文说明目标边界和交付顺序，[当前架构](CURRENT_ARCHITECTURE.md) 记录已有实现，[世界规则专题](world_design/README.md) 记录规则细节。除明确标为已有的路径、表和接口外，下文的名称均为设计用语。
 
 ## 1. 设计目标与取舍
 
@@ -21,10 +21,10 @@
 | 范围 | 已有实现 | 待验证或补齐 |
 |---|---|---|
 | 内容与实例 | [创建与恢复](../../backend/app/api/routes/runs.py) 分配 Run 或沿用旧记录。[场景初始化](../../backend/app/scenario/bundle_world/seed.py) 在启用 seed 时创建独立人物、地点、关系和初始资产 | [人物注册表](../../backend/app/agent/registry.py) 仍按配置路径加载提示词。旧 Run 能否跨版本恢复要单独验证 |
-| 时间与随机性 | [数据模型](../../backend/app/store/models.py) 有可空的 world_seed。[相遇逻辑](../../backend/app/sim/perception.py) 用种子和双方 ID 计算候选时机 | [创建请求](../../backend/app/api/schemas/simulation.py) 尚无完整种子入口。运行实例 ID 带 UUID，需验证跨 Run 相遇序列 |
+| 时间与随机性 | [数据模型](../../backend/app/store/models.py) 有可空的 world_seed。[相遇逻辑](../../backend/app/sim/perception.py) 用种子和双方 ID 计算候选时机 | [创建请求](../../backend/app/api/schemas/simulation.py) 尚无完整种子入口。实例 ID 参与相遇时机计算，已复现跨 Run 漂移 |
 | 认知 | [认知接口](../../backend/app/cognition/interfaces.py) 分开居民和导演。居民有规划、反应、反思，支持 LangGraph、Claude SDK 和启发式路径 | 后端间可获得的信息和权限需要同一组契约测试。启发式结果单独标记 |
-| 记忆 | [快照构建](../../backend/app/sim/agent_snapshot_builder.py) 预加载个人记忆。[调度器](../../backend/app/sim/tick_orchestrator.py) 在反应路径传入空 recent，另传缓存。[Claude 适配器](../../backend/app/cognition/claude/decision_provider.py) 可挂载记忆 MCP | [LangGraph 适配器](../../backend/app/cognition/langgraph/agent_backend.py) 未见等价的缓存读取。用捕获的最终请求确认有无漏传，不能据此推断每日规划和反思完全无记忆 |
-| 感知 | 同一快照构建器按参与人、当前地点、导演事件等选取近期事件，部分判断写死 cast | 验证事后到场、私聊、听距、被定向指导及校园角色。当前位置不能单独证明当时在场 |
+| 记忆 | [快照构建](../../backend/app/sim/agent_snapshot_builder.py) 预加载个人记忆。[调度器](../../backend/app/sim/tick_orchestrator.py) 在 narrative_world 将缓存最近六条注入 world.recent_memories。[Claude 适配器](../../backend/app/cognition/claude/decision_provider.py) 可挂载记忆 MCP | [LangGraph 适配器](../../backend/app/cognition/langgraph/agent_backend.py) 与 Claude 在该场景均收到窗口内约定。窗口外的按需读取能力仍有差异 |
+| 感知 | 同一快照构建器按参与人、当前地点、导演事件等选取近期事件，部分判断写死 cast | 已复现事后到场获得私聊。听距、定向指导及校园角色待验证 |
 | 心智与社会 | [情绪和需求](../../backend/app/sim/mental_state.py)、[关系](../../backend/app/sim/relationship_persistence.py)、[场景告警](../../backend/app/scenario/bundle_world/state.py) 已有更新路径 | 数值变化不能证明人物理解了矛盾。个人信念、承诺、跨天事项与技能效果需要行为验证 |
 | 制度与干预 | [动态规则](../../backend/app/sim/dynamic_rules.py) 有提案、审核、激活、撤销和到期。[导演接口](../../backend/app/api/routes/run_director.py) 提供控制入口 | 明确导演可见信息、居民收到的指引、客观世界效果三者的边界 |
 | 评测与展示 | [运行质量](../../backend/app/evaluation/run_quality.py)、[时间线](../../frontend/components/story-timeline.tsx)、[UE 快照契约测试](../../backend/tests/tools/test_unreal_snapshot.py) 已存在 | 补齐单次决策关联、跨版本比较、可恢复快照。渲染快照不足以恢复一个世界 |
@@ -225,11 +225,11 @@ Web 控制请求经后端验证，UE 只消费位置、动作、表情和必要�
 
 ## 10. 分阶段开发计划
 
-阶段编号仅用于本提案，与既有心智、经济和世界规则专题的里程碑相互独立。表内均为计划，先用六人小镇验证，以校园场景验证可迁移性。每阶段以可演示行为验收。
+阶段编号仅用于本提案，与既有心智、经济和世界规则专题的里程碑相互独立。阶段 A 实测见 §10.4，先用六人小镇验证，以校园场景验证可迁移性。每阶段以可演示行为验收。
 
 | 阶段 | 前置条件 | 开发范围与交付物 | 进入下一阶段的条件 |
 |---|---|---|---|
-| **A 基线与故障定位** | 现有仓库 | 固定“咖啡馆转述”和“跨天约定”夹具。捕获两种后端最终请求，串联决策、意图与事件。记录手动和调度路径基线 | 能复现或排除记忆漏传、事后获知、种子漂移三个风险。每项有确定性测试或可重复的验证步骤 |
+| **A 基线与故障定位（已验证）** | 现有仓库 | 固定“咖啡馆转述”和“跨天约定”夹具。捕获两种后端最终请求，串联决策、意图与事件。记录手动和调度路径基线 | 能复现或排除记忆漏传、事后获知、种子漂移三个风险。每项有确定性测试或可重复的验证步骤 |
 | **B 世界隔离与一致性** | A | 先补回滚测试。冻结初始化配置，开放种子，区分稳定身份与实例 ID。统一可见性，去掉通用路径的 cast 判断，验证缓存和会话隔离 | 不同 Run 无互读，旧局恢复不随模板漂移。两条路径固定输入后核心状态一致，故障不留下部分写入。校园场景不依赖楚门角色 |
 | **C 居民决策与能力** | A、B | 接通经验证缺失的记忆路径，统一个人上下文和查询权限。先落地 recall 对照，再用 Alice 一个职业验证技能按需加载 | 两种模型后端接收等价授权信息，工具与直接注入遵循同一规则。报告正确率、漏选、延迟和成本，保留可回退的基线 |
 | **D 人物持续成长** | B、C | 完善六人动机，增加有来源的信念、承诺、未解事项和个人经验。接入人物成长时间线和决策检查器 | 跨天承诺可查询，新证据可修正信念，能从后续决策追到旧经历。关闭学习后仍能读取既有记录，不污染模板 |
@@ -261,6 +261,26 @@ Web 控制请求经后端验证，UE 只消费位置、动作、表情和必要�
 ### 10.3 范围与估算
 
 按前期讨论，工程基础约 1,700～3,400 行，决策与能力约 1,700～3,400 行，检查器、分支及实验工具约 2,500～5,000 行，均含测试。它们是跨阶段的粗估，包含重叠项，不覆盖完整人物内容、叙事和 UE 美术，也不能与此前功能估算相加。A 阶段完成后按已复现问题和可复用模块重估。交付依据是上表的结果。
+
+### 10.4 阶段 A 离线基线（2571b07）
+
+[可执行夹具](../../backend/tests/evaluation/test_agent_world_baseline.py) 使用 narrative_world 六人初始数据和独立的内存 SQLite。禁用自动导演，其他居民固定休息。Truman 走真实上下文构建、模型适配、意图转换、行动裁决和数据库写入。LangGraph 在模型 ainvoke 边界替换返回值，Claude SDK 在非池化 query 边界模拟返回并主动调用本地记忆 MCP。仅比较合成标记是否出现，不保存提示词、个人记忆正文或工具原文。
+
+从仓库根目录使用已安装的开发环境运行 `uv run --project backend --no-sync pytest -q backend/tests/evaluation/test_agent_world_baseline.py`。需要默认开发依赖组中的 Claude SDK，无需模型密钥。四个反应组合加一个种子对照，共五项测试。下表的 Tick 指决策输入时刻。
+
+| 场景与控制 | LangGraph 手动 | LangGraph 调度 | Claude 手动 | Claude 调度 |
+|---|---|---|---|---|
+| 340，次日在家 | 约定 | 约定 | 约定 | 约定 |
+| 341，事后进入咖啡馆，尚未听到转述 | 约定、私聊 | 约定、私聊 | 约定、私聊 | 约定、私聊 |
+| 342，Alice 向 Truman 直接转述 | 约定、私聊、转述 | 约定、私聊、转述 | 约定、私聊、转述 | 约定、私聊、转述 |
+| 343，补入六条较新的经历 | 私聊、转述 | 私聊、转述 | 私聊、转述 | 私聊、转述 |
+
+- **记忆窗口**　前一天的约定作为长期记忆直接预置。两条路径的最终请求都能包含它，排除了本场景“所有长期记忆均漏传”的猜测。挤出六条窗口后，约定仍在两端缓存中。Claude 模拟查询 search_memories 四次均能读取；LangGraph 本例只验证请求正文，未观察到同类工具请求。不能据此推断真实模型会主动查询或兑现承诺。
+- **事后获知**　第一天 Tick 38 的私聊只涉及 Alice 和 Meryl。第二天 Truman 到场后收到原话，早于合法转述。近期事件选择允许按当前地点命中历史事件，未限定发生时的接收者。阶段 B 应移除表中所有“私聊”，并保留 Tick 342 起的独立转述。
+- **种子漂移**　仅改变运行前缀 baseline-a / baseline-b，种子均为 42，固定 Alice 和 Truman 在同一地点，每 Tick 五分钟。逐个查询 Tick 0 到 11 的候选，分别命中 0、6 和 4、10。这里测的是候选时机，未执行相遇剧情。阶段 B 改用稳定身份后应断言两序列相同且非空。
+- **决策关联**　手动调用 run_tick，调度调用 [调度入口](../../backend/app/sim/bootstrap.py) 所用的 run_tick_isolated。每步重建运行时与执行会话，用同一 Run、Truman 实例和输入 Tick 匹配唯一 reactor 调用，核对 mock 返回、执行器收到的意图和下一 Tick 唯一已提交的休息事件。共 16 次决策。此关联仅适用于本夹具的单请求、单动作、单步推进，未新增跨端标识。
+
+本阶段锁定现象以便后续修复，测试通过不代表隔离要求已满足。夹具用历史记录模拟跨天，未运行真实日界、后台计时循环、池化 Claude 会话或进程级重启。阶段 B 修复时同步更新缺陷断言，保留负对照和合法转述。
 
 ## 11. 设计依据与关联文档
 
