@@ -21,6 +21,7 @@
 ### 我想了解当前系统
 
 1. 看 [engineering/CURRENT_ARCHITECTURE.md](engineering/CURRENT_ARCHITECTURE.md)
+   - 多智能体世界的模块职责、状态隔离、决策追踪与开发计划见[目标架构提案](engineering/AGENT_WORLD_ARCHITECTURE.md)
 2. 兼容层、降级路径与风险看 [fallbacks.md](fallbacks.md)
 3. 再看 [engineering/DEVELOPMENT.md](engineering/DEVELOPMENT.md)
 4. 命令行调试看 [engineering/CLI.md](engineering/CLI.md)

@@ -12,6 +12,7 @@
 当前文档：
 
 - [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md)
+- [AGENT_WORLD_ARCHITECTURE.md](AGENT_WORLD_ARCHITECTURE.md) - 多智能体世界架构提案、模块边界与分阶段验收
 - [DEVELOPMENT.md](DEVELOPMENT.md)
 - [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md) - UE5.9 工程、沙盒生成、自动化测试和截图
 - [UNREAL_AI_NATIVE_WORKFLOW.md](UNREAL_AI_NATIVE_WORKFLOW.md) - UE 客户端的架构边界、AI-Native 开发规范与资产路线
@@ -32,4 +33,4 @@ world design 当前状态：
 
 - 已落地最小闭环：bundle 资产加载、runtime package、facts、最小 rule evaluator、最小 governance executor / consequences、timeline 解释链、agent 轻量摘要
 - 已落地最小经济与治理运营接口：governance ledger、cases / restrictions API、agent economic summary API
-- 尚未落地：结构化 `mental_state`、前端完整治理/经济运营视图、更完整的 reputation / economy / world evolution 扩展
+- 心智模型已有情绪与需求更新链。个人信念、前端完整治理与经济运营视图、社会演化仍待扩展
