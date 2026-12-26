@@ -101,13 +101,15 @@ class IsolatedTickRunner:
 
         # ── 清晨边界：在 agent 决策前先执行 Planner，使当日第一个 tick 即可用新计划 ──
         planner_started_at = perf_counter()
-        planner_plans = await self.day_boundary_coordinator.run_planner_if_needed(
-            run_id=run_id,
-            tick_no=loaded.run.current_tick,
-            world=loaded.world,
-            engine=engine,
-            agent_runtime=self.agent_runtime,
-        )
+        planner_plans = {}
+        if intents is None:
+            planner_plans = await self.day_boundary_coordinator.run_planner_if_needed(
+                run_id=run_id,
+                tick_no=loaded.run.current_tick,
+                world=loaded.world,
+                engine=engine,
+                agent_runtime=self.agent_runtime,
+            )
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=planner_boundary duration_ms=%s "
             "planner_plan_count=%s",
@@ -142,7 +144,10 @@ class IsolatedTickRunner:
         )
 
         persist_started_at = perf_counter()
-        async with AsyncSession(engine, expire_on_commit=False) as write_session:
+        async with (
+            AsyncSession(engine, expire_on_commit=False) as write_session,
+            write_session.begin(),
+        ):
             if get_settings().dynamic_rule_auto_review_enabled and bool(
                 (loaded.run.metadata_json or {}).get("dynamic_rule_proposals_pending")
             ):
@@ -174,9 +179,6 @@ class IsolatedTickRunner:
                 directive_repo = DirectorDirectiveRepository(write_session)
                 await directive_repo.apply_results(run_id, result.tick_no, directive_results)
                 await directive_repo.expire_stale(run_id, result.tick_no)
-            # 无条件提交：update_state_from_events（subject_alert / mental_state）只 flush，
-            # 普通 tick 没有导演计划/指令结果时也必须提交，否则状态更新被静默回滚。
-            await write_session.commit()
         invalidate_world_reads(run_id)
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=persist_tick duration_ms=%s "

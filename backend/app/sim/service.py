@@ -28,8 +28,6 @@ from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.isolated_tick_runner import IsolatedTickRunner
 from app.sim.persistence import PersistenceManager
 from app.sim.runner import TickResult
-from app.sim.tick_persistence_coordinator import TickPersistenceCoordinator
-from app.sim.tick_event_writer import TickEventWriter
 from app.sim.tick_lock import acquire_run_tick_lock
 from app.sim.tick_orchestrator import TickOrchestrator
 from app.sim.world import WorldState
@@ -167,9 +165,6 @@ class SimulationService:
             agent_repo=self.agent_repo,
         )
 
-    def _build_tick_event_writer(self) -> TickEventWriter:
-        return TickEventWriter(self.session)
-
     async def run_tick(self, run_id: str, intents: list[ActionIntent] | None = None) -> TickResult:
         session = self._require_session_bound()
         engine = session.bind
@@ -248,12 +243,10 @@ class SimulationService:
                     ),
                 )
 
-                await self._persist_tick_writes(
-                    run_id=run_id,
-                    run=run,
-                    result=result,
-                    world=world,
+                persisted = await self._require_persistence().persist_tick_results(
+                    run_id, result, world, result.tick_no
                 )
+                await self._scenario.update_state_from_events(run_id, persisted)
                 await self._persist_director_control(
                     run_id=run_id,
                     tick_no=result.tick_no,
@@ -305,23 +298,6 @@ class SimulationService:
         repo = DirectorDirectiveRepository(session)
         await repo.apply_results(run_id, tick_no, results)
         await repo.expire_stale(run_id, tick_no)
-        await session.commit()
-        invalidate_world_reads(run_id)
-
-    async def _persist_tick_writes(
-        self,
-        *,
-        run_id: str,
-        run: SimulationRun,
-        result: TickResult,
-        world: WorldState,
-    ) -> None:
-        await TickPersistenceCoordinator(
-            self._require_session_bound(),
-            persistence=self._require_persistence(),
-            run_repo=self._require_run_repo(),
-            persist_tick_events=self._persist_tick_events,
-        ).persist(run_id=run_id, run=run, result=result, world=world)
 
     async def run_tick_isolated(
         self,
@@ -377,13 +353,6 @@ class SimulationService:
         )
         self._scenario = scenario
         return result
-
-    async def _persist_tick_events(self, run_id: str, result: TickResult) -> None:
-        await self._build_tick_event_writer().persist(
-            run_id=run_id,
-            result=result,
-            scenario=self._scenario,
-        )
 
     async def prepare_tick_intents(
         self,

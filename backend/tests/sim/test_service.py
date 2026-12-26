@@ -261,7 +261,7 @@ async def test_simulation_service_rolls_back_tick_writes_when_event_persistence_
     async def fail_tick_events(*_args, **_kwargs):
         raise RuntimeError("event persistence failed")
 
-    service._persist_tick_events = fail_tick_events
+    service._require_persistence().add_tick_events = fail_tick_events
 
     with pytest.raises(RuntimeError, match="event persistence failed"):
         await service.run_tick(
