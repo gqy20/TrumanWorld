@@ -1,5 +1,7 @@
 """Deterministic supporting-cast decisions, without a subject or director."""
 
+from datetime import datetime
+
 import pytest
 from sqlalchemy import select
 
@@ -14,9 +16,12 @@ from app.sim.memory_persistence import MemoryPersistence
 from app.sim.service import SimulationService
 from app.sim.social import (
     ACCEPT,
+    CONFIRM,
     DECLINE,
     INVITE,
+    REUNION,
     TEACH,
+    TOMORROW,
     VERIFY,
     WORK_ACCOUNT,
     WORK_RELAY,
@@ -276,9 +281,12 @@ async def test_model_cannot_publish_unsupported_claims(db_session, residents, mo
     assert not await db_session.scalar(select(Event).where(Event.event_type == "speech"))
 
 
-async def speak(session, tick, actor, peer, message, cid="pair", visibility="public"):
+async def speak(
+    session, tick, actor, peer, message, cid="pair", visibility="public", time=None, place=None
+):
     event = make_event(
         f"speech-{tick}",
+        location_id=place,
         run_id=RUN,
         event_type="speech",
         tick_no=tick,
@@ -287,9 +295,11 @@ async def speak(session, tick, actor, peer, message, cid="pair", visibility="pub
         visibility=visibility,
         payload={"conversation_id": cid, "participant_ids": [actor, peer], "message": message},
     )
+    if time:
+        event.world_time = datetime.fromisoformat(time)
     session.add(event)
     await session.flush()
-    await record_social_growth(session, RUN, [event])
+    await record_social_growth(session, RUN, [event], [f"{RUN}-plaza"])
     await session.flush()
     return event
 
@@ -306,7 +316,7 @@ async def test_strategy_trial_transfer_and_disabling(db_session, residents, monk
     for i, state in enumerate(["candidate", "trial", "enabled"]):
         await speak(db_session, 2 + i * 2, a, b, INVITE)
         reply = await speak(db_session, 3 + i * 2, b, a, ACCEPT)
-        await record_social_growth(db_session, RUN, [reply])
+        await record_social_growth(db_session, RUN, [reply], [])
         skill = invite_skill(await skills(a))
         assert skill["state"] == state and skill["attempts"] == skill["accepted"] == i + 1
         assert skill["source_event_id"] == reply.id
@@ -328,3 +338,90 @@ async def test_strategy_trial_transfer_and_disabling(db_session, residents, monk
     await speak(db_session, 13, a, b, INVITE)
     await speak(db_session, 14, b, a, DECLINE)
     assert invite_skill(await skills(a)) == skill
+
+
+@pytest.mark.asyncio
+async def test_evening_to_morning_walk(db_session, residents, client):
+    service, pair, _ = residents
+    run = await db_session.get(SimulationRun, RUN)
+    run.current_tick = 198
+    await db_session.commit()
+    for _ in range(3):
+        await service.run_tick(RUN)
+    plans = await latest_growth(db_session, RUN, list(pair))
+    assert all(
+        plans[p][0]["state"] == "open" and plans[p][0]["due"] == "2026-03-03" for p in pair
+    ), plans
+    db_session.expire_all()
+    service = SimulationService(db_session)
+    for _ in range(10):
+        await service.run_tick(RUN)
+        current = await latest_growth(db_session, RUN, list(pair))
+        if all(current[p][0]["state"] == "fulfilled" for p in pair):
+            break
+    events = list(
+        await db_session.scalars(
+            select(Event).where(Event.actor_agent_id.in_(pair)).order_by(Event.tick_no)
+        )
+    )
+    chain = [(e.tick_no, e.event_type, e.payload.get("message")) for e in events]
+    assert all(current[p][0]["state"] == "fulfilled" for p in pair), chain
+    for p in pair:
+        assert current[p][0]["related_agent_id"] in pair - {p}
+        assert current[p][0]["location_id"] == plans[p][0]["location_id"]
+    speeches = [e for e in events if e.event_type == "speech"]
+    assert len(speeches) == 4 and speeches[0].payload["message"] == choose("neighbor").message
+    assert speeches[2].world_time.date() < speeches[3].world_time.date()
+    assert [e.payload["message"] for e in speeches[1:]] == [
+        TOMORROW,
+        CONFIRM,
+        REUNION,
+    ]
+    departures = {
+        e.payload["movement_id"]: e.actor_agent_id for e in events if e.event_type == "move"
+    }
+    arrivals = await db_session.scalars(
+        select(Event).where(Event.run_id == RUN, Event.event_type == "move_arrived")
+    )
+    assert {
+        departures[e.payload["movement_id"]]
+        for e in arrivals
+        if e.payload["movement_id"] in departures
+        and e.location_id == plans[next(iter(pair))][0]["location_id"]
+        and speeches[2].tick_no < e.tick_no < speeches[3].tick_no
+    } == pair
+    public = (await client.get(f"/api/runs/{RUN}/world")).raise_for_status().json()
+    meeting = next(
+        e
+        for e in public["recent_events"]
+        if e["id"] == current[next(iter(pair))][0]["source_event_id"]
+    )
+    assert meeting["payload"]["message"] == REUNION
+    assert "growth" not in meeting["payload"]
+
+
+@pytest.mark.asyncio
+async def test_only_matching_public_meeting_closes_both_records(db_session, residents):
+    _, _, cafe = residents
+    a, b, c = [f"{RUN}-{name}" for name in ("alice", "neighbor", "bob")]
+    plaza = f"{RUN}-plaza"
+    evening = "2026-03-02T20:00"
+    morning = "2026-03-03T08:00"
+    await speak(db_session, 1, a, b, TOMORROW, time=evening)
+    await speak(db_session, 2, b, a, DECLINE, time=evening)
+    assert not await latest_growth(db_session, RUN, [a, b])
+    await speak(db_session, 3, a, b, TOMORROW, time=evening)
+    await speak(db_session, 4, b, a, CONFIRM, time=evening)
+    original = await latest_growth(db_session, RUN, [a, b])
+    assert all(original[p][0]["state"] == "open" for p in (a, b))
+    await speak(db_session, 5, b, a, REUNION, time=evening, place=plaza)
+    await speak(db_session, 6, b, c, REUNION, time=morning, place=plaza)
+    await speak(db_session, 7, b, a, REUNION, time=morning, place=cafe)
+    await speak(db_session, 8, b, a, REUNION, time=morning, place=plaza, visibility="private")
+    assert await latest_growth(db_session, RUN, [a, b, c]) == original
+    event = await speak(db_session, 9, b, a, REUNION, time=morning, place=plaza)
+    updated = await latest_growth(db_session, RUN, [a, b, c])
+    assert set(updated) == {a, b}
+    assert all(
+        updated[p][0]["source_event_id"] == event.id and not focus(updated[p]) for p in (a, b)
+    )

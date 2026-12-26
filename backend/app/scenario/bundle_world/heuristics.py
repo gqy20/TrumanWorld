@@ -4,7 +4,19 @@ from __future__ import annotations
 
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
-from app.sim.social import ACCEPT, DECLINE, INVITE, TEACH, invite_skill, work_message
+from app.sim.social import (
+    ACCEPT,
+    CONFIRM,
+    DECLINE,
+    INVITE,
+    REUNION,
+    TEACH,
+    TOMORROW,
+    invite_skill,
+    outing,
+    plaza_id,
+    work_message,
+)
 from app.sim.types import RuntimeWorldContext
 
 _HELLO = "嗨，刚好碰到你，聊两句吧。"
@@ -125,12 +137,28 @@ def build_bundle_world_decision(
     conversation = world.get("conversation_state") or {}
     relationship = world.get("nearby_relationship") or {}
     trust = relationship.get("trust", 0.0)
-    plaza = next(
-        (p for p in world.get("social_location_ids", []) if p == "plaza" or p.endswith("-plaza")),
-        None,
-    )
+    plaza = plaza_id(world.get("social_location_ids", []))
     available = plaza and plaza not in world.get("unavailable_location_ids", [])
     familiar = relationship.get("relationship_level") in ("family", "close_friend", "friend")
+    invitation = TOMORROW if world.get("hour", 0) >= 18 else INVITE
+    plan = outing(world.get("growth", []))
+    today = world.get("current_time", "")[:10]
+    pending = plan and plan["state"] == "open" and today <= plan["due"]
+    if autonomous and pending:
+        partner = plan["related_agent_id"]
+        if (
+            today == plan["due"]
+            and world.get("hour", 0) < 12
+            and available
+            and plaza == plan["location_id"]
+        ):
+            if current_location_id != plaza:
+                return RuntimeDecision(action_type="move", target_location_id=plaza)
+            if any(p["id"] == partner for p in world.get("location_occupants", [])):
+                return RuntimeDecision(action_type="talk", target_agent_id=partner, message=REUNION)
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+        if conversation.get("last_message_summary") == CONFIRM and nearby_agent_id == partner:
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
     if autonomous and nearby_agent_id:
         if conversation.get("last_message_summary") == DECLINE:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
@@ -146,6 +174,7 @@ def build_bundle_world_decision(
         if (
             not conversation
             and skill
+            and not pending
             and trust >= 0.4
             and available
             and plaza != current_location_id
@@ -159,7 +188,7 @@ def build_bundle_world_decision(
                 )
             if skill["state"] in ("trial", "enabled") and familiar:
                 return RuntimeDecision(
-                    action_type="talk", target_agent_id=nearby_agent_id, message=INVITE
+                    action_type="talk", target_agent_id=nearby_agent_id, message=invitation
                 )
         if (
             not conversation
@@ -186,12 +215,21 @@ def build_bundle_world_decision(
             if speaker and speaker != nearby_agent_id:
                 return RuntimeDecision(action_type="rest")
             if plaza and current_location_id != plaza:
-                if last == INVITE:
-                    message_hint = ACCEPT if available and pair and trust >= 0.4 else DECLINE
+                if last in (INVITE, TOMORROW):
+                    message_hint = (
+                        (CONFIRM if last == TOMORROW else ACCEPT)
+                        if available and pair and trust >= 0.4 and not pending
+                        else DECLINE
+                    )
                 elif (
-                    pair and last in (_HELLO, _QUESTION) and available and trust >= 0.4 and familiar
+                    pair
+                    and not pending
+                    and last in (_HELLO, _QUESTION)
+                    and available
+                    and trust >= 0.4
+                    and familiar
                 ):
-                    message_hint = INVITE
+                    message_hint = invitation
             elif plaza and current_location_id == plaza:
                 if last == _FOUNTAIN:
                     message_hint = _SPLASH

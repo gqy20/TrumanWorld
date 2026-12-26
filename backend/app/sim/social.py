@@ -6,6 +6,19 @@ INVITE = "挺好的。要不要去广场散散步？"
 DECLINE = "这次我就不去了，改天再约吧。"
 ACCEPT = "好啊，咱们在喷泉旁边碰头吧。"
 TEACH = "约熟人散步时，可以直接说去哪儿，也给对方留个拒绝的余地。"
+TOMORROW = "明天早上一起去广场散步，好吗？"
+CONFIRM = "好，明早在广场见。"
+REUNION = "早安！昨天约好一起散步，咱们出发吧。"
+
+
+def outing(rows):
+    return next((r for r in rows if r["kind"] == "outing"), None)
+
+
+def plaza_id(locations):
+    return next((p for p in sorted(locations) if p == "plaza" or p.endswith("-plaza")), None)
+
+
 INVITE_TOPIC = "invite_to_plaza"
 
 
