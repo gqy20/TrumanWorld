@@ -81,7 +81,7 @@ class HeuristicDecisionProvider(AgentDecisionProvider):
 
         if isinstance(goal, str) and goal.startswith("move:"):
             target_location_id = goal.split(":", 1)[1].strip()
-            if (
+            if target_location_id in world.get("unavailable_location_ids", []) or (
                 isinstance(known_location_ids, list)
                 and target_location_id not in known_location_ids
             ):

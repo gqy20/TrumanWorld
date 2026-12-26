@@ -65,12 +65,24 @@ async def build_agent_memory_cache(
         content = mem.content or ""
         if len(content) > MEMORY_CONTENT_PREVIEW_LIMIT:
             content = f"{content[:MEMORY_CONTENT_PREVIEW_LIMIT]}..."
+        metadata = mem.metadata_json or {}
+        evidence = {}
+        if metadata.get("perspective"):
+            evidence["perspective"] = metadata["perspective"]
+            if metadata["perspective"] == "heard":
+                evidence["belief_confidence"] = mem.belief_confidence
+        if metadata.get("work_account") and mem.source_event_id:
+            evidence.update(
+                work_account=metadata["work_account"], source_event_id=mem.source_event_id
+            )
         return {
             "id": mem.id,
             "content": content,
             "summary": mem.summary,
             "tick_no": mem.tick_no,
             "memory_type": mem.memory_type,
+            "event_type": metadata.get("event_type"),
+            **evidence,
             "memory_category": mem.memory_category,
             "importance": mem.importance,
             "event_importance": mem.event_importance,

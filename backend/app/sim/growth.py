@@ -15,7 +15,7 @@ STATES = {
     "issue": {"open", "resolved"},
     "experience": {"candidate", "discarded"},
 }
-CLOSED = {"withdrawn", "fulfilled", "cancelled", "resolved", "discarded"}
+CLOSED = {"withdrawn", "fulfilled", "cancelled", "resolved", "discarded", "disabled"}
 
 
 class Revision(BaseModel):

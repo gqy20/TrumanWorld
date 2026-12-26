@@ -591,7 +591,8 @@ def _inject_world_effects(
         context["unavailable_location_ids"] = sorted(unavailable)
     if current_location_effects:
         context["current_location_effects"] = current_location_effects
-        context["current_location_power_status"] = "off"
+        if any(effect["effect_type"] == "power_outage" for effect in current_location_effects):
+            context["current_location_power_status"] = "off"
 
 
 def _inject_world_rules_summary(

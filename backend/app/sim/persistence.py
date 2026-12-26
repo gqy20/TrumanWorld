@@ -11,14 +11,15 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sim.economic_persistence import EconomicPersistence
 from app.sim.dynamic_rules import DynamicRuleService
+from app.sim.economic_persistence import EconomicPersistence
 from app.sim.event_utils import build_event
-from app.sim.market_persistence import MarketPersistence
 from app.sim.governance_persistence import GovernancePersistence
+from app.sim.market_persistence import MarketPersistence
 from app.sim.memory_persistence import MemoryPersistence
 from app.sim.relationship_persistence import RelationshipPersistence
 from app.sim.runner import TickResult
+from app.sim.social_growth import record_social_growth
 from app.sim.world import WorldState
 from app.store.models import Event, Memory
 from app.store.repositories import (
@@ -130,6 +131,7 @@ class PersistenceManager:
             await self.persist_tick_economic_state(run_id, result, world)
             await self.persist_tick_memories(run_id, persisted)
             await self.persist_tick_relationships(run_id, persisted)
+            await record_social_growth(self.session, run_id, persisted, world.locations)
             return persisted
         return []
 

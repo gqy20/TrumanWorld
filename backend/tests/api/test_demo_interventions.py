@@ -2,6 +2,10 @@
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
+
+from app.director.service import DirectorEventService
+from app.store.models import Agent, DirectorMemory, Event, SimulationRun
 
 
 @pytest_asyncio.fixture
@@ -107,3 +111,89 @@ async def test_cafe_effect_blocks_then_releases_action(
             )
         else:
             assert any(row["action_type"] == action for row in result["accepted"])
+
+
+@pytest.mark.asyncio
+async def test_shutdown_receipt_failure_rolls_back_effect_and_plan(town, db_session, monkeypatch):
+    base, _, locations = town
+    run_id = base.split("/")[-1]
+    service = DirectorEventService(db_session)
+
+    async def fail(event):
+        raise RuntimeError("receipt failed")
+
+    monkeypatch.setattr(service.event_repo, "add", fail)
+    with pytest.raises(RuntimeError, match="receipt failed"):
+        await service.inject_event(
+            run_id=run_id, event_type="shutdown", location_id=locations["cafe"], payload={}
+        )
+    await db_session.rollback()
+    run = await db_session.get(SimulationRun, run_id)
+    assert not run.metadata_json.get("world_effects", {}).get("location_shutdowns")
+    assert not await db_session.scalar(select(DirectorMemory))
+    assert not await db_session.scalar(select(Event).where(Event.event_type == "director_shutdown"))
+
+
+@pytest.mark.asyncio
+async def test_shutdown_reconnect_and_autonomous_exit(client, town, db_session):
+    base, agents, locations = town
+    cafe = locations["cafe"]
+    resident = await db_session.get(Agent, agents["alice"])
+    resident.current_location_id = cafe
+    resident.home_location_id = locations["home"]
+    await db_session.commit()
+    body = {
+        "event_type": "shutdown",
+        "location_id": cafe,
+        "payload": {"duration_ticks": 2, "message": "临时关店"},
+    }
+
+    async def closed():
+        snapshot = (await client.get(base + "/world")).raise_for_status().json()
+        return next(p["closed_by_director"] for p in snapshot["locations"] if p["id"] == cafe)
+
+    for invalid in (0, -1, True, "bad", 1.5):
+        response = await client.post(
+            base + "/director/events", json={**body, "payload": {"duration_ticks": invalid}}
+        )
+        assert response.status_code == 422
+    assert (
+        await client.post(base + "/director/events", json={"event_type": "shutdown"})
+    ).status_code == 422
+    assert not await closed()
+    for _ in range(2):
+        receipt = (
+            (await client.post(base + "/director/events", json=body)).raise_for_status().json()
+        )
+        assert receipt["status"] == "queued"
+        assert await closed()
+        (await client.post(base + "/tick")).raise_for_status()
+        db_session.expire_all()
+    assert not await closed()
+    events = list(await db_session.scalars(select(Event)))
+    assert sum(e.event_type == "director_shutdown" for e in events) == 1
+    assert any(
+        e.actor_agent_id == agents["alice"]
+        and e.event_type == "move"
+        and e.payload["to_location_id"] == locations["home"]
+        for e in events
+    )
+    assert not any(
+        e.event_type == "move" and e.payload.get("to_location_id") == cafe for e in events
+    )
+    (await client.post(base + "/director/events", json=body)).raise_for_status()
+    assert await closed()
+
+
+@pytest.mark.asyncio
+async def test_busy_run_rejects_intervention_before_writing(client, town, db_session):
+    from app.sim.tick_lock import acquire_run_tick_lock
+
+    base, _, places = town
+    async with acquire_run_tick_lock(db_session.bind, base.split("/")[-1]):
+        response = await client.post(
+            base + "/director/events",
+            json={"event_type": "shutdown", "location_id": places["cafe"]},
+        )
+        assert response.status_code == 409
+    assert not await db_session.scalar(select(DirectorMemory))

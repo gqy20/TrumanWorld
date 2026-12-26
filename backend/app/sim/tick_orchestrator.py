@@ -21,6 +21,7 @@ from app.sim.action_resolver import ActionIntent, ActionResolver
 from app.sim.agent_snapshot_builder import build_agent_memory_cache, build_agent_recent_events
 from app.sim.llm_call_collector import LlmCallCollector
 from app.sim.runner import SimulationRunner, TickResult
+from app.sim.social import WORK_ACCOUNT, WORK_RELAY, work_message
 from app.sim.runtime_context_utils import (
     build_agent_world_context,
     extract_subject_alert_from_agent_data,
@@ -489,6 +490,25 @@ class TickOrchestrator:
         intent = self._apply_encounter_judgment(intent=intent, world_ctx=world_ctx)
         intent = self._apply_pending_reply_bias(intent=intent, world_ctx=world_ctx)
         intent = self._apply_conversation_state_guard(intent=intent, world_ctx=world_ctx)
+        if intent.action_type == "talk":
+            private_fields = {
+                "source_event_id",
+                "origin_event_id",
+                "memory_id",
+                "belief_confidence",
+                "perspective",
+                "work_account",
+            }
+            message = intent.payload.get("message")
+            if private_fields.intersection(intent.payload) or (
+                message in (WORK_ACCOUNT, WORK_RELAY)
+                and (
+                    not nearby_agent_id
+                    or intent.target_agent_id != nearby_agent_id
+                    or message != work_message(world_ctx, nearby_agent_id)
+                )
+            ):
+                intent = ActionIntent(agent_id=agent_id, action_type="rest")
         if runtime_ctx and runtime_ctx.report is not None:
             runtime_ctx.report["intent"] = intent.action_type
         return intent
@@ -542,7 +562,7 @@ class TickOrchestrator:
 
     @staticmethod
     def _apply_pending_reply_bias(intent: ActionIntent, world_ctx: dict) -> ActionIntent:
-        if intent.action_type != "rest":
+        if intent.action_type != "rest" or intent.payload.get("intent_source") == "social_pause":
             return intent
 
         pending_reply = world_ctx.get("pending_reply")

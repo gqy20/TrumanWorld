@@ -36,6 +36,7 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     known_location_ids: list[str]
     social_location_ids: list[str]
     unavailable_location_ids: list[str]
+    growth: list[dict[str, Any]]
     recent_memories: list[dict[str, Any]]
     home_location_id: str
     nearby_agent_id: str
@@ -45,6 +46,10 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     self_mental_state: dict[str, Any]
     subject_alert_score: float
     world_role: str
+    current_time: str
+    hour: int
+    location_occupants: list[dict[str, Any]]
+    current_tick: int
     tick_no: int
     tick_minutes: int
     world_time: str
