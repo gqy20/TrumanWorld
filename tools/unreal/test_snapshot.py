@@ -38,6 +38,12 @@ class SnapshotTest(unittest.TestCase):
         models.update({"street." + k: k for k in props})
         scene = project(self.source, self.map, models, self.characters)
         self.assertEqual(scene["street_props"], {k: k for k in props})
+        nature = ("pine", "blossom", "reef", "dunegrass")
+        models.update({"street." + k: k for k in nature})
+        self.assertEqual(set(project(self.source, self.map, models, self.characters)["street_props"]),
+                         set(props + nature))
+        del models["street.reef"]
+        self.assertNotIn("pine", project(self.source, self.map, models, self.characters)["street_props"])
         del models["street.car"]
         self.assertNotIn("street_props", project(self.source, self.map, models, self.characters))
         self.assertEqual(scene["roads"], self.plan()["roads"])

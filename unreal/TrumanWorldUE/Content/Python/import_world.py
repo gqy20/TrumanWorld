@@ -291,6 +291,9 @@ else:
     }
     import_group(buildings, keys, models)
     props = ("oak", "shrub", "lamp", "bench", "mailbox", "bike", "car")
+    nature = ("pine", "blossom", "reef", "dunegrass")
+    if all((OUT / "StreetProps" / k / "LOD2/pbr.json").is_file() for k in nature):
+        props += nature
     import_group(OUT / "StreetProps", {k: "street." + k for k in props}, models)
     pending = OUT / "models.tmp"
     pending.write_text(json.dumps(models, indent=2), encoding="utf-8")

@@ -268,8 +268,11 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         const FRow *Paths;
         if (!Data->TryGetObjectField(TEXT("street_props"), Paths))
             return false;
-        for (auto Key : {TEXT("oak"), TEXT("shrub"), TEXT("lamp"), TEXT("bench"),
-                         TEXT("mailbox"), TEXT("bike"), TEXT("car")})
+        TArray<FString> Keys = {TEXT("oak"), TEXT("shrub"), TEXT("lamp"), TEXT("bench"),
+                               TEXT("mailbox"), TEXT("bike"), TEXT("car")};
+        if ((*Paths)->HasField(TEXT("reef")))
+            Keys.Append({TEXT("reef"), TEXT("pine"), TEXT("blossom"), TEXT("dunegrass")});
+        for (const auto &Key : Keys)
         {
             FString Path;
             if (!(*Paths)->TryGetStringField(Key, Path))
@@ -281,6 +284,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         }
         UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_STREET_PROPS_READY count=%d"), Props.Num());
     }
+    const bool HasNature = Props.Contains(TEXT("reef"));
     auto PlaceProp = [&](const TCHAR *Key, FVector Pos, double Height, float Yaw) {
         auto *Mesh = Props.FindChecked(Key);
         const FBox Box = Mesh->GetBoundingBox();
@@ -337,12 +341,11 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         if (!Sand || !Paper || !Gold || !Ground || !Road || !Water || !Wood || !Garden || !Disc)
             return false;
         auto *Ocean = Paint(TEXT("DeepBlue"));
-        auto *Surf = Paint(TEXT("FoamBlue"));
         auto *Dune = Paint(TEXT("Dune"));
         auto *Boulder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-        if (!Ocean || !Surf || !Dune || !Boulder)
+        if (!Ocean || !Dune || !Boulder)
             return false;
-        Detail(Cube, Ocean, {0, 0, -108}, {80000, 80000, 10});
+        Detail(Cube, Ocean, {0, 0, -101}, {80000, 80000, 10});
         Detail(Cube, Wood, {300, 0, -63}, {3310, 4610, 86});
         Detail(Cube, Sand, {300, 0, -24}, {3330, 4630, 16});
         // Overlap shallow shelves to round off the four corners without changing the walkable banks.
@@ -355,18 +358,27 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 const int K = I + Seed;
                 const double Swell = 35 * FMath::Sin(K * 1.29) + 22 * FMath::Cos(K * 0.57);
                 const FVector Base = FVector(300, 0, 0) + Out * Offset + Along * (HalfLength * (2. * I / Steps - 1));
-                Detail(Disc, Water, Base + FVector(0, 0, -107), {1020, 1280 + 4 * Swell, 12}, Yaw);
-                Detail(Disc, Surf, Base + FVector(0, 0, -105), {860, 840 + 3 * Swell, 14}, Yaw);
-                Detail(Disc, Paper, Base + FVector(0, 0, -103), {665, 460 + 2 * Swell, 16}, Yaw);
                 Detail(Disc, Dune, Base + FVector(0, 0, -99), {650, 426 + 2 * Swell, 18}, Yaw);
                 Detail(Disc, Sand, Base + FVector(0, 0, -89), {640, 292 + 2 * Swell, 30}, Yaw);
-                for (int J = 0; J < 3; ++J)
+                if (HasNature)
                 {
-                    const FVector Ripple = Base + Out * (300 + J * 191 + Swell) + Along * (J * 76);
-                    Detail(Disc, J == 2 ? Surf : Paper, Ripple + FVector(0, 0, -97 - 2 * J),
-                           {52. + (K * 29 + J * 31) % 99, 10. + J * 2, 4}, Yaw);
+                    const double PierX = Out.Y > 0 ? -260 : 860;
+                    if (Out.Y != 0 && FMath::Abs(Base.X - PierX) < 245)
+                        continue;
+                    if (K % 3 == 0 || K % 7 == 1)
+                    {
+                        const FVector Reef = Base + Out * (223 + Swell * 1.4);
+                        PlaceProp(TEXT("reef"), Reef + FVector(0, 0, -110), 62 + K % 5 * 11, Yaw + K * 47);
+                    }
+                    if (K % 3 != 1)
+                    {
+                        const FVector Tuft = Base + Out * (54 + Swell * .45) + FVector(0, 0, -78);
+                        PlaceProp(TEXT("dunegrass"), Tuft, 36 + K % 4 * 6, Yaw + K * 37);
+                        if (K % 2 == 0)
+                            PlaceProp(TEXT("dunegrass"), Tuft + Along * 65 - Out * 16, 29, Yaw - K * 31);
+                    }
                 }
-                if (K % 4 == 0)
+                else if (K % 4 == 0)
                 {
                     const FVector Reef = Base + Out * (218 + Swell);
                     Detail(Disc, Paper, Reef + FVector(0, 0, -92), {157, 96, 8}, Yaw);
@@ -478,17 +490,6 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             const double Span = Scatter.FRandRange(34.f, 181.f);
             Detail(Disc, Clover, {X, Y, 0.03}, {Span, Span * 0.56, 0.24}, I * 41.f);
         }
-        for (int I = 0; I < 240; ++I)
-        {
-            const double X = Scatter.FRandRange(-5300.f, 7400.f);
-            const double Y = Scatter.FRandRange(-6100.f, 6100.f);
-            if (FMath::Abs(X - 300) < 2050 && FMath::Abs(Y) < 2750)
-                continue;
-            const double Width = Scatter.FRandRange(72.f, 330.f);
-            Detail(Disc, Water, {X, Y, -103}, {19, Width, 1}, 10);
-            if (I % 3 == 0)
-                Detail(Disc, Surf, {X + 34, Y - 41, -103}, {9, Width * 0.4, 1}, 10);
-        }
         for (int Side : {-1, 1})
         {
             for (const FVector &Plot : {FVector(-1090, 336, 160), FVector(-925, 1032, 32),
@@ -553,6 +554,16 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 const FVector Point(Town && I == 0 ? -1110 : -850 + 345 * I, Side * (1690 + 137 * (I % 2)), 0);
                 const double Scale = (200 + (I * 41) % 115) / Box.GetSize().Z;
                 const float Yaw = Side * I * 53.f;
+                if (HasNature)
+                {
+                    const int Kind = (I + 1 + Side) % 4;
+                    const TCHAR *Species = Kind == 0 ? TEXT("blossom") : Kind == 2 ? TEXT("oak") : TEXT("pine");
+                    const FVector Root = Point + FVector(34 * FMath::Sin(Yaw), 28 * FMath::Cos(Yaw), -3);
+                    PlaceProp(Species, Root, (Kind == 0 ? 217 : 252) + (I * 41) % 82, Yaw);
+                    if (I > 0 && Kind != 2)
+                        PlaceProp(TEXT("dunegrass"), Root + FVector(64, -Side * 47., 0), 40, Yaw + 135);
+                    continue;
+                }
                 auto *Tree = SpawnMesh(Oak, Point - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw);
                 Tree->SetActorScale3D(FVector(Scale));
             }
@@ -836,6 +847,11 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         {
             Fill->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.f));
             Fill->GetLightComponent()->SetSpecularScale(0.f);
+            auto &Post = Camera->GetCameraComponent()->PostProcessSettings;
+            Post.bOverride_ReflectionMethod = true;
+            Post.ReflectionMethod = EReflectionMethod::ScreenSpace;
+            Post.bOverride_ScreenSpaceReflectionMaxRoughness = true;
+            Post.ScreenSpaceReflectionMaxRoughness = 0.35f;
             FString Shot;
             FParse::Value(FCommandLine::Get(), TEXT("TWTownView="), Shot);
             Eye = FVector(-2420, 0, 3550);
@@ -851,6 +867,12 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             {
                 Eye = FVector(-900, 3110, 860);
                 View = (FVector(-200, 2130, 0) - Eye).Rotation();
+            }
+            else if (Shot == TEXT("Pier"))
+            {
+                Camera->GetCameraComponent()->SetFieldOfView(57.f);
+                Eye = FVector(-801, 3080, 215);
+                View = (FVector(-225, 2520, -50) - Eye).Rotation();
             }
             else if (Shot == TEXT("Lane"))
             {

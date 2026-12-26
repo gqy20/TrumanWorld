@@ -1,5 +1,6 @@
 #include "SandboxGameMode.h"
 #include "Camera/CameraActor.h"
+#include "Containers/Ticker.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -73,10 +74,45 @@ void ASandboxGameMode::StartPlay()
             if (GShaderCompilingManager)
                 GShaderCompilingManager->FinishAllCompilation();
 #endif
+            if (bSnapshot && FParse::Param(FCommandLine::Get(), TEXT("TWSequence")))
+            {
+                const FString Dir = EvidenceDir();
+                if (Dir.IsEmpty())
+                {
+                    FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+                    return;
+                }
+                FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+                    [Dir, Frame = -240](float) mutable {
+#if WITH_EDITOR
+                        // First visibility can queue additional material permutations after StartPlay.
+                        if (Frame == -30 && GShaderCompilingManager)
+                            GShaderCompilingManager->FinishAllCompilation();
+#endif
+                        if (FScreenshotRequest::IsScreenshotRequested())
+                            return true;
+                        if (Frame == 150)
+                        {
+                            UE_LOG(LogTrumanWorld, Display, TEXT("TW_SEQUENCE_DONE frames=150"));
+                            FGenericPlatformMisc::RequestExit(false);
+                            return false;
+                        }
+                        if (Frame >= 0)
+                            FScreenshotRequest::RequestScreenshot(
+                                Dir / FString::Printf(TEXT("Frame%03d.png"), Frame), false, false);
+                        ++Frame;
+                        return true;
+                    }));
+                return;
+            }
             FTimerHandle Timer;
             GetWorldTimerManager().SetTimer(
                 Timer,
                 [bSnapshot] {
+#if WITH_EDITOR
+                    if (GShaderCompilingManager)
+                        GShaderCompilingManager->FinishAllCompilation();
+#endif
                     FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([] {
                         UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_PROCESSED"));
                         FGenericPlatformMisc::RequestExit(false);

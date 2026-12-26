@@ -5,15 +5,19 @@
 更新环境代码后需执行下方的 `build` 和 `import`，后者会生成新材质。住宅庭院、后街、滨水步道和沙滩与剧情建筑共用正式地图。用以下命令在同一快照上取景。
 
 ```powershell
-foreach ($view in "Island", "Garden", "Coast", "Lane") {
+foreach ($view in "Island", "Garden", "Coast", "Pier", "Lane") {
     uv run --project backend --no-sync python tools/unreal/ue.py snapshot --studio-cast --town-view $view
     if ($LASTEXITCODE) { throw "Snapshot failed for $view" }
 }
 ```
 
-`Island` 是全镇默认机位，另三个机位依次检查庭院、海岸和后街。已有模型且只需要刷新新增配色时，也可用 UE Python Commandlet 运行 `Content/Python/studio_preview.py -TWTownPalette`。室内剖面的 `--lod-run` 使用单独机位。
+`Island` 是全镇默认机位，另四个机位依次检查庭院、海岸、栈桥倒影和后街。已有模型且只需要刷新材质时，也可用 UE Python Commandlet 运行 `Content/Python/studio_preview.py -TWTownPalette`。室内剖面的 `--lod-run` 使用单独机位。
 
-后街五栋建筑和两处市场摊位属于布景，不创建剧情地点。花圃按建筑包围盒摆放，潮线、水面反光和草斑使用固定布局，便于同机位对比。没有模拟潮汐或动态水体。若修改叙事地图，复核后街、摊位与栈台的位置。
+后街五栋建筑和两处市场摊位属于布景，不创建剧情地点。植被、草斑和礁石按固定规则分布。若修改叙事地图，复核后街、摊位与栈台的位置。
+
+海面使用时间驱动的交叉波纹法线、向岸推进的泡沫和 ±2.4 cm 整体水位起伏。相机启用屏幕空间反射，屏幕外或被遮挡的物体无法完整倒映。没有流体碰撞或浮力。改变岛屿尺寸时，同步更新 `studio_preview.py` 中的岸线距离函数。
+
+复用快照启动参数时加上 `-TWCapture -TWSequence -UseFixedTimeStep -FPS=30` 可在证据目录输出 150 帧 `Frame%03d.png`，替代单张 Snapshot.png。使用独立运行目录，避免覆盖已有证据。
 
 ## 地表与日照
 
@@ -54,7 +58,7 @@ Blender 从原始网格独立生成三档，目标上限为 32,000、12,000、4,
 
 ## 绿化和街道设施
 
-国内 Studio 单图生成，2K GLB，底部中心轴点，每件 60 分，共 420 分。[原始模型与扣费记录](../../../art/tripo/narrative_world/street) 按文件名关联任务 ID 和 SHA-256。下表面数为单个模型，不含场景中重复摆放的实例。
+国内 Studio 单图生成，2K GLB，底部中心轴点，每件 60 分。首批七件 420 分，海岸四件 240 分。[原始模型与扣费记录](../../../art/tripo/narrative_world/street) 按文件名关联任务 ID 和 SHA-256。下表面数为单个模型，不含场景中重复摆放的实例。
 
 | ImageGen 参考图 | 原始 | LOD0 | LOD1 | LOD2 |
 |---|---:|---:|---:|---:|
@@ -65,6 +69,10 @@ Blender 从原始网格独立生成三档，目标上限为 32,000、12,000、4,
 | [邮箱](mailbox.png) | 98,920 | 6,000 | 2,400 | 800 |
 | [自行车](bike.png) | 99,684 | 22,000 | 11,000 | 5,000 |
 | [汽车](car.png) | 95,274 | 24,000 | 10,000 | 3,500 |
+| [海岸松](pine.png) | 97,452 | 14,000 | 5,200 | 1,600 |
+| [花树](blossom.png) | 99,340 | 14,000 | 5,200 | 1,600 |
+| [层岩礁石](reef.png) | 99,836 | 9,000 | 3,200 | 950 |
+| [滨海花草](dunegrass.png) | 99,604 | 7,000 | 2,700 | 848 |
 
 在上面的 import 步骤之前运行以下命令。替换源文件时同步核对 studio.json，避免错误关联任务。
 
@@ -72,4 +80,4 @@ Blender 从原始网格独立生成三档，目标上限为 32,000、12,000、4,
 uv run --project backend --no-sync python scripts/assets/blender/build_street_lods.py art/tripo/narrative_world/street --props
 ```
 
-UE 将三档模型挂接结果写入 `Saved/Automation/StreetProps/ue-lods.json`。七件齐备后，全镇模式启用新街景，旧清单仍可使用原有树带和花坛。用 `town_review.py -TWStudioCast` 生成 StudioStreet 和 Promenade 两个独立对照场景。车和自行车是静态道具，装饰网格不参与寻路碰撞。
+UE 将三档模型挂接结果写入 `Saved/Automation/StreetProps/ue-lods.json`。七件齐备后启用街景，新增四件齐备后切换混合树带和海岸。旧清单仍可使用原有树带和花坛。用 `town_review.py -TWStudioCast` 生成 StudioStreet 和 Promenade 两个独立对照场景。装饰网格不参与寻路碰撞。

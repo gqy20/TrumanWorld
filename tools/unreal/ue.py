@@ -816,7 +816,7 @@ def main():
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
     parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用六位 Studio 居民")
-    parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane"),
+    parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier"),
                         help="snapshot: 全岛、住宅、海岸或后街")
     parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")
     parser.add_argument("--portrait", action="store_true", help="live: 近景跟拍 Alice 样板")

@@ -220,6 +220,9 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
             scene["garden_mesh"] = models["garden.lantern"]
             props = ("oak", "shrub", "lamp", "bench", "mailbox", "bike", "car")
             if all("street." + key in models for key in props):
+                nature = ("pine", "blossom", "reef", "dunegrass")
+                if all("street." + key in models for key in nature):
+                    props += nature
                 scene["street_props"] = {key: models["street." + key] for key in props}
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)

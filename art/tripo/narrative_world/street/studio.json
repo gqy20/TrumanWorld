@@ -33,5 +33,25 @@
     "task": "c1a891a9-2b78-40b3-bd43-a1592199e074",
     "credits": 60,
     "sha256": "470510559e8ee872181825a85fa7adb6cff5b57afc5a7ee96cedaa12bd85c09e"
+  },
+  "dunegrass": {
+    "task": "7f32d894-aa58-4009-ad73-93de271f9283",
+    "credits": 60,
+    "sha256": "1e704738a1c0b52cce31fa61145628aecbfb6a46ae6456eaef5cf0ca61aacdfb"
+  },
+  "pine": {
+    "task": "247293e8-b2b8-4892-bc32-a6481b37bcee",
+    "credits": 60,
+    "sha256": "ebb273054baeebde4ecc5911dc2d39ec1c165cb7d0f8c721de3fc6f9ae413f41"
+  },
+  "reef": {
+    "task": "d392a47b-16d3-450d-8b02-5fb182a4656d",
+    "credits": 60,
+    "sha256": "239cb8fe0285b234a20717d751c8433bc72dd61143b6fa007b3c18a6010ad047"
+  },
+  "blossom": {
+    "task": "a4bee06c-d53c-4c68-9eb3-0a349bc19848",
+    "credits": 60,
+    "sha256": "bfdb81b9376429bd5d8f2765fdcac8ab3fea1d116a4bb42eda4fce034f015c03"
   }
 }
