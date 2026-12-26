@@ -472,6 +472,25 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AgentGrowth(Base):
+    """Private, append-only revisions of one resident's subjective knowledge."""
+
+    __tablename__ = "agent_growth"
+    __table_args__ = (
+        Index("ix_growth_revision", "run_id", "agent_id", "kind", "topic", "tick_no", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id"), nullable=False)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False)
+    tick_no: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))
+    topic: Mapped[str] = mapped_column(String(64))
+    source_event_id: Mapped[str] = mapped_column(ForeignKey("events.id"))
+    previous_id: Mapped[str | None] = mapped_column(String(36))
+    details: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class LlmCall(Base):
     """LLM 调用记录 - 统计 token 消耗和费用"""
 

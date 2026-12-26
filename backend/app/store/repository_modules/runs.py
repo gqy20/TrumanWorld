@@ -1,6 +1,7 @@
 from __future__ import annotations
 # ruff: noqa: F403,F405
 
+from app.store.models import AgentGrowth
 from app.store.repository_modules._common import *
 
 
@@ -89,6 +90,7 @@ class RunRepository:
         await self.session.execute(
             delete(AgentEconomicState).where(AgentEconomicState.run_id == run_id)
         )
+        await self.session.execute(delete(AgentGrowth).where(AgentGrowth.run_id == run_id))
         await self.session.execute(delete(Memory).where(Memory.run_id == run_id))
         await self.session.execute(delete(DirectorMemory).where(DirectorMemory.run_id == run_id))
         await self.session.execute(delete(Event).where(Event.run_id == run_id))
