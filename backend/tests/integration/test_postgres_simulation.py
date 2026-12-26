@@ -55,7 +55,7 @@ def _admin_url() -> str:
 
 
 @pytest_asyncio.fixture
-async def postgres_session():
+async def postgres_session(archive_inserted_test_runs):
     db_name = f"trumanworld_it_{uuid4().hex[:8]}"
     admin_url = make_url(_admin_url())
     app_url = admin_url.set(database=db_name)
