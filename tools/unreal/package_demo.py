@@ -216,6 +216,7 @@ def parse_args(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("build")
+    commands.add_parser("release")
     game = commands.add_parser("launch")
     game.add_argument("--package", type=Path, default=ARCHIVE / "Windows")
     mode = game.add_mutually_exclusive_group()
@@ -257,7 +258,7 @@ def parse_args(args=None):
         "--duration", type=int, default=0, help="Offscreen Live seconds and exit"
     )
     opts = parser.parse_args(args)
-    if opts.action == "build":
+    if opts.action != "launch":
         return opts
     if opts.allow_control and not (opts.run_id and opts.director and local_api(opts.api)):
         parser.error("--allow-control requires --run-id, --director and http://127.0.0.1:PORT/api")
@@ -290,6 +291,10 @@ def main():
     opts = parse_args()
     if opts.action == "build":
         build()
+    elif opts.action == "release":
+        from stage_client import portable
+
+        portable(ARCHIVE / "Windows")
     else:
         launch(opts)
 

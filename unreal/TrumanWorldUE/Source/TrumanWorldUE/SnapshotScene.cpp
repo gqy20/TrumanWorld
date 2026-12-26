@@ -29,6 +29,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 #include "DynamicRHI.h"
+#include "RenderUtils.h"
 #include "RHIStats.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -42,6 +43,28 @@ DEFINE_LOG_CATEGORY_STATIC(LogTrumanReplay, Log, All);
 namespace
 {
 using FRow = TSharedPtr<FJsonObject>;
+
+bool BindResidentMesh(USkeletalMeshComponent *Component, USkeletalMesh *Mesh)
+{
+    Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Component->SetSkeletalMeshAsset(Mesh);
+    if (GUsingNullRHI)
+        return true;
+    const auto Platform = GetFeatureLevelShaderPlatform(Component->GetWorld()->GetFeatureLevel());
+    const int32 Lods = Component->GetNumLODs();
+    int32 Cached = 0;
+    for (int32 Lod = 0; Lod < Lods; ++Lod)
+        Cached += Component->IsSkinCacheAllowed(Lod, Component->GetWorld()->GetFeatureLevel()) ? 1 : 0;
+    const bool Inline = AreInlineSkinningShadersEnabled(Platform);
+    UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_SKIN_PATH mesh=%s lods=%d cached=%d inline=%d morphs=%d"),
+           *Mesh->GetName(), Lods, Cached, Inline, Mesh->GetMorphTargets().Num());
+    if (Inline || !IsGPUSkinCacheAvailable(Platform) || Lods == 0 || Cached != Lods)
+    {
+        UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_SKIN_UNAVAILABLE mesh=%s reason=check_cooked_skin_cache"), *Mesh->GetName());
+        return false;
+    }
+    return true;
+}
 
 bool ReadPoint(const FRow &Row, const TCHAR *Key, FVector &Point)
 {
@@ -976,8 +999,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 Pos, FRotator(0, Row->GetNumberField(TEXT("yaw")), 0));
             auto *Component = Avatar->GetSkeletalMeshComponent();
             // 回放依赖确定位置：关闭碰撞避免外力扰动。
-            Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Component->SetSkeletalMeshAsset(Mesh);
+            if (!BindResidentMesh(Component, Mesh))
+                return false;
             Component->PlayAnimation(Clip, true);
             bool Seated = false;
             if (Row->TryGetBoolField(TEXT("seated"), Seated) && Seated)
@@ -1536,8 +1559,8 @@ bool ASandboxGameMode::ConsumeLive()
             if (!Avatar)
                 return false;
             Avatar->Tags.Add(FName(*Pair.Key));
-            Avatar->GetSkeletalMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Avatar->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Meshes[Pair.Key]);
+            if (!BindResidentMesh(Avatar->GetSkeletalMeshComponent(), Meshes[Pair.Key]))
+                return false;
             Slot = Avatar;
         }
         auto *Component = Slot->GetSkeletalMeshComponent();

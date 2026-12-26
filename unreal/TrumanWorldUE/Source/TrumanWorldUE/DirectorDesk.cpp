@@ -10,9 +10,18 @@
 #include "GameFramework/PlayerController.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
+#include "SceneView.h"
+#include "Containers/StringConv.h"
 
 namespace
 {
+float DeskScale(const FVector2D &Size)
+{
+    return FMath::Min(Size.X / 1040., Size.Y / 630.);
+}
+
 struct FDeskPlace
 {
     const TCHAR *Asset, *Room, *Title;
@@ -76,17 +85,20 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         return Layer;
     const auto *Town = D->Town.Get();
     const FVector2D Size = G.GetLocalSize();
-    const float S = FMath::Min(Size.X / 1120., Size.Y / 630.);
+    const float S = DeskScale(Size);
     if (S <= 0)
         return Layer;
     const float W = Size.X / S, H = Size.Y / S;
+    const float FontScale = S * G.GetAccumulatedLayoutTransform().GetScale();
+    if (FontScale <= 0)
+        return Layer;
     const FLinearColor Ink(.009f, .046f, .056f, .96f), Teal(.022f, .105f, .117f), Gold(1, .64f, .092f),
         Paper(1, .943f, .81f), White(1, .985f, .923f), Muted(.58f, .78f, .76f), Mint(.22f, .87f, .58f);
     static const FSlateRoundedBoxBrush Round(FLinearColor::White, 10.f);
     static const FSlateRoundedBoxBrush Pill(FLinearColor::White);
     const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     auto Geo = [&](float X, float Y, float B, float A) {
-        return G.ToPaintGeometry(FVector2f(B * S, A * S), FSlateLayoutTransform(FVector2f(X * S, Y * S)));
+        return G.ToPaintGeometry(FVector2f(B, A), FSlateLayoutTransform(S, FVector2f(X * S, Y * S)));
     };
     auto Box = [&](float X, float Y, float B, float A, FLinearColor C, bool Oval = false) {
         FSlateDrawElement::MakeBox(Out, ++Layer, Geo(X, Y, B, A), Oval ? &Pill : &Round, ESlateDrawEffect::None,
@@ -94,29 +106,36 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     };
     auto Text = [&](float X, float Y, float B, float A, FString Str, FLinearColor C, float Pt = 11,
                     bool Center = false) {
-        auto Font = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), FMath::Max(8, FMath::RoundToInt(Pt * S)));
-        FVector2D Extent = Measure->Measure(Str, Font);
-        if (Extent.X > B * S)
+        if (Str.IsEmpty())
+            return;
+        const auto Font = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), Pt);
+        FVector2D Extent = Measure->Measure(Str, Font, FontScale);
+        if (Extent.X > B * FontScale)
         {
-            while (Str.Len() && Measure->Measure(Str + TEXT("…"), Font).X > B * S)
-                Str.LeftChopInline(1);
+            const int32 Width = FMath::FloorToInt(B * FontScale - Measure->Measure(TEXT("…"), Font, FontScale).X);
+            if (Width < 0)
+                return;
+            int32 Count = Measure->FindLastWholeCharacterIndexBeforeOffset(Str, Font, Width, FontScale) + 1;
+            if (Count && StringConv::IsHighSurrogate(Str[Count - 1]))
+                --Count;
+            Str.LeftInline(Count, EAllowShrinking::No);
             Str += TEXT("…");
-            Extent = Measure->Measure(Str, Font);
+            Extent = Measure->Measure(Str, Font, FontScale);
         }
         FSlateDrawElement::MakeText(
-            Out, ++Layer, Geo(X + (Center ? (B - Extent.X / S) * .5f : 0), Y + (A - Extent.Y / S) * .5f, B, A),
+            Out, ++Layer, Geo(X + (Center ? (B - Extent.X / FontScale) * .5f : 0), Y + (A - Extent.Y / FontScale) * .5f, B, A),
             Str, Font, ESlateDrawEffect::None, C);
     };
     bool WorldTargets = true;
     auto Area = [&](float X, float Y, float B, float A, EAction Action = EAction::Block, int32 Index = 0,
                     FString Id = {}) {
         FBox2D R(FVector2D(X * S, Y * S), FVector2D((X + B) * S, (Y + A) * S));
-        Targets.Add({R, Action, Index, Id, WorldTargets});
+        Targets.Add({R, Action, Index, MoveTemp(Id), WorldTargets});
         return R.IsInsideOrOn(Pointer);
     };
     auto Button = [&](float X, float Y, float B, float A, const FString &Title, EAction Action, bool On = false,
                       int32 I = 0, FString Id = {}) {
-        const bool Hover = Area(X, Y, B, A, Action, I, Id);
+        const bool Hover = Area(X, Y, B, A, Action, I, MoveTemp(Id));
         Box(X, Y, B, A, On ? Gold : Hover ? FLinearColor(.05f, .21f, .22f) : Teal, true);
         Text(X, Y, B, A, Title, On ? Ink : White, 11, true);
     };
@@ -127,8 +146,15 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     };
     int32 VX, VY;
     PC->GetViewportSize(VX, VY);
+    // All markers in this paint share the same camera and constrained viewport.
+    FSceneViewProjectionData View;
+    const auto *Player = PC->GetLocalPlayer();
+    const bool HasView = VX > 0 && VY > 0 && Player && Player->ViewportClient &&
+                         Player->GetProjectionData(Player->ViewportClient->Viewport, View);
+    const FMatrix Projection = HasView ? View.ComputeViewProjectionMatrix() : FMatrix::Identity;
     auto Project = [&](const FVector &World, FVector2D &P) {
-        if (VX <= 0 || VY <= 0 || !PC->ProjectWorldLocationToScreen(World, P))
+        if (!HasView || !FSceneView::ProjectWorldToScreen(World, View.GetConstrainedViewRect(), Projection, P) ||
+            !PC->PostProcessWorldToScreen(World, P, false))
             return false;
         P = FVector2D(P.X * W / VX, P.Y * H / VY);
         return P.X > 0 && P.X < W && P.Y > 0 && P.Y < H;
@@ -159,8 +185,10 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
             const bool Hover = Area(P.X - 44, P.Y - 33, 88, 69, EAction::Room, I);
             if (Hover || Panel == EAction::Places)
             {
-                Box(P.X - 49, P.Y - 33, 98, 26, Gold, true);
-                Text(P.X - 49, P.Y - 33, 98, 26, PlaceName(I), Ink, 10, true);
+                const float Left = FMath::Clamp(float(P.X) - 49, 0.f, W - 98);
+                const float Top = FMath::Max(float(P.Y) - 33, 0.f);
+                Box(Left, Top, 98, 26, Gold, true);
+                Text(Left, Top, 98, 26, PlaceName(I), Ink, 10, true);
             }
             Box(P.X - 4, P.Y - 4, 8, 8, Gold, true);
         }
@@ -180,8 +208,10 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         const bool Current = I == D->Selected && (D->Mode == 3 || D->Mode == 4 || D->Mode == 5);
         if (Hover || Current)
         {
-            Box(Head.X - 41, Head.Y - 34, 82, 24, Gold, true);
-            Text(Head.X - 41, Head.Y - 34, 82, 24, DisplayName(D->CastList[I].Id), Ink, 10, true);
+            const float Left = FMath::Clamp(float(Head.X) - 41, 0.f, W - 82);
+            const float Top = FMath::Max(float(Head.Y) - 34, 0.f);
+            Box(Left, Top, 82, 24, Gold, true);
+            Text(Left, Top, 82, 24, DisplayName(D->CastList[I].Id), Ink, 10, true);
         }
         else if (Wide && D->CastList.Num() <= 12)
             Box(Head.X - 3, Head.Y - 7, 6, 6, Mint, true);
@@ -233,7 +263,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     Card(W - 269, 16, 124, 42);
     Button(W - 264, 21, 114, 32, TEXT("导演工作台"), EAction::Workbench, Panel == EAction::Workbench);
     Button(W - 132, 21, 109, 32, TEXT("操作指南  ?"), EAction::Help, Panel == EAction::Help);
-    const float Y = H - 65, X = W / 2 - 241;
+    const float Y = H - 65, X = FMath::Max(285.f, W / 2 - 241);
     Card(X, Y, 482, 47);
     for (int32 I = 1; I <= 8; ++I)
         Button(X + 6 + (I - 1) * 59, Y + 6, 56, 35, DeskLenses[I], EAction::Lens, D->Mode == I, I);
@@ -247,17 +277,18 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     Button(222, NY + 7, 39, 29, News ? TEXT("−") : TEXT("+"), EAction::News);
     if (News)
     {
-        TArray<FString> Rows;
         if (Live && !D->StoryLines.IsEmpty())
-            Rows = D->StoryLines;
+        {
+            const int32 Start = FMath::Max(0, D->StoryLines.Num() - 3);
+            for (int32 I = 0; Start + I < D->StoryLines.Num(); ++I)
+                Text(32, NY + 42 + 24 * I, 225, 23, D->StoryLines[Start + I], I ? Muted : White, 10);
+        }
         else if (D->CastList.IsValidIndex(D->Selected))
         {
             const auto &R = D->CastList[D->Selected];
-            Rows.Add(DisplayName(R.Id) + TEXT("   /   ") + Label(R.Action));
-            Rows.Add(Live ? TEXT("暂无公开动态") : TEXT("快照仅供观察，世界未推进"));
+            Text(32, NY + 42, 225, 23, DisplayName(R.Id) + TEXT("   /   ") + Label(R.Action), White, 10);
+            Text(32, NY + 66, 225, 23, Live ? TEXT("暂无公开动态") : TEXT("快照仅供观察，世界未推进"), Muted, 10);
         }
-        for (int32 I = 0; I < 3 && I < Rows.Num(); ++I)
-            Text(32, NY + 42 + 24 * I, 225, 23, Rows[FMath::Max(0, Rows.Num() - 3) + I], I ? Muted : White, 10);
     }
 #include "DirectorDetails.inl"
     if (Panel == EAction::Workbench)
@@ -457,7 +488,7 @@ FReply UDirectorDesk::NativeOnMouseButtonDown(const FGeometry &G, const FPointer
 FReply UDirectorDesk::NativeOnMouseMove(const FGeometry &G, const FPointerEvent &Event)
 {
     const FVector2D Next = G.AbsoluteToLocal(Event.GetScreenSpacePosition());
-    const FVector2D Delta = Next - Pointer;
+    const FVector2D Delta = (Next - Pointer) / FMath::Max(.01f, DeskScale(G.GetLocalSize()));
     Pointer = Next;
     auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
     if (Drag.IsValid() && !Delta.IsNearlyZero() && D && D->Camera.IsValid() && D->Town.IsValid() &&

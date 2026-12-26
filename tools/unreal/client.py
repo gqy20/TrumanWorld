@@ -1,5 +1,7 @@
 """Standalone Win64 launcher. Only the packaged game writes session evidence."""
 
+import hashlib
+import json
 import os
 import shutil
 import sys
@@ -12,6 +14,35 @@ from uuid import UUID
 import package_demo as demo
 
 ROOT = Path(__file__).resolve().parents[3]
+RELEASE = "Release.json"
+
+
+def checksum(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def version(files):
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def verify(root):
+    root = root.resolve()
+    release = demo.read(root / RELEASE)
+    files = release["files"]
+    if "Launch.cmd" not in files or version(files) != release["version"]:
+        raise ValueError("Invalid release manifest")
+    for name, expected in files.items():
+        path = root / name
+        if (
+            path.resolve() != path
+            or not path.is_relative_to(root)
+            or path.relative_to(root).as_posix() != name
+            or not path.is_file()
+            or checksum(path) != expected
+        ):
+            raise ValueError(f"Missing or damaged release file: {name}")
+    return files
 
 
 def options(mode, api, run_id):
@@ -45,23 +76,11 @@ def install(source, programs, menu):
     programs.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=programs) as folder:
         staging = Path(folder)
-        for name in ("Client", "Engine", "TrumanWorldUE"):
-            shutil.copytree(
-                source / name,
-                staging / name,
-                ignore=shutil.ignore_patterns("*.pdb", "Saved"),
-            )
-        for name in (
-            "Launch.cmd",
-            "StartDemo.cmd",
-            "Director.cmd",
-            "TrumanWorldUE.exe",
-            "scene.json",
-            "bridge.json",
-            "NOTICES.txt",
-        ):
-            if name != "NOTICES.txt" or (source / name).exists():
-                shutil.copy2(source / name, staging)
+        for name in (*verify(source), RELEASE):
+            dest = staging / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / name, dest)
+        verify(staging)
         staging.rename(target)
     menu.mkdir(parents=True, exist_ok=True)
     with shortcut.open("x", encoding="ascii") as out:
@@ -76,7 +95,8 @@ def window(check=False):
     app = tk.Tk()
     if check:
         app.withdraw()
-    app.title("Truman World  ·  海湾小镇")
+    build = demo.read(ROOT / RELEASE)["version"]
+    app.title(f"Truman World  ·  海湾小镇  ·  {build}")
     app.resizable(False, False)
     panel = ttk.Frame(app, padding=(30, 22))
     panel.pack()
@@ -172,6 +192,7 @@ if __name__ == "__main__":
         )
     else:
         if "--check" in sys.argv:
+            verify(ROOT)
             if not (ROOT / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe").is_file():
                 raise FileNotFoundError("Missing game binary")
             demo.read(ROOT / "scene.json")

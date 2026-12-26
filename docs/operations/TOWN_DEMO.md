@@ -186,6 +186,31 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 
 双击 `dist/UE-Demo/Windows/Launch.cmd` 打开图形启动器，可选离线演示、自由导演或 Live。Live 填写后端 API 根地址（默认 `http://127.0.0.1:18080/api`）和已有运行 UUID，连接参数不落盘。发行目录内有独立 Python、Tk、只读地图与桥接脚本，目标电脑无需安装开发环境。启动器可打开本机运行日志目录。
 
+### Win64 便携包和冷启动验证
+
+P3.6 本机复测使用 RTX 4060 Laptop、D3D12 SM5、Win64 Development。旧运行 `7da49218253b475083c9e6321c7f01de` 在第 4 帧触发 `FMorphVertexBufferPool::GetReadingIndex` 断言。切换蒙皮路径后，在调整超宽屏相机前完成以下 1080p 基准。六次启动均记录了六名居民，每人四档缓存 LOD、六个表情目标。
+
+| 镜头 | 启动次数 | 导演就绪（秒） | 各轮帧间隔中位数（毫秒） | 最差一轮 P95（毫秒） |
+| --- | ---: | ---: | ---: | ---: |
+| Office | 3 | 5.50–8.63 | 8.11–8.19 | 9.61 |
+| Island | 3 | 6.17–6.77 | 7.51–7.59 | 9.20 |
+
+相机调整后，1920 × 810、1280 × 960、960 × 540 均通过 `TW_DESK_CHECK_OK`。最终包 `17cb758c3e11` 解压校验后离线启动成功，Live 运行 `807674d81dec4e6b88df7bca56053e5f` 通过控制检查，到第 9 步结束，无路径阻塞。日志仍有一条 `PerfToolset.CsvProfilerToolset` 注册警告。其他显卡和全新系统待复测。
+
+修改过着色器设置后必须重新执行完整的 `build`。构建成功后在仓库根目录执行以下命令。
+
+```powershell
+uv run --project backend --frozen python tools/unreal/package_demo.py release
+uv run --project backend --frozen python tools/unreal/director_benchmark.py --runs 3 --view Office
+uv run --project backend --frozen python tools/unreal/director_benchmark.py --runs 3 --view Island
+```
+
+发行脚本依据 UAT 清单和已烘焙资源收集文件，重新放入随包启动器，生成 `dist/UE-Demo/TrumanWorld-Win64-<指纹>.zip` 和 `.zip.sha256`。版本指纹来自文件内容，与 Git 提交号独立。收包后可用 `Get-FileHash -Algorithm SHA256` 对照文件摘要，完整解压后在 TrumanWorld 目录双击 `Check.cmd` 校验清单。启动器标题显示内容版本，安装会校验源目录和安装副本。文件摘要用于检查损坏，不能代替对发布者身份的验证。
+
+UE 5.9 的 `SkeletalRenderGPUSkin.cpp` 在使用内联蒙皮的桌面渲染路径上会开启表情顶点双缓冲。旧版崩溃堆栈显示读取了尚未更新的首个缓冲区。项目使用 `r.SkinCache.CompileShaders=2`，只编译计算蒙皮缓存路径，保留表情和 LOD。快照和 Live 用同一入口绑定骨骼模型。每名居民的 `TW_SKIN_PATH` 应有 `inline=0`、`lods=cached` 且至少一档。出现 `TW_SKIN_UNAVAILABLE` 时先核对硬件、RHI、配置和烘焙包是否一致。不要混装旧版资源。
+
+每轮基准新建游戏进程，保留操作系统、驱动和着色器缓存。计时从启动进程到 `TW_DESK_READY`，不等同于首帧呈现。离屏 1920 × 1080 预热 240 帧后采 360 帧，记录帧间隔和可用的 GPU 时间。批次 JSON 和每轮目录位于 `build/automation/TrumanWorldUE/Saved/Automation/runs`。可附加 `--live <已成功结束的 Live 目录>`，从独立的 Live 会话读取 HTTP 时延，不能把该时延当成单步仿真 CPU 时间。截图为采样后的场景底图，界面另用导演检查验证。
+
 可直接从完整目录运行，也可用 `Install.cmd` 安装到 `%LOCALAPPDATA%\Programs\TrumanWorld` 并添加开始菜单入口。同名目录或入口已存在时会停止，请先核对旧安装。安装不复制调试符号和 Saved。缺少 VC++ 运行库时先安装包中 Engine/Extras/Redist 下的 x64 运行库。分发前保留随包许可证并核对素材授权。
 
 以下命令按需单独运行。默认包路径可用 `--package` 指向另一份完整的 Windows 目录。
@@ -243,7 +268,7 @@ uv run --project backend --frozen python tools/unreal/package_demo.py launch --d
 
 本机 P3.4 / P3.5 验收使用 Win64 Development 1920 × 1080，运行 ID 为 `1b7aab9e3b6c4905abbd179508f94dce`。第 1 步关闭咖啡馆，第 2 步暂停并撤销，推进到第 3 步仍暂停，第 4 步以 2 倍速继续，时间线显示 22 条公开事件。六条指令均收到受理回执，运行至第 6 步，无路线阻塞。此次干预记录没有可核实的居民反应，拒绝与离场证据另由后端测试覆盖。
 
-修复暂停时倍速写入未刷新世界缓存后，复测 `9c9d31d86d9c42258511ef77ab5753f3` 到第 10 步。UE 收到倍速回执后 202 毫秒读到同一步的 2 倍速快照。该数值仅为本次测量。另一次启动在首条指令前触发骨骼渲染断言，见[路线图](../engineering/roadmap.md)。
+修复暂停时倍速写入未刷新世界缓存后，复测 `9c9d31d86d9c42258511ef77ab5753f3` 到第 10 步。UE 收到倍速回执后 202 毫秒读到同一步的 2 倍速快照。该数值仅为本次测量。另一次启动在首条指令前触发骨骼渲染断言，见[冷启动验证](#win64-便携包和冷启动验证)。
 
 本机 P3.3 复验记录：编辑器 1600 × 900 使用 `p33b`，完成 Alice → 街角咖啡馆 → Alice 的点击检查和离线只读检查。Win64 Development 1920 × 1080 使用 `ad563357238a44b5915a3a40f4ce834e`，第 1 步提交咖啡馆关闭两步，第 2 步确认地点已关闭。截图为运行目录的 `Closed.png`。本地更新了程序、快照与 Python 桥接，沿用已烘焙资源。
 

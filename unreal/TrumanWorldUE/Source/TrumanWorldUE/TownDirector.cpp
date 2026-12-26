@@ -720,6 +720,17 @@ void ATownDirector::Advance()
 
 void ATownDirector::Frame()
 {
+    if (!Script)
+    {
+        // Expand the spare axis instead of cropping the subject or drawing camera bars.
+        int32 Width = 0, Height = 0;
+        GetOwningPlayerController()->GetViewportSize(Width, Height);
+        auto *View = Camera->GetCameraComponent();
+        View->SetConstraintAspectRatio(false);
+        View->bOverrideAspectRatioAxisConstraint = true;
+        View->SetAspectRatioAxisConstraint(Width > Height * View->AspectRatio ?
+                                          AspectRatio_MaintainYFOV : AspectRatio_MaintainXFOV);
+    }
     const bool CafeIncident = Mode == 8 && LiveLens == 7 && Town->ActiveInterior() != TEXT("Cafe");
     if (!Town->ActiveInterior().IsEmpty() && !CafeIncident)
     {

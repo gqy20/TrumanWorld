@@ -4,6 +4,7 @@
 #include "../TownDirector.h"
 #include "../SandboxGameMode.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -59,20 +60,54 @@ void UDirectorDesk::CheckControls()
                     FScreenshotRequest::RequestScreenshot(Folder / Name, true, false);
                 };
                 bool Ok = D && D->Town.IsValid() && !Folder.IsEmpty() && !Targets.IsEmpty();
+                // Verify the same DPI conversion used by real mouse input on every painted panel.
+                const FVector2D Size = G.GetLocalSize();
+                for (const auto &T : Targets)
+                {
+                    if (T.World)
+                        continue;
+                    const auto Center = T.Rect.GetCenter();
+                    const auto Point = G.AbsoluteToLocal(G.LocalToAbsolute(Center));
+                    if (T.Rect.Min.X < 0 || T.Rect.Min.Y < 0 || T.Rect.Max.X > Size.X || T.Rect.Max.Y > Size.Y ||
+                        (T.Action != EAction::Block && Hit(Point) != &T))
+                    {
+                        UE_LOG(LogTemp, Error, TEXT("TW_DESK_BOUNDS_FAILED step=%d index=%d action=%d"), Step,
+                               T.Index, int32(T.Action));
+                        Ok = false;
+                        break;
+                    }
+                }
                 if (Ok)
                 {
                     switch (Step)
                     {
                     case 0:
+                        Ok = D->Camera.IsValid() && !D->Camera->GetCameraComponent()->bConstrainAspectRatio;
+                        UE_LOG(LogTemp, Display, TEXT("TW_DESK_LAYOUT width=%.1f height=%.1f dpi=%.3f"),
+                               Size.X, Size.Y, G.GetAccumulatedLayoutTransform().GetScale());
                         Capture(TEXT("Overview.png"));
                         break;
                     case 1:
                         Ok = Click(EAction::People) && Panel == EAction::People && D->Mode == 1;
                         break;
-                    case 2:
-                        Ok = Click(EAction::Resident) && D->Mode == 3 && D->Selected == 0 &&
+                    case 2: {
+                        const auto *Row = Targets.FindByPredicate([](const FTarget &T) {
+                            return !T.World && T.Action == EAction::Resident && T.Index == 0;
+                        });
+                        if (!Row)
+                        {
+                            Ok = false;
+                            break;
+                        }
+                        const auto Point = Row->Rect.GetCenter();
+                        const float Zoom = D->Zoom;
+                        NativeOnMouseWheel(G, Input(Point, EKeys::MouseScrollUp, 1));
+                        NativeOnMouseButtonDown(G, Input(Point, EKeys::MiddleMouseButton));
+                        Ok = Zoom == D->Zoom && !Drag.IsValid() && Click(EAction::Resident) &&
+                             D->Mode == 3 && D->Selected == 0 &&
                              Panel == EAction::Resident && SelectedId == D->CastList[0].Id;
                         break;
+                    }
                     case 3:
                         Capture(TEXT("Follow.png"));
                         break;

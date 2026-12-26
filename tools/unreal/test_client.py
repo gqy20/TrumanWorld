@@ -1,8 +1,12 @@
+import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import client
+import stage_client
 
 
 class ClientTest(unittest.TestCase):
@@ -54,10 +58,59 @@ class ClientTest(unittest.TestCase):
             target = programs / "TrumanWorld"
             self.assertFalse(target.exists())
             (source / "bridge.json").touch()
+            files = {
+                p.name: client.checksum(p)
+                for p in source.iterdir()
+                if p.is_file() and not p.name.startswith(".")
+            }
+            (source / client.RELEASE).write_text(
+                json.dumps({"version": client.version(files), "files": files})
+            )
+            (source / "bridge.json").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "bridge.json"):
+                client.install(source, programs, menu)
+            self.assertFalse(target.exists())
+            (source / "bridge.json").write_bytes(b"")
             client.install(source, programs, menu)
+            self.assertEqual(client.verify(target), files)
             self.assertTrue((target / "Launch.cmd").is_file())
             self.assertIn("Launch.cmd", (menu / "Truman World.cmd").read_text())
             for name in (".env", "TrumanWorldUE/debug.pdb", "TrumanWorldUE/Saved"):
                 self.assertFalse((target / name).exists())
             with self.assertRaises(FileExistsError):
                 client.install(source, programs, menu)
+
+    def test_portable_contains_only_staged_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "Windows"
+            root.mkdir()
+            (root / "Launch.cmd").write_bytes(b"demo")
+            (root / ".env").write_bytes(b"private")
+            files = {"Launch.cmd": client.checksum(root / "Launch.cmd")}
+            (root / client.RELEASE).write_text(
+                json.dumps({"version": client.version(files), "files": files})
+            )
+            with patch("stage_client.stage_client"):
+                archive = stage_client.portable(root)
+            with zipfile.ZipFile(archive) as z:
+                self.assertEqual(
+                    z.namelist(), ["TrumanWorld/Launch.cmd", "TrumanWorld/Release.json"]
+                )
+            self.assertEqual(
+                archive.with_suffix(".zip.sha256").read_text().split()[0],
+                client.checksum(archive),
+            )
+
+    def test_manifest_cannot_install_outside_staging_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Launch.cmd").touch()
+            files = {
+                "Launch.cmd": client.checksum(root / "Launch.cmd"),
+                "../outside": "",
+            }
+            (root / client.RELEASE).write_text(
+                json.dumps({"version": client.version(files), "files": files})
+            )
+            with self.assertRaisesRegex(ValueError, "outside"):
+                client.verify(root)
