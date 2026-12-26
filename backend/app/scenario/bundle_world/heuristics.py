@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.agent.goals import rank_goals
+from app.agent.replanning import replan
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
 from app.sim.social import (
@@ -10,7 +11,6 @@ from app.sim.social import (
     CONFIRM,
     DECLINE,
     INVITE,
-    REUNION,
     TEACH,
     TOMORROW,
     invite_skill,
@@ -156,21 +156,8 @@ def build_bundle_world_decision(
     plan = outing(world.get("growth", []))
     today = world.get("current_time", "")[:10]
     pending = plan and plan["state"] == "open" and today <= plan["due"]
-    if autonomous and pending:
-        partner = plan["related_agent_id"]
-        if (
-            today == plan["due"]
-            and world.get("hour", 0) < 12
-            and available
-            and plaza == plan["location_id"]
-        ):
-            if current_location_id != plaza:
-                return RuntimeDecision(action_type="move", target_location_id=plaza)
-            if any(p["id"] == partner for p in world.get("location_occupants", [])):
-                return RuntimeDecision(action_type="talk", target_agent_id=partner, message=REUNION)
-            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
-        if conversation.get("last_message_summary") == CONFIRM and nearby_agent_id == partner:
-            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+    if autonomous and (choice := replan(world, nearby_agent_id)):
+        return choice
     if autonomous and nearby_agent_id:
         if conversation.get("last_message_summary") == DECLINE:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
