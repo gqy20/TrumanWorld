@@ -328,6 +328,8 @@ bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
     return true;
 }
 
+static FVector StreetEdge(FVector Requested, const TArray<FBox> &Footprints);
+
 void ASandboxGameMode::ClearTownLanding(FVector &Position) const
 {
     if (!Interiors)
@@ -344,7 +346,12 @@ void ASandboxGameMode::ClearTownLanding(FVector &Position) const
         }
     }
     // A neighbouring facade may also cover an approach point outside the landing itself.
-    const FVector Requested = Position;
+    Position = StreetEdge(Position, Footprints);
+}
+
+static FVector StreetEdge(FVector Requested, const TArray<FBox> &Footprints)
+{
+    FVector Position = Requested;
     double Best = DBL_MAX;
     for (const FBox &Box : Footprints)
     {
@@ -356,14 +363,34 @@ void ASandboxGameMode::ClearTownLanding(FVector &Position) const
                                     FVector(Requested.X, Box.Max.Y + 1, Requested.Z)})
         {
             const double Distance = FVector::DistSquared2D(Edge, Requested);
-            if (Distance < Best && !Footprints.ContainsByPredicate(
-                [&](const FBox &Other) { return Other.IsInsideOrOnXY(Edge); }))
+            if (Distance < Best && !Footprints.ContainsByPredicate([&](const FBox &Other) {
+                if (Other.IsInsideOrOnXY(Edge))
+                    return true;
+                FVector A(Requested.X, Requested.Y, 0), B(Edge.X, Edge.Y, 0);
+                return !Other.IsInsideOrOnXY(A) && FMath::LineBoxIntersection(Other, A, B, B - A);
+            }))
             {
                 Position = Edge;
                 Best = Distance;
             }
         }
     }
+    return Position;
+}
+
+bool ResidentStreetRoute(FVector Start, FVector End, const TArray<FBox> &Obstacles,
+                         TArray<FVector> &Route, bool PorchGoal)
+{
+    // A new snapshot can interrupt a porch crossing inside a neighbouring facade's clearance.
+    const FVector A = StreetEdge(Start, Obstacles);
+    const FVector B = PorchGoal ? StreetEdge(End, Obstacles) : End;
+    if (!ResidentRoute(A, B, Obstacles, Route))
+        return false;
+    if (!A.Equals(Start))
+        Route.Add(A);
+    if (!B.Equals(End))
+        Route.Insert(End, 0);
+    return true;
 }
 
 void ASandboxGameMode::StreetBarriers(FVector Start, const FVector &Goal, TArray<FBox> &Out) const
@@ -491,12 +518,14 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         const FVector StreetEnd = To ? To->Porch() : Goal;
         TArray<FBox> Street;
         StreetBarriers(StreetStart, StreetEnd, Street);
-        // Neighbouring facades hidden by the cutaway can overlap its porch.
-        Street.RemoveAll([&](const FBox &B) {
-            return (From && B.IsInsideOrOnXY(StreetStart)) || (To && B.IsInsideOrOnXY(StreetEnd));
-        });
-        if (!Append(StreetStart, StreetEnd, View, Street, To ? TEXT("to_porch") : TEXT("to_street")))
+        TArray<FVector> Leg;
+        if (ResidentStreetRoute(StreetStart, StreetEnd, Street, Leg, To != nullptr))
+            Path.Insert(Leg, 0);
+        else
         {
+            UE_LOG(LogTownInteriors, Warning, TEXT("TW_ROOM_BLOCKED id=%s view=%s slot=%s entering=%d leg=%s %s"),
+                   *Id, *View, *Mark, Inside, To ? TEXT("to_porch") : TEXT("to_street"),
+                   *DescribeRouteFailure(StreetStart, StreetEnd, Street));
             Partial = From != nullptr;
             Valid = Partial;
             Goal = StreetStart;

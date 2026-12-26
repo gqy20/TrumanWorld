@@ -70,4 +70,6 @@ class UResidentMotion : public UAnimInstance
 };
 
 bool ResidentRoute(FVector Start, FVector End, const TArray<FBox> &Obstacles, TArray<FVector> &Route);
+bool ResidentStreetRoute(FVector Start, FVector End, const TArray<FBox> &Obstacles,
+                         TArray<FVector> &Route, bool PorchGoal = false);
 FString DescribeRouteFailure(FVector Start, FVector Goal, const TArray<FBox> &Obstacles);

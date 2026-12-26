@@ -99,6 +99,8 @@ def stage_client(root):
     for name in (
         "client",
         "package_demo",
+        "device_check",
+        "director_benchmark",
         "ue",
         "catalog",
         "replay",
@@ -127,6 +129,13 @@ def stage_client(root):
             + ("pause\n" if name == "Check" else ""),
             encoding="ascii",
         )
+    names.add("DeviceCheck.cmd")
+    (root / "DeviceCheck.cmd").write_text(
+        '@echo off\n"%~dp0Client\\Python\\python.exe" -EsSB '
+        '"%~dp0Client\\tools\\unreal\\device_check.py" %*\n'
+        'set "result=%errorlevel%"\nif "%~1"=="" pause\nexit /b %result%\n',
+        encoding="ascii",
+    )
     files = {name: client.checksum(root / name) for name in sorted(names)}
     (root / client.RELEASE).write_text(
         json.dumps({"version": client.version(files), "files": files}, indent=2),

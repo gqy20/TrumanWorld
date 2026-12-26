@@ -81,7 +81,7 @@ def startup(folder):
     return dict(desk_ready_ms=round(elapsed * 1000, 2), skins=skins)
 
 
-def measure(root, user, folder, view):
+def measure(root, user, folder, view, *, adapter=None):
     folder.mkdir(parents=True)
     ue.RUN, ue.CURRENT = folder, "director_benchmark"
     ue.event("run.start", view=view)
@@ -107,6 +107,8 @@ def measure(root, user, folder, view):
         "-TWTour",
         f"-TWTownView={view}",
     ]
+    if adapter is not None:
+        args.append(f"-graphicsadapter={adapter}")
     markers = ["TW_DESK_READY", "TW_SNAPSHOT_READY", "TW_TOUR_DONE samples=360 saved=1"]
     if view != "Island":
         markers.append(f"TW_INTERIOR_READY view={view} ")

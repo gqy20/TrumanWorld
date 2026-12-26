@@ -47,6 +47,16 @@ class LiveFixture(unittest.TestCase):
 
 
 class LiveTest(LiveFixture):
+    def test_only_local_world_reads_have_a_tick_to_respond(self):
+        self.poll()
+        self.bridge.connection.assert_called_once_with("localhost", timeout=3)
+        sock = self.bridge.connection.return_value.sock
+        sock.settimeout.assert_called_once_with(7)
+        sock.reset_mock()
+        self.bridge.local_world = False
+        self.poll()
+        sock.settimeout.assert_not_called()
+
     def test_history_can_be_read_without_enabling_commands(self):
         self.bridge.read_history = Mock()
         self.poll()
@@ -111,6 +121,14 @@ class LiveTest(LiveFixture):
             "live.received", "live.published", "live.ack_timeout",
         ])
         self.assertTrue(events[0].kwargs["request_id_match"])
+        self.assertEqual(
+            events[1].kwargs["residents"],
+            {
+                item["id"]: {k: item[k] for k in ("intent", "location_id", "interaction_id")}
+                for item in frame["items"] if item["kind"] == "agent"
+            },
+        )
+        self.assertNotIn("not-for-rendering", str(events))
         for event in events:
             self.assertEqual(event.kwargs["request_id"], frame["request_id"])
             self.assertEqual(event.kwargs["simulation_run_id"], self.bridge.run)

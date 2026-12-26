@@ -331,6 +331,7 @@ class Live:
             else http.client.HTTPConnection
         )
         self.host = url.netloc
+        self.local_world = url.hostname in {"127.0.0.1", "localhost", "::1"}
         self.run = str(uuid.UUID(run))
         self.path = f"{url.path.rstrip('/')}/runs/{self.run}/world"
         self.folder = folder
@@ -464,6 +465,9 @@ class Live:
         stage = "request"
         try:
             conn.request("GET", self.path, headers={"X-Request-ID": request_id})
+            # Local SQLite simulation can hold a world read for part of its 7 s tick.
+            if self.local_world and conn.sock is not None:
+                conn.sock.settimeout(7)
             response = conn.getresponse()
             fields["http_status"] = response.status
             echoed = response.getheader("X-Request-ID")
@@ -497,6 +501,8 @@ class Live:
             self.event(
                 "live.disconnected",
                 **fields,
+                stage=stage,
+                elapsed_ms=round((time.monotonic() - now) * 1000),
                 consecutive_failures=self.failures,
                 snapshot_age_ms=round((time.monotonic() - self.last_success) * 1000),
                 reason=str(exc),
@@ -541,4 +547,15 @@ class Live:
         self.reconnects += int(recovering)
         self.last = scene
         self.failures = 0
-        self.event("live.published", **fields, tick=scene["tick"])
+        self.event(
+            "live.published",
+            **fields,
+            tick=scene["tick"],
+            residents={
+                item["id"]: {
+                    key: item[key] for key in ("intent", "interaction_id", "location_id")
+                }
+                for item in scene["items"]
+                if item["kind"] == "agent"
+            },
+        )

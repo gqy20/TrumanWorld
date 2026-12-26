@@ -10,6 +10,13 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_process_memory(self):
+        import os
+
+        self.assertGreater(ue.process_memory(os.getpid())["working_mb"], 0)
+        with patch.dict(sys.modules, psutil=None):
+            self.assertEqual(ue.process_memory(os.getpid()), {})
+
     def test_director_command_preserves_correlation_and_duration(self):
         fields = ue.diagnostic("TW_ORDER_SENT request_id=abc event_type=shutdown duration=2 tick=9")
         self.assertEqual(fields["request_id"], "abc")

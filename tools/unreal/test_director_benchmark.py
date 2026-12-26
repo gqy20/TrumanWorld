@@ -13,6 +13,19 @@ class BenchmarkTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
+    def test_explicit_zero_adapter_is_forwarded(self):
+        (self.folder / "scene.json").write_text("{}")
+        with (
+            patch.object(bench.ue, "RUN", None),
+            patch.object(bench.ue, "CURRENT", ""),
+            patch.object(bench.ue, "execute", side_effect=RuntimeError) as execute,
+            self.assertRaises(RuntimeError),
+        ):
+            bench.measure(
+                self.folder, self.folder, self.folder / "test", "Island", adapter=0
+            )
+        self.assertIn("-graphicsadapter=0", execute.call_args.args[1])
+
     def test_failed_boot_does_not_hide_later_evidence_or_pass_the_batch(self):
         (self.folder / "scene.json").write_text("{}")
         failures = [subprocess.TimeoutExpired("test", 180), RuntimeError("crash")]

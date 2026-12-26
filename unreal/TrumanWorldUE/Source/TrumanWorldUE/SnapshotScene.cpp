@@ -1153,8 +1153,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     RHIGetTextureMemoryStats(Stats);
                     const auto Memory = FPlatformMemory::GetStats();
                     UE_LOG(LogTrumanSnapshot, Display,
-                        TEXT("TW_TOWN_HEALTH seconds=%.2f rss_mib=%.1f texture_mib=%.1f resident_assets=%d"),
-                        Now, Memory.UsedPhysical / 1048576.,
+                        TEXT("TW_TOWN_HEALTH seconds=%.2f frames=%llu rss_mib=%.1f texture_mib=%.1f resident_assets=%d"),
+                        Now, static_cast<unsigned long long>(GFrameCounter), Memory.UsedPhysical / 1048576.,
                         (Stats.StreamingMemorySize + Stats.NonStreamingMemorySize) / 1048576., ResidentAssets.Num());
                     NextSample = Now + 10.;
                 }
@@ -1634,7 +1634,7 @@ bool ASandboxGameMode::ConsumeLive()
                 Start.Z = Motion->GroundZ;
             auto &Barriers = Motion->Barriers;
             StreetBarriers(Start, Goal, Barriers);
-            Run->Blocked = !ResidentRoute(Start, Goal, Barriers, Motion->Route);
+            Run->Blocked = !ResidentStreetRoute(Start, Goal, Barriers, Motion->Route);
             if (Run->Blocked)
             {
                 UE_LOG(LogTrumanSnapshot, Warning, TEXT("TW_PATH_BLOCKED id=%s location_id=%s intent=%s %s"),

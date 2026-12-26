@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from contextlib import closing
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from test_live import LiveFixture
 from workbench import Workbench, verify_workbench
@@ -83,6 +83,25 @@ class WorkbenchTest(LiveFixture):
         self.conn.getresponse.side_effect = TimeoutError()
         self.assertEqual(self.send(), "unknown")
         self.assertEqual(self.send(), "unknown")
+        self.conn.request.assert_called_once()
+
+    @patch("workbench.time.sleep")
+    def test_busy_tick_retries_only_confirmed_rejection(self, sleep):
+        busy = Mock(status=409)
+        busy.read.return_value = b'{"code":"RUN_TICK_IN_PROGRESS"}'
+        self.conn.getresponse.side_effect = [busy, self.response]
+        self.assertEqual(self.send(), "accepted")
+        self.assertEqual(self.send(), "accepted")
+        sleep.assert_called_once_with(0.25)
+        self.assertEqual(self.conn.request.call_count, 2)
+        self.assertEqual(*self.conn.request.call_args_list)
+
+    @patch("workbench.time.sleep")
+    def test_other_conflict_never_retried(self, sleep):
+        self.response.status = 409
+        self.response.read.return_value = b'{"code":"OTHER"}'
+        self.assertEqual(self.send(), "rejected")
+        sleep.assert_not_called()
         self.conn.request.assert_called_once()
 
     def test_restart_reuses_receipts_and_does_not_repeat_inflight_requests(self):

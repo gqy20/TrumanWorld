@@ -38,6 +38,20 @@ bool FSandboxTest::RunTest(const FString& Parameters)
         .Contains(TEXT("reason=goal_obstructed bounds_min=")));
     TestTrue(TEXT("Identify blocked origin"), DescribeRouteFailure(FVector::ZeroVector, Goal, Table)
         .Contains(TEXT("reason=start_obstructed")));
+    TArray<FVector> StreetPath;
+    const FVector Interrupted(1155.473, 1107.437, .138), Plaza(0, 70, 0);
+    const TArray<FBox> Facade = {FBox(FVector(646, 785.92, -1), FVector(1160.987, 1450.08, 1))};
+    TestTrue(TEXT("Retarget after Office exit"), ResidentStreetRoute(Interrupted, Plaza, Facade, StreetPath));
+    TestTrue(TEXT("Exit on nearest edge"), StreetPath.Num() >= 3 && StreetPath.Last().Equals(FVector(1161.987,1107.437,.138), .001));
+    while (StreetPath.Num() > 1)
+    {
+        FVector A = StreetPath.Pop(), B = StreetPath.Last();
+        A.Z = B.Z = 0;
+        TestFalse(TEXT("Stay outside facade"), FMath::LineBoxIntersection(Facade[0], A, B, B-A));
+    }
+    TestFalse(TEXT("Reject obstructed street goal"), ResidentStreetRoute(Plaza, Interrupted, Facade, StreetPath));
+    TestTrue(TEXT("Allow final porch crossing"), ResidentStreetRoute(Plaza, Interrupted, Facade, StreetPath, true)
+        && StreetPath.Num() >= 3 && StreetPath[0].Equals(Interrupted));
     TestTrue(TEXT("No stale path"), Route.IsEmpty());
     TArray<FResidentPeer> Peers = {{FVector(67,0,0), FVector::ForwardVector}};
     TestTrue(TEXT("Queue behind leader"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).IsNearlyZero());

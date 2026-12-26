@@ -186,6 +186,38 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 
 双击 `dist/UE-Demo/Windows/Launch.cmd` 打开图形启动器，可选离线演示、自由导演或 Live。Live 填写后端 API 根地址（默认 `http://127.0.0.1:18080/api`）和已有运行 UUID，连接参数不落盘。发行目录内有独立 Python、Tk、只读地图与桥接脚本，目标电脑无需安装开发环境。启动器可打开本机运行日志目录。
 
+### Demo 整体验收
+
+2026-12-27 本机 Win64 Development 验收使用三个独立进程，每轮运行约一小时。证据目录为 `build/automation/TrumanWorldUE/Saved/Automation/runs/<运行 ID>`。
+
+| 运行 ID | 实测秒数 | 结果 |
+| --- | ---: | --- |
+| `fa0e4a7d635f4fe28540fa447f5a123f` | 3611.059 | 未通过。第 95 步起 Truman 离开办公室时被邻楼边界困住，共 304 条重复阻塞、一次额外读取超时 |
+| `236a815ff605408bbcb23a29189eb363` | 3611.164 | 寻路修复后零阻塞、410 帧确认，仍有一次额外超时，恢复后继续到第 576 步 |
+| `a7b4ce89f8d847b9bc4512ccb48ef82b` | 3611.046 | 包 `71abb17f2332` 通过。第 580 步结束，413 帧发布、应用和确认一致。两次注入的 503 后恢复，无额外断连、阻塞或错误 |
+
+最终轮六人均完成动作和动画切换。按交互去重后，工作 100、移动 114、交谈 145、倾听 191、喝咖啡 36、休息 1109。最大推进间隔 11.625 秒。3227 次成功轮询中位数 34 毫秒、P95 为 486 毫秒、最慢 2108 毫秒，本轮未触及原 3 秒时限。355 个窗口的平均帧间隔中位数 8.342 毫秒、P95 为 12.726 毫秒。进程私有内存每十分钟中位数依次为 2335.9、2463.5、2464.6、2477.2、2508.7、2522.4 MiB。仍需长时重复场景检查增量来源。日志有一条已知的性能工具注册警告。
+
+同包串行实测 D3D12 SM5，Intel Arc Graphics 驱动 32.0.101.8243，帧间隔中位数 29.34 毫秒、P95 为 32.81 毫秒（`8bc5bf2ac7a54b1d9e1656cbdf36fb91`）。RTX 4060 Laptop 驱动 621.14，分别为 7.52 和 8.79 毫秒（`11f595e20045483abc31546e71ee88f5`）。初版在同时运行 Live 时 Intel 退出超过 180 秒，保留为并发风险。独立控制测试 `5d811fe35c1a4399afcbe1b46c609d87` 完成停业、暂停、取消、单步、两倍速和恢复。409 冲突重试另有单元测试。
+
+**设备复测**　完整解压后先运行 `Check.cmd`，再双击 `DeviceCheck.cmd`。多显卡电脑在 PowerShell 运行 `.\DeviceCheck.cmd --adapter 0`，根据 UE 枚举编号逐块测试，编号因机器而异。关闭其他 UE 实例后串行测试。脚本使用包内 Python，核对发行清单、实际 D3D12 设备、六名居民各四档缓存蒙皮和六个表情目标，记录岛屿 1080p 离屏预热 240 帧后 360 帧的数据。设备被替换、软件渲染、退出超时等均判失败。保留输出路径下的 `device.json`、`director.log`、`baseline.csv` 和 `baseline.png`，目检场景是否完整。独立电脑还要复测安装、窗口输入和 Live。
+
+**长时联调**　在仓库根目录执行以下命令，使用当前代码的 FastAPI、临时 SQLite、`narrative_world` 与启发式居民，不读取开发库或调用付费模型。记录终端输出的运行目录，替换下方示例路径。
+
+```powershell
+. ./scripts/dev-env.ps1
+uv run --project backend --frozen python tools/unreal/live_demo.py --duration 3610 --verify-reconnect
+$run = 'build/automation/TrumanWorldUE/Saved/Automation/runs/<运行目录名>'
+uv run --project backend --frozen python tools/unreal/soak_check.py $run --min-seconds 3600 --verify-reconnect
+uv run --project backend --frozen python tools/unreal/resident_check.py $run
+```
+
+长测从 UE 首次应用世界快照计时到正常结束。默认要求非暂停期间世界推进间隔不超过 60 秒、无倒退、无路径阻塞和错误。两条命令同时启用 `--verify-reconnect` 时，要求恰好两次 503、冻结、恢复并确认恢复帧。普通稳定性测试同时去掉该参数，任何断连都会失败。内存每约 10 秒采样，比较第 7–12 次与最后 6 次的中位数，单位 MiB。另记录纹理占用与 HTTP 轮询时延。单轮增量需要结合资源加载和后续趋势分析，不能单凭首尾差值判定泄漏。
+
+每个 `TW_TOWN_HEALTH` 窗口通过累计帧数与 UE 时间差计算平均帧间隔。`window_mean_frame_ms.p95` 表示窗口均值的第 95 百分位，不能用于推断单帧卡顿。连接超时仍为 3 秒，本地回环世界快照的读取超时为 7 秒，分别统计成功请求的峰值、超过 3 秒次数及掉线时的失败阶段和耗时。远程世界和导演写入不使用此调整。
+
+居民检查按模拟运行 ID、请求 ID、步数和居民 ID 对齐后端公开投影、UE 应用、确认帧与 StateTree。核对进入状态时的意图、地点和交互 ID，六人都要有执行和动画切换证据。动作按居民、交互 ID 和意图去重，移动计入接近阶段。出现路径阻塞直接失败。日志不采集私有思考或对话正文。状态一致性不能证明肢体接触、寻路避让或叙事质量。
+
 ### Win64 便携包和冷启动验证
 
 P3.6 本机复测使用 RTX 4060 Laptop、D3D12 SM5、Win64 Development。旧运行 `7da49218253b475083c9e6321c7f01de` 在第 4 帧触发 `FMorphVertexBufferPool::GetReadingIndex` 断言。切换蒙皮路径后，在调整超宽屏相机前完成以下 1080p 基准。六次启动均记录了六名居民，每人四档缓存 LOD、六个表情目标。
@@ -258,7 +290,7 @@ uv run --project backend --frozen python tools/unreal/package_demo.py launch --d
 | 左下角「时间线」 | 按交谈、行程或当前人物筛选，翻页回看本次连接观察到的最近 128 条公开事件。点人物跟拍，点地点切镜。不会回滚存档或重演过去的三维画面 |
 | 导演工作台 → 干预记录 | 查看最近 32 项临时关停和停电。选择生效中的记录，点「撤销」并确认，解除后续限制，已发生的行动不回滚。期间离场仅表示时间上的关联 |
 
-同一时间只发送一条指令。受理后仍要核对地点卡或工作台的实时状态。桥接将运行 ID 和请求 ID 记入用户目录的 `Saved/Automation/director.sqlite`，相同请求不会二次提交。超时、崩溃或结果未知后先核对世界状态和记录，手动重新操作会产生新请求。旧后端缺少历史接口时仍可观察世界。
+同一时间只发送一条指令。受理后仍要核对地点卡或工作台的实时状态。桥接将运行 ID 和请求 ID 记入用户目录的 `Saved/Automation/director.sqlite`。仅当停业或停电请求收到 HTTP 409 且错误码为 `RUN_TICK_IN_PROGRESS`，即后端明确拒绝入队时，才沿用原请求 ID，间隔 0.25、0.5、1 秒各重试一次，记录 `director.tick_busy`。超时、崩溃或结果未知后不会重发，先核对世界状态和记录。手动重新操作会产生新请求。旧后端缺少历史接口时仍可观察世界。
 
 在临时库执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 50 --verify-controls`，检查临时关店、暂停、撤销、单步、两倍速继续与时间线，成功标记为 `TW_CONTROL_CHECK_OK`。查看运行目录的 `Closed.png`、`History.png`、`Stepped.png` 和 `Timeline.png`。
 

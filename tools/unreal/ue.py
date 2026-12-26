@@ -145,6 +145,22 @@ def diagnostic(line):
     return fields
 
 
+def process_memory(pid):
+    try:
+        import psutil
+    except ImportError:
+        # The standalone client ships only the standard library.
+        return {}
+    try:
+        info = psutil.Process(pid).memory_info()
+    except psutil.Error:
+        return {}
+    fields = {"working_mb": round(info.rss / 2**20, 2)}
+    if hasattr(info, "private"):
+        fields["private_mb"] = round(info.private / 2**20, 2)
+    return fields
+
+
 def execute(
     step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None, cwd=None
 ):
@@ -255,6 +271,7 @@ def execute(
                     event(
                         "process.health",
                         **common,
+                        **process_memory(process.pid),
                         elapsed_s=round(heartbeat - started, 3),
                         lines=number,
                         log_bytes=reader.tell(),

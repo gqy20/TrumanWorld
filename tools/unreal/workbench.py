@@ -4,6 +4,7 @@ import http.client
 import json
 import re
 import sqlite3
+import time
 from contextlib import closing
 
 from intervention_history import refresh_history
@@ -130,6 +131,14 @@ class Workbench:
         elif action == "resume" and bridge.last["status"] == "created":
             path = "start"
         status, code = self.post(path, body, fields)
+        # Only this explicit pre-enqueue rejection is safe to retry under the same claim.
+        for delay in (0.25, 0.5, 1.0):
+            if code != "tick_busy":
+                break
+            bridge.event("director.tick_busy", **fields, retry_after_s=delay)
+            time.sleep(delay)
+            fields.pop("http_status")
+            status, code = self.post(path, body, fields)
         if action in FLAGS and status == "accepted":
             self.pending[fields["request_id"]] = fields
         return status, code
@@ -155,6 +164,10 @@ class Workbench:
             )
             response = conn.getresponse()
             fields["http_status"] = response.status
+            if action in FLAGS and response.status == 409:
+                result = json.loads(response.read(4096))
+                if isinstance(result, dict) and result.get("code") == "RUN_TICK_IN_PROGRESS":
+                    return "rejected", "tick_busy"
             if 400 <= response.status < 500:
                 return "rejected", "denied"
             if response.status == 200:

@@ -90,7 +90,11 @@ def launch(opts):
     run.mkdir(parents=True)
     ue.RUN, ue.CURRENT = run, "packaged"
     print(run, flush=True)
-    ue.event("run.start", view=opts.view, director=opts.director, duration_s=opts.duration)
+    release = root / "Release.json"
+    ue.event(
+        "run.start", view=opts.view, director=opts.director, duration_s=opts.duration,
+        package_version=read(release)["version"] if release.is_file() else None,
+    )
     # The bridge alone may need this header. Never pass it to the game process.
     password = os.environ.pop("TRUMANWORLD_DEMO_ADMIN_PASSWORD", None)
     try:
