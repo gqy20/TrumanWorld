@@ -303,6 +303,9 @@ async def test_manual_director_plan_is_marked_executed_only_in_write_phase(db_se
     await db_session.refresh(memory)
 
     assert memory.was_executed is True
+    await db_session.rollback()
+    await db_session.refresh(memory)
+    assert memory.was_executed is False
 
 
 # ---------------------------------------------------------------------------

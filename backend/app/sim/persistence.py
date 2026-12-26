@@ -98,7 +98,7 @@ class PersistenceManager:
         new_tick: int,
     ) -> list[Event]:
         # Update agent locations and sync goal with schedule
-        agents = await self.agent_repo.list_for_run(run_id)
+        agents = await self.agent_repo.list_for_run(run_id) if world.agents else []
         for agent in agents:
             state = world.get_agent(agent.id)
             if state is not None:

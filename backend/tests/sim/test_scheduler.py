@@ -77,12 +77,14 @@ async def test_stop_run_before_first_tick_prevents_auto_advance() -> None:
 async def test_upstream_api_unavailable_pauses_run_immediately() -> None:
     scheduler = SimulationScheduler()
     paused_runs: list[str] = []
+    paused = asyncio.Event()
 
     async def callback(run_id: str) -> None:
         raise UpstreamApiUnavailableError("rate_limit_error")
 
     async def on_max_errors(run_id: str) -> None:
         paused_runs.append(run_id)
+        paused.set()
 
     await scheduler.start_run(
         "run-3",
@@ -91,7 +93,7 @@ async def test_upstream_api_unavailable_pauses_run_immediately() -> None:
         on_max_errors=on_max_errors,
     )
 
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(paused.wait(), timeout=1)
 
     assert paused_runs == ["run-3"]
     assert not scheduler.is_running("run-3")

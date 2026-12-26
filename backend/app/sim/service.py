@@ -192,9 +192,11 @@ class SimulationService:
         started_at = perf_counter()
         context_token = bind_log_context(run_id=run_id)
         logger.debug(f"Starting tick for run {run_id}")
-        run_repo = self._require_run_repo()
         try:
-            run = await run_repo.get(run_id)
+            # The route may have loaded this run before a competing scheduler tick committed.
+            run = await self._require_session_bound().get(
+                SimulationRun, run_id, populate_existing=True
+            )
             if run is None:
                 msg = f"Run not found: {run_id}"
                 raise ValueError(msg)
@@ -246,7 +248,8 @@ class SimulationService:
                 persisted = await self._require_persistence().persist_tick_results(
                     run_id, result, world, result.tick_no
                 )
-                await self._scenario.update_state_from_events(run_id, persisted)
+                if persisted:
+                    await self._scenario.update_state_from_events(run_id, persisted)
                 await self._persist_director_control(
                     run_id=run_id,
                     tick_no=result.tick_no,

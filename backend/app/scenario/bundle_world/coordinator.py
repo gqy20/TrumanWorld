@@ -440,7 +440,7 @@ class BundleWorldCoordinator:
             memory = await self.session.get(DirectorMemory, plan.source_memory_id)
             if memory is not None:
                 memory.was_executed = True
-        await self.session.commit()
+        await self.session.flush()
         if plan.is_intelligent_decision:
             logger.info(
                 f"Saved intelligent director plan at tick {tick_no}: "
