@@ -29,6 +29,7 @@ from app.sim.social import (
 )
 from app.sim.social_growth import record_social_growth
 from app.sim.tick_orchestrator import TickOrchestrator
+from app.sim.world import LocationState
 from app.store.models import Agent, Event, Location, Memory, Relationship, SimulationRun
 from tests.factories import make_event, make_run
 
@@ -282,7 +283,16 @@ async def test_model_cannot_publish_unsupported_claims(db_session, residents, mo
 
 
 async def speak(
-    session, tick, actor, peer, message, cid="pair", visibility="public", time=None, place=None
+    session,
+    tick,
+    actor,
+    peer,
+    message,
+    cid="pair",
+    visibility="public",
+    time=None,
+    place=None,
+    occupants=None,
 ):
     event = make_event(
         f"speech-{tick}",
@@ -295,11 +305,23 @@ async def speak(
         visibility=visibility,
         payload={"conversation_id": cid, "participant_ids": [actor, peer], "message": message},
     )
+    if occupants is not None:
+        event.payload["encounter_id"] = "nearby"
     if time:
         event.world_time = datetime.fromisoformat(time)
     session.add(event)
     await session.flush()
-    await record_social_growth(session, RUN, [event], [f"{RUN}-plaza"])
+    plaza = f"{RUN}-plaza"
+    await record_social_growth(
+        session,
+        RUN,
+        [event],
+        {
+            plaza: LocationState(
+                id=plaza, name="plaza", occupants={actor, peer} if occupants is None else occupants
+            )
+        },
+    )
     await session.flush()
     return event
 
@@ -418,8 +440,9 @@ async def test_only_matching_public_meeting_closes_both_records(db_session, resi
     await speak(db_session, 6, b, c, REUNION, time=morning, place=plaza)
     await speak(db_session, 7, b, a, REUNION, time=morning, place=cafe)
     await speak(db_session, 8, b, a, REUNION, time=morning, place=plaza, visibility="private")
+    await speak(db_session, 9, b, a, REUNION, time=morning, place=plaza, occupants={b})
     assert await latest_growth(db_session, RUN, [a, b, c]) == original
-    event = await speak(db_session, 9, b, a, REUNION, time=morning, place=plaza)
+    event = await speak(db_session, 10, b, a, REUNION, time=morning, place=plaza, occupants={a, b})
     updated = await latest_growth(db_session, RUN, [a, b, c])
     assert set(updated) == {a, b}
     assert all(

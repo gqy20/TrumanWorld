@@ -41,7 +41,6 @@ def _record_outing(session, e, history, plaza):
                 or old["related_agent_id"] != other
                 or e.location_id != old["location_id"]
                 or e.location_id != plaza
-                or e.payload.get("encounter_id")
                 or e.world_time.hour >= 12
             ):
                 return
@@ -91,7 +90,10 @@ async def record_social_growth(session, run_id, events, locations):
             continue
         history = await latest_growth(session, run_id, [actor, peer])
         if msg == REUNION:
-            _record_outing(session, e, history, plaza_id(locations))
+            # Spatial encounters can connect different places. Check occupancy, not the tag.
+            plaza = plaza_id(locations)
+            if plaza and {actor, peer} <= locations[plaza].occupants:
+                _record_outing(session, e, history, plaza)
             continue
         old = invite_skill(history.get(peer, []))
         if old and old["tick_no"] >= e.tick_no:
