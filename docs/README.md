@@ -13,6 +13,11 @@
 
 ## 2. 快速导航
 
+### 我想演示小镇
+
+1. 按 [Windows 小镇演示](operations/TOWN_DEMO.md) 启动离线脚本、导演镜头或 Live。
+2. 用 [导演干预演示](operations/DEMO_INTERVENTIONS.md) 验证邀请、关店和停电在模拟中的效果。
+
 ### 我想了解当前系统
 
 1. 看 [engineering/CURRENT_ARCHITECTURE.md](engineering/CURRENT_ARCHITECTURE.md)

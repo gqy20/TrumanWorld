@@ -2,6 +2,9 @@
 
 运维、部署和运行质量目录。
 
+- [Windows 小镇演示与资产重建](TOWN_DEMO.md)
+- [导演干预演示](DEMO_INTERVENTIONS.md)
+
 适合放置：
 
 - 部署文档
