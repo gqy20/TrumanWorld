@@ -5,11 +5,14 @@
     "mall.harbor": [0.98, 0, 0]
   },
   "backlots": [
-    {"id": "lane-01", "asset": "home.row", "position": [-13.2, 0, -16.8], "height_cm": 248},
-    {"id": "lane-02", "asset": "home.central", "position": [-9.6, 0, -16.4], "height_cm": 358},
-    {"id": "lane-03", "asset": "cafe.corner", "position": [-5.63, 0, -16.7], "height_cm": 284},
-    {"id": "lane-04", "asset": "home.row", "position": [-1.7, 0, -17], "height_cm": 267},
-    {"id": "lane-05", "asset": "home.central", "position": [2.08, 0, -16.6], "height_cm": 371}
+    {"id": "lane-01", "demo": "C01", "asset": "home.row", "position": [-13.2, 0, -16.8], "height_cm": 248},
+    {"id": "lane-02", "demo": "C03", "asset": "home.central", "position": [-9.6, 0, -16.4], "height_cm": 358},
+    {"id": "lane-03", "demo": "C04", "asset": "cafe.corner", "position": [-5.63, 0, -16.7], "height_cm": 284},
+    {"id": "lane-04", "demo": "C05", "asset": "home.row", "position": [-1.7, 0, -17], "height_cm": 267},
+    {"id": "lane-05", "demo": "C06", "asset": "home.central", "position": [2.08, 0, -16.6], "height_cm": 371},
+    {"id": "market-01", "demo": "C02", "position": [-13.52, 0, 11.44], "height_cm": 291, "yaw": 0},
+    {"id": "market-02", "demo": "C08", "position": [0, 0, 11.44], "height_cm": 317, "yaw": 0},
+    {"id": "market-03", "demo": "C07", "position": [13.52, 0, 11.44], "height_cm": 290, "yaw": 0}
   ],
   "stall": [8.56, 0, 11.05],
   "tree_belt": [

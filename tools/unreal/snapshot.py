@@ -68,10 +68,15 @@ def add_layout(scene, models, layout):
         height = lot["height_cm"]
         if type(height) is not int or not 0 < height <= 2000:
             raise ValueError(f"{key}: 无效建筑高度")
-        mesh = models[lot["asset"]]
-        if mesh.startswith("/Game/Generated/Automation/LOD/Classic_"):
+        yaw = lot.get("yaw", 180)
+        if type(yaw) is not int or yaw not in (0, 180):
+            raise ValueError(f"{key}: 无效后街朝向")
+        mesh = models.get("demo." + lot["demo"])
+        if mesh is None and "asset" in lot:
+            mesh = models[lot["asset"]]
+        if mesh and mesh.startswith("/Game/Generated/Automation/LOD/Classic_"):
             scene["backlots"].append(
-                dict(id=key, mesh=mesh, position=centimeters(lot["position"]), height_cm=height)
+                dict(id=key, mesh=mesh, position=centimeters(lot["position"]), height_cm=height, yaw=yaw)
             )
 
 
@@ -225,6 +230,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
                 yaw=90 - math.degrees(facing),
                 action=action,
                 clip=info["clips"][action],
+                clips=info["clips"],
                 paused=move.get("state") == "paused",
             )
         )
@@ -253,6 +259,13 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
                 if all("street." + key in models for key in nature):
                     props += nature
                 scene["street_props"] = {key: models["street." + key] for key in props}
+    if "garden_mesh" in scene:
+        scene["demo_assets"] = {k[5:]: v for k, v in models.items() if k.startswith("demo.")}
+        if clock := snapshot.get("world_clock"):
+            hour, minute = clock["hour"], clock["minute"]
+            if type(hour) is not int or not 0 <= hour < 24 or type(minute) is not int or not 0 <= minute < 60:
+                raise ValueError("invalid town clock")
+            scene["hour"] = hour + minute / 60
     add_layout(scene, models, town_layout())
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)

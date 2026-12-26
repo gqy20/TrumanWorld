@@ -42,7 +42,20 @@ class ASandboxGameMode : public AGameModeBase
 
     static FString EvidenceDir();
     void StartTour(class ACameraActor *Camera);
+    void SetTownHour(float Hour);
+    void InitDaylight(class ADirectionalLight *Sun, class ADirectionalLight *Fill, float Hour);
+    TWeakObjectPtr<class ADirectionalLight> KeyLight, FillLight;
+    TWeakObjectPtr<class AExponentialHeightFog> TownFog;
+    TArray<FVector> LightAnchors;
+    TArray<TWeakObjectPtr<class APointLight>> Lanterns;
+    float LastHour = -1;
+    bool Overcast = false;
     bool SyncCafe(const TSharedPtr<FJsonObject> &Data);
+    TSharedPtr<struct FTownInteriors> Interiors;
+    bool InitInteriors(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera);
+    friend class ATownDirector;
+    bool InitDirector(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera,
+                      const TMap<FString, ASkeletalMeshActor *> &Agents);
     bool BuildCafe(const TSharedPtr<FJsonObject> &Cafe, FVector Center);
     TMap<FString, FSmartObjectSlotHandle> CafeSlots;
     TMap<FString, FSmartObjectClaimHandle> CafeClaims;
@@ -82,6 +95,10 @@ class ASandboxGameMode : public AGameModeBase
     bool bReplayFinished = false;
 
   public:
+    bool ShowInterior(const FString &View);
+    FString ActiveInterior() const;
+    bool InteriorSlot(const FString &Slot, FVector &Position, float &Yaw) const;
+    void SetInteriorDoor(bool Open);
     ASandboxGameMode();
     virtual void StartPlay() override;
 };

@@ -6,6 +6,6 @@ public class TrumanWorldUE : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "SmartObjectsModule" });
-        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "GameplayTags", "WorldConditions" });
+        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "GameplayTags", "WorldConditions", "InputCore" });
     }
 }

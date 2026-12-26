@@ -34,6 +34,11 @@ class SnapshotTest(unittest.TestCase):
         models = {v: v for v in (*VISUALS.values(), "park.old-oak", "garden.lantern")}
         scene = project(self.source, self.map, models, self.characters)
         self.assertEqual(scene["garden_mesh"], "garden.lantern")
+        models["demo.A01"] = "pier"
+        self.source["world_clock"] = {"hour": 18, "minute": 15}
+        dusk = project(self.source, self.map, models, self.characters)
+        self.assertEqual(dusk["demo_assets"], {"A01": "pier"})
+        self.assertEqual(dusk["hour"], 18.25)
         props = ("oak", "shrub", "lamp", "bench", "mailbox", "bike", "car")
         models.update({"street." + k: k for k in props})
         scene = project(self.source, self.map, models, self.characters)
@@ -56,6 +61,11 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(scene["backlots"][0]["position"], [1680, -1320, 0])
         self.assertEqual(scene["stall"], [-1105, 856, 0])
         self.assertEqual(scene["tree_belt"][0]["position"], [-1110, 1690, 0])
+        models.update({f"demo.C{i:02}": f"/Game/Generated/Automation/LOD/Classic_{i}" for i in range(1, 9)})
+        expanded = project(self.source, self.map, models, self.characters)
+        self.assertEqual(len({lot["mesh"] for lot in expanded["backlots"]}), 8)
+        self.assertEqual(expanded["backlots"][-1]["yaw"], 0)
+        self.assertEqual(expanded["items"], scene["items"])
         office = next(row for row in scene["items"] if row["asset"] == "office.midrise")
         self.assertEqual(office["display_offset"], [100, -175, 0])
         self.assertEqual(scene["roads"], self.plan()["roads"])
