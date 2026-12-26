@@ -40,6 +40,10 @@ class MemoryCache:
         self.decision_tools: DecisionTools | None = None
 
     @property
+    def agreeableness(self):
+        return next(iter(self._cache.get("preferences", [])), {}).get("agreeableness", 0.5)
+
+    @property
     def growth(self):
         return self._cache.get("growth", [])
 

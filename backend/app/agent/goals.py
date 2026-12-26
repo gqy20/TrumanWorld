@@ -3,6 +3,7 @@
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from app.agent.social_motives import maintenance
 from app.agent.social_policy import cooling_down, policy, trace
 from app.sim.social import work_message
 from app.sim.types import RuntimeWorldContext
@@ -69,6 +70,13 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
             and r.get("related_agent_id") == peer
             for r in world.get("growth", [])
         )
+        bonus = (
+            maintenance(world, peer, world.get("nearby_relationship") or {})
+            if policy.get().motives
+            else 0
+        )
+        if bonus:
+            trace("maintenance")
         recently_talked = any(
             m.get("related_agent_id") == peer and m.get("event_type") in ("talk", "speech")
             for m in world.get("recent_memories", [])
@@ -81,6 +89,7 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
                     "base": 48,
                     "trust": trust,
                     "belonging": social,
+                    "maintenance": bonus,
                     "unfinished": 24 if follow_up else 0,
                     "repeat": -18 if recent else (-6 if recently_talked and not follow_up else 0),
                 },
@@ -95,6 +104,7 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
                         "base": 63,
                         "trust": trust,
                         "belonging": social,
+                        "maintenance": bonus,
                         "repeat": -48 if recent else 0,
                     },
                 )

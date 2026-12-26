@@ -454,6 +454,7 @@ class TickOrchestrator:
         inject_profile_fields_into_context(world_ctx, profile)
         world_ctx["self_id"] = agent_id
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
+            world_ctx["agreeableness"] = runtime_ctx.memory_cache.agreeableness
             if recent := runtime_ctx.memory_cache.recent(6):
                 world_ctx["recent_memories"] = recent
             if nearby_agent_id:
@@ -511,6 +512,7 @@ class TickOrchestrator:
                 "work_tip",
                 "work_tips",
                 "peer_relationships",
+                "agreeableness",
                 "work_sent",
                 "event_path",
                 "work_evidence",

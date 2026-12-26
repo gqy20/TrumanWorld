@@ -98,8 +98,12 @@ async def build_agent_memory_cache(
     work = await accounts(session, run_id, [m for rows in memories_by_agent.values() for m in rows])
     growth = await latest_growth(session, run_id, agent_ids)
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    for agent_id in agent_ids:
+    for agent in agents:
+        agent_id = agent.id
         cache[agent_id] = {"all": [_serialize_memory(m) for m in memories_by_agent[agent_id]]}
+        preference = (agent.personality or {}).get("agreeableness")
+        if isinstance(preference, (int, float)):
+            cache[agent_id]["preferences"] = [{"agreeableness": preference}]
         for row in growth.get(agent_id, []):
             if row["kind"] == "outing" and row["state"] == "fulfilled":
                 cache[agent_id]["last_outing"] = [
