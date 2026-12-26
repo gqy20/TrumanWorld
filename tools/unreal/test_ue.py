@@ -118,6 +118,14 @@ print("LogWindows: Error: [Callstack] Game.exe!GetReadingIndex()")
         self.addCleanup(folder.cleanup)
         self.enterContext(patch.object(ue, "OUT", Path(folder.name)))
 
+    def test_measured_population_overrides_requested_context(self):
+        self.enterContext(patch.object(ue, "RUN", ue.OUT))
+        ue.execute("town", [sys.executable, "-c", "print('TW_TOWN_LOAD residents=6')"],
+                   context={"view": "Island", "residents": 48})
+        events = (ue.OUT / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        detail = next(row for row in map(json.loads, events) if row["event"] == "detail")
+        self.assertEqual((detail["view"], detail["residents"]), ("Island", 6))
+
     def test_commandlet_summary_is_not_a_warning(self):
         result = ue.execute("summary", [sys.executable, "-c",
             "print('LogInit: Display: Success - 0 error(s), 0 warning(s)')"])

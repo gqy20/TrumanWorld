@@ -197,7 +197,7 @@ def execute(
                 # Older builds also emitted a zero-segment TW_PATH immediately after failure.
                 if not detail.get("partial") and (frame or detail.get("segments")):
                     blocked.pop(agent, None)
-            event("detail", **common, **detail, line=number, message=line[:1000])
+            event("detail", **(common | detail), line=number, message=line[:1000])
 
     try:
         with log.open("wb") as stream, log.open("rb") as reader:
