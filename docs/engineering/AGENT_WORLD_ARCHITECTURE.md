@@ -1,6 +1,6 @@
 # TrumanWorld 多智能体世界架构与分阶段开发计划
 
-**状态**　阶段 A 已在共同基线 `2571b07` 完成离线验证（见 §10.4），阶段 B 正在实施，后续阶段仍为提案。本文说明目标边界和交付顺序，[当前架构](CURRENT_ARCHITECTURE.md) 记录已有实现，[世界规则专题](world_design/README.md) 记录规则细节。除明确标为已有的路径、表和接口外，下文的名称均为设计用语。
+**状态**　阶段 A 已在共同基线 `2571b07` 完成离线验证（见 §10.4），阶段 B、C 的后端实现和验证范围见 §10.5 至 §10.8。阶段 D 至 F 仍为提案。本文说明目标边界和交付顺序，[当前架构](CURRENT_ARCHITECTURE.md) 记录已有实现，[世界规则专题](world_design/README.md) 记录规则细节。除明确标为已有的路径、表和接口外，下文的名称均为设计用语。
 
 ## 1. 设计目标与取舍
 
@@ -102,7 +102,7 @@ flowchart TD
 
 ## 5. 一次 Tick 内如何协作
 
-现有 [SimulationService](../../backend/app/sim/service.py) 有普通推进与隔离推进两条路径。[普通写入协调器](../../backend/app/sim/tick_persistence_coordinator.py) 和 [隔离执行器](../../backend/app/sim/isolated_tick_runner.py) 的会话生命周期不同。先用相同输入验证业务结果，再提取重复逻辑，保留对连接和事务的不同管理方式。
+现有 [SimulationService](../../backend/app/sim/service.py) 有普通推进与隔离推进两条路径。两条路径共用 [PersistenceManager](../../backend/app/sim/persistence.py) 写入业务状态。[隔离执行器](../../backend/app/sim/isolated_tick_runner.py) 在模型调用前释放读取会话，再用独立事务提交世界、场景和导演变更。
 
 | 阶段 | 交给下一阶段的数据 | 一致性要求 |
 |---|---|---|
@@ -298,6 +298,28 @@ Web 控制请求经后端验证，UE 只消费位置、动作、表情和必要�
 - 活动时长使用同一人物稳定键、种子、活动类型、步骤与起始世界时间。回归测试对比两局、两条加载路径的咖啡活动各步骤时长，避免仅对比总时间。
 - 实例 ID 仍用于数据库、行动目标、会话、所有权和相遇关联号。跨局比较时按稳定身份与游戏时间归一化，不能要求关联号相同。已创建的活动和历史事件不重写，旧世界今后新计算的候选和步骤时长可能与旧版本不同。
 - 本次沿用已有 world_seed 字段与空值回退 0 的约定，未改变公开创建请求。对照测试在初始化前设置种子。用户可配置的种子入口、配置冻结和模型采样复现不在本次改动内。
+
+### 10.7 B3 至 B5 的运行边界
+
+- 新建 Run 时，[配置归档](../../backend/app/scenario/run_snapshot.py) 将场景、规则、人物、提示词、技能和导演配置的文本、种子、时间步长及选定模型参数写入 `SimulationRun.metadata_json.run_snapshot`。通过 `TRUMANWORLD_WORLD_SEED` 设置新局种子，默认 0。世界运行中的事件、记忆和人物状态沿用各自的数据表，修改模板只影响后续新局。
+- 加载时校验版本、身份及内容摘要，在进程临时目录按摘要复用文件。旧局缺少快照时标为 `legacy`，沿用现行场景。摘要不符时阻止恢复。模型和后端配置差异通过 `model_drift` 提示，模型运行仍使用当前服务设置。相同起点不能保证模型输出相同。
+- 调度回调绑定 Run，手动路径在取得锁后重读状态。两条路径共用业务写入，场景失败时回滚，调用遥测单独尽力保存。缓存失效后旧的并发读取不能重新填充缓存。带个人工具的 Claude 调用使用本次决策的 MCP 实例，避免池化客户端沿用旧人物数据。
+- [配置测试](../../backend/tests/scenario/test_run_snapshot.py) 验证并行加载、模板变更和损坏检测。[隔离测试](../../backend/tests/sim/test_run_isolation.py) 验证抢锁、超时回滚、重试、跨夜和会话重建。使用内存 SQLite，尚未测量多进程 PostgreSQL 竞争或真实服务重启。
+
+### 10.8 C 的决策路径与验收
+
+1. [上下文预算](../../backend/app/agent/context_budget.py) 在按角色过滤后对带 ID 的事件和记忆去重。反应、规划、反思分别限制为 16000、20000、24000 个动态 JSON 字符。超限时优先移除列表尾部整条记录，核心字段仍超限则报错。静态提示、工具描述及后续结果另计。这里的字符数不能替代供应商返回的 token 数。
+2. [能力目录](../../backend/app/agent/capabilities.py) 只读当前人物的预载快照。叙事世界自动带入近期六条，recall 在最多 24 条中组合查询人物、地点、关键词和起始 Tick。每次决策最多三次工具调用，每次结果最多 2048 字符。LangGraph 通过结构化或文本 JSON 申请工具，Claude 通过 MCP 使用同一权限和预算。所有世界变更仍由 ActionIntent 和执行器裁决。
+3. Alice 处于工作目标且在配置指定的工作地点、职业匹配时可见咖啡师技能摘要。先调用 load_skill 读取 [SKILL.md](../../scenarios/narrative_world/agents/alice/skills/barista/SKILL.md)，再按需 read_reference 读取菜单。当前仅实现该职业。将 `TRUMANWORLD_DECISION_TOOLS_ENABLED=false` 可回到原有工具路径，Claude 保留旧版个人记忆工具。
+4. 先按部署流程运行 `make migrate`。迁移 `20261226_000001` 增加可空的 `llm_calls.decision_report`，旧行无需补写。降级会删除该列及其历史报告。开发者在仓库根目录使用以下命令，替换为真实 Run、人物实例 ID 和动作执行前的 Tick。
+
+```powershell
+uv run --directory backend --no-sync python -m scripts.inspect_agent cafe cafe-truman 343
+```
+
+[检查器](../../backend/scripts/inspect_agent.py) 读取已提交的调用、上下文来源 ID、被裁剪数量、可用技能与工具、匹配记忆 ID、模型提议、守卫处理后的意图、执行裁决、耗时、token 与费用。报告不存提问、记忆正文、技能正文或模型原文。下一 Tick 的同一人物事件仅为辅助核对，不能推断全部由该调用造成。没有模型调用或遥测写入失败时可能没有记录。未知费用显示 null。
+
+[离线对照](../../backend/tests/evaluation/test_agent_world_baseline.py) 覆盖两个后端和两种推进路径。4 组共 16 个首轮输入均未泄露咖啡馆私聊。约定出现在 12 个首轮输入中，另 4 个被新记录挤出，4 次定向查询均找回约定。合法转述从 Tick 342 开始可见。[工具测试](../../backend/tests/evaluation/test_context_tools.py) 另测 LangGraph 文本及结构化模式和迁移往返。这些数字衡量固定替身请求的信息可达性，无法估算真实模型主动检索的概率、延迟或成本。
 
 ## 11. 设计依据与关联文档
 
