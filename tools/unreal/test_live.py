@@ -33,6 +33,46 @@ class LiveTest(unittest.TestCase):
         self.bridge.connection = Mock()
         self.response = self.bridge.connection.return_value.getresponse.return_value
         self.response.status = 200
+        self.response.getheader.return_value = None
+
+    def test_request_links_http_publication_and_engine_timeout(self):
+        connection = self.bridge.connection.return_value
+        self.response.getheader.side_effect = lambda name: connection.request.call_args.kwargs["headers"][name]
+        self.data["private_memory"] = "not-for-rendering"
+        self.response.read.return_value = json.dumps(self.data).encode()
+        self.bridge.poll()
+        frame = json.loads(self.target.read_text())
+        self.assertNotIn("not-for-rendering", self.target.read_text())
+        self.bridge.sent -= 121
+        with self.assertRaises(RuntimeError):
+            self.bridge.poll()
+        events = self.bridge.event.call_args_list
+        self.assertEqual([e.args[0] for e in events], [
+            "live.received", "live.published", "live.ack_timeout",
+        ])
+        self.assertTrue(events[0].kwargs["request_id_match"])
+        for event in events:
+            self.assertEqual(event.kwargs["request_id"], frame["request_id"])
+            self.assertEqual(event.kwargs["simulation_run_id"], self.bridge.run)
+
+    def test_initial_failure_and_invalid_payload_keep_request_context(self):
+        for status, code, stage, error in (
+            (503, "live.fetch_failed", "request", OSError),
+            (404, "live.rejected", "request", ValueError),
+            (200, "live.rejected", "decode", ValueError),
+        ):
+            self.bridge.next_poll = 0
+            self.response.status = status
+            self.response.read.return_value = b"private malformed body"
+            with self.assertRaises(error):
+                self.bridge.poll()
+            entry = self.bridge.event.call_args
+            self.assertEqual(entry.args[0], code)
+            self.assertEqual(entry.kwargs["stage"], stage)
+            self.assertEqual(entry.kwargs["http_status"], status)
+            self.assertEqual(entry.kwargs["simulation_run_id"], self.bridge.run)
+            self.assertNotIn("private", str(entry))
+            self.assertFalse(self.target.exists())
 
     def poll(self):
         self.bridge.next_poll = 0
@@ -276,6 +316,7 @@ class LiveTest(unittest.TestCase):
             self.data[key] = value
             with self.assertRaises(ValueError):
                 self.poll()
+            self.assertEqual(self.bridge.event.call_args.kwargs["stage"], "project")
             self.assertFalse(self.target.exists())
             self.data[key] = previous
 

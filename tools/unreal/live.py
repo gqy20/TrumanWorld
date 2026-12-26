@@ -294,6 +294,7 @@ class Live:
         self.failures = self.reconnects = 0
         self.last_success = None
         self.sent = None
+        self.pending_request_id = None
 
     def project(self, data):
         if not isinstance(data, dict) or data["run"]["id"] != self.run:
@@ -344,6 +345,13 @@ class Live:
             if self.sent is not None and now - self.sent > (
                 120 if self.ready is None else 15
             ):
+                self.event(
+                    "live.ack_timeout",
+                    simulation_run_id=self.run,
+                    request_id=self.pending_request_id,
+                    tick=self.last["tick"],
+                    elapsed_ms=round((now - self.sent) * 1000),
+                )
                 raise RuntimeError("UE 未确认场景")
             return
         if self.last and self.ready is None:
@@ -363,24 +371,36 @@ class Live:
         request_id = uuid.uuid4().hex
         fields = dict(simulation_run_id=self.run, request_id=request_id)
         conn = self.connection(self.host, timeout=3)
+        stage = "request"
         try:
             conn.request("GET", self.path, headers={"X-Request-ID": request_id})
             response = conn.getresponse()
+            fields["http_status"] = response.status
+            echoed = response.getheader("X-Request-ID")
+            if echoed is not None:
+                fields["request_id_match"] = echoed == request_id
             if response.status >= 500 or response.status == 429:
                 raise OSError(f"HTTP {response.status}")
             if response.status != 200:
                 raise ValueError(f"HTTP {response.status}")
+            stage = "decode"
             body = response.read(8 * 1024 * 1024 + 1)
             if len(body) > 8 * 1024 * 1024:
                 raise ValueError("快照超过 8 MiB")
-            scene = self.project(json.loads(body))
+            data = json.loads(body)
+            stage = "project"
+            scene = self.project(data)
             if scene is None:
                 self.event(
                     "live.outdated", **fields, last_received_tick=self.last["tick"]
                 )
                 raise OSError("过期帧")
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError) as exc:
+            self.event("live.rejected", **fields, stage=stage, error_type=type(exc).__name__)
+            raise
         except (OSError, http.client.HTTPException) as exc:
             if self.last is None:
+                self.event("live.fetch_failed", **fields, stage=stage, error_type=type(exc).__name__)
                 raise
             self.failures += 1
             stale.touch()
@@ -419,5 +439,7 @@ class Live:
         temp.replace(target)
         stale.unlink(missing_ok=True)
         self.sent = time.monotonic()
+        self.pending_request_id = request_id
         self.last = scene
         self.failures = 0
+        self.event("live.published", **fields, tick=scene["tick"])

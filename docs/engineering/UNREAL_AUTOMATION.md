@@ -106,6 +106,24 @@ C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FR
 
 字段与保留约定见 [可观测性规范](../operations/OBSERVABILITY.md#ue-自动化)。
 
+## UE 与后端协作契约
+
+分工沿用[多智能体世界架构](AGENT_WORLD_ARCHITECTURE.md#51-关联标识)。后端维护仿真、认知、资源归属和已提交的世界状态。UE 侧维护 [快照投影](../../tools/unreal/snapshot.py)、[Live 桥接](../../tools/unreal/live.py)、资产、动画、镜头、运行日志和打包验收。UE 本地避让、候位、拿杯或卡住均不改变仿真结果。
+
+| 边界 | 现有约定 |
+|---|---|
+| 后端到桥接 | 只读 `GET /api/runs/{run_id}/world`。用 `run.id` 绑定世界，校验 `scenario_id`、`map_id`、`map_content_hash`，按运行内 `agent_id` 关联居民。人物模板键仅用于选资产 |
+| 桥接到 UE | 由桥接按需投影到 `live.json`。新字段按白名单选取，不透传整份响应、私人记忆、推理记录或模型提示。后端无需了解骨架、动画名和 UE 坐标 |
+| 日志关联 | 后端 `run_id` 对应 UE 的 `simulation_run_id`，仿真步对应 `tick`。本机启动标识 `automation_run_id` 独立。每次轮询生成 `X-Request-ID`，有回显时记录 `request_id_match`。它只用于排障，不能用作身份校验 |
+| 决策追踪 | `event_id` 标识公开事件，`interaction_id` 标识当前活动、移动、会话或动作事件。未来如需 `decision_id` 或 `source_event_id`，先由后端提供明确的公开关联，缺失时保持未知，禁止用相邻时步推断。模型 `trace_id` 不等于 HTTP 请求号 |
+
+**变更顺序**　双方先约定字段含义、单位、可空性和旧客户端行为。后端维护 API 与真实响应测试，UE 侧同步 [样例](../../tools/unreal/fixtures/narrative.json)、投影、消费代码和测试。新增可选字段应允许旧快照继续运行。更换字段含义或删除字段前先验证兼容迁移。当前没有独立的世界快照版本协商，日志 `schema_version` 只描述日志结构。
+
+联调时运行 `cd backend; uv run --no-sync python -m pytest -q tests/tools/test_unreal_snapshot.py`，再从仓库根执行 `uv run --project backend --no-sync python -m unittest discover -s tools/unreal`。涉及动态表现时，还应让 Win64 Live 消费真实快照，核对下列事件。
+
+- 按同一 `simulation_run_id` 和 `request_id` 查找 `live.received`、`live.published`、`TW_LIVE_BEGIN`、`TW_LIVE_APPLIED`。重复投影只接收，不发布。文件删除表示已消费，人物到达要另查 `TW_ARRIVED`。
+- 首次网络失败查 `live.fetch_failed`，拒绝响应查 `live.rejected` 的 `stage`、`http_status` 和 `error_type`。已发布但 UE 未确认查 `live.ack_timeout`，沿用原请求号和时步。连接中断查 `live.disconnected`。
+
 ## M2.2 实时观察
 
 先用 `check` 构建客户端和资产。启动后端，在控制台选择 narrative_world 的 Run，复制其 UUID。以下命令在仓库根目录的 PowerShell 运行。
@@ -117,7 +135,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runI
 uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runId --duration 30
 ```
 
-默认 `--api http://127.0.0.1:18080/api`。CLI 只发 GET，不启动或推进仿真。交互模式关闭窗口即可退出；切换 Run 时退出并用新 UUID 重启。CLI 和 UE 需在同机运行，当前不支持需凭据的后端或独立打包运行。
+默认 `--api http://127.0.0.1:18080/api`。观察已有 Run 时桥接只发 GET，不启动或推进仿真。交互模式关闭窗口即可退出，切换 Run 时退出并用新 UUID 重启。CLI 和 UE 需在同机运行，当前不支持需凭据的后端。[Win64 Live 演示](../operations/TOWN_DEMO.md)也使用该桥接，本地自主演示脚本另行创建临时后端与 Run。
 
 - Python 每约一秒请求一次世界快照，沿用 snapshot 投影与本地角色清单。只将表现数据原子发布到本轮 `live.json`。UE 应用成功后删除该文件，消费前不覆盖。首帧等待上限 120 秒，之后每帧 15 秒。
 - 完全重复的投影只记接收事件。同 tick 的状态、倍速或成员变化仍会应用。首次加载按快照落位，之后按[居民寻路与动作过渡](#居民寻路与动作过渡)追踪最新位置。全局暂停冻结动画，单人移动暂停仍可交谈。
@@ -248,4 +266,4 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runI
 
 1. UE 使用建筑和家具在地面的投影构造障碍。更新目的地时先检查直线，在需要绕行时用 Dijkstra 搜索可见拐点。桌子、墙、柜台按角色半径 32 cm 留出间距。出发和到达所用的椅子允许靠近。查看 `TW_PATH` 的 segments 和 `TW_ARRIVED` 的位置。
 2. 居民以每仿真秒 145 cm 行走，按每周期 104 cm 驱动步态，转身限速 360 度/秒。不同动作在 0.2 秒内混合骨骼姿态。坐下和起身分别正放、倒放坐姿片段，身体同步下移或上移 32 cm。用 `TW_MOTION` 核对动作切换。
-3. 跳帧时从当前画面位置重新规划。移动速度有限，画面可能滞后于后端。无法规划时记录 `TW_PATH_BLOCKED` 并校准到快照位置。此版本仅处理静态障碍，居民之间尚未互相避让。历史 `replay` 仍使用原来的确定性插值。
+3. 跳帧时从当前画面位置重新规划。移动速度有限，画面可能滞后于后端。室外无法规划时记录 `TW_PATH_BLOCKED`，等待后续快照重试。居民可局部避让，狭窄处可能需要等待。历史 `replay` 仍使用原来的确定性插值。
