@@ -115,9 +115,9 @@
     "sha256": "59a80b93298962a779f3f9b6dfdcdc5d62b27735026c269a3deaa40c9f9b3b91"
   },
   "E05": {
-    "task": "68b10481-e486-4835-b545-7d6a579d6018",
+    "task": "09fc98db-57fb-445a-9bdd-a519c7b1d4b5",
     "credits": 60,
-    "sha256": "13595627955a86bade1268ce4206b7c0a815fde658f870f765a97e6280ee80db"
+    "sha256": "e0b17b2bf9b1466682c5a9b49c2ed04e30da4b41f5134bc538dc71ebcd41fb90"
   },
   "E06": {
     "task": "4497dd80-b31f-490a-808a-dd4fe1c1cb15",
@@ -280,14 +280,14 @@
     "sha256": "fbfbf637f46653a18944056acaecc66baf8ebdfc45b8024d39501e022bc373a2"
   },
   "G03": {
-    "task": "c8b6ca91-6eb4-42a5-b171-039421daafe4",
+    "task": "e79aab2f-f2ef-4824-a881-39d48574fbc7",
     "credits": 60,
-    "sha256": "aceea18ca3b7556c4f1c27b1972f84d3dc100c9e03c2e624d3498c50d3815b09"
+    "sha256": "c3ba441bdca508ebf4fb2f4a321076a2bc3085a6a81a9be88e5caefa232c237d"
   },
   "G04": {
-    "task": "96c54a61-8885-4e26-b075-f6de9654d277",
+    "task": "358e1638-b9c8-41a6-a4d4-c09c77446441",
     "credits": 60,
-    "sha256": "bc9ef2d697a4435815e61fcf43eb3d043f2e87c7f2466c495b8b0cffa41220bd"
+    "sha256": "4d06353a9bab76fd135384abf000b5e4363be622748e2bda4758afe3c8e7cc1d"
   },
   "E09": {
     "task": "9929864d-6e02-4873-b6e1-9124194a0c53",
@@ -298,5 +298,20 @@
     "task": "79525348-39fc-4dab-a6a3-c6d67409e923",
     "credits": 60,
     "sha256": "ff6a52021fd8b06a8131363248f661f13d878a620613967e4f23a852010a89d2"
+  },
+  "G04-r1": {
+    "task": "96c54a61-8885-4e26-b075-f6de9654d277",
+    "credits": 60,
+    "sha256": "bc9ef2d697a4435815e61fcf43eb3d043f2e87c7f2466c495b8b0cffa41220bd"
+  },
+  "E05-r1": {
+    "task": "68b10481-e486-4835-b545-7d6a579d6018",
+    "credits": 60,
+    "sha256": "13595627955a86bade1268ce4206b7c0a815fde658f870f765a97e6280ee80db"
+  },
+  "G03-r1": {
+    "task": "c8b6ca91-6eb4-42a5-b171-039421daafe4",
+    "credits": 60,
+    "sha256": "aceea18ca3b7556c4f1c27b1972f84d3dc100c9e03c2e624d3498c50d3815b09"
   }
 }

@@ -285,7 +285,7 @@ bool ATownDirector::Stage(int32 Index)
         return false;
     Mode = Beat.Shot;
     if (Mode == 6)
-        Town->SetInteriorDoor(Beat.Start == 80 || Beat.Start == 150 || Beat.Start == 450);
+        Town->SetInteriorDoor(FCString::Strcmp(Beat.Mark, TEXT("entry")) == 0 || Beat.Start == 150);
     for (int32 I = 0; I < CastList.Num(); ++I)
     {
         auto *Avatar = ActorAt(I);
