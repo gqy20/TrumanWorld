@@ -1,5 +1,7 @@
 """Create isolated review maps. Dimensions in cm, Z up."""
 
+from pathlib import Path
+
 import unreal as ue
 
 V = ue.Vector
@@ -51,7 +53,58 @@ def paint(name):
     return mat
 
 
+def ground_material(name, span_cm):
+    source = Path(ue.Paths.project_dir()).resolve().parents[1] / "art" / "ground" / f"{name}.png"
+    folder = BASE + "Ground"
+    manager = ue.InterchangeManager.get_interchange_manager_scripted()
+    params = ue.ImportAssetParameters()
+    params.is_automated = True
+    params.replace_existing = True
+    if not source.is_file() or not manager.import_asset(
+        folder, manager.create_source_data(str(source)), params
+    ):
+        raise RuntimeError(str(source))
+    lib = ue.EditorAssetLibrary
+    texture = ue.load_asset(f"{folder}/{name}")
+    if not isinstance(texture, ue.Texture2D) or not lib.save_loaded_asset(texture):
+        raise RuntimeError(name)
+    path = BASE + "M_Ground" + name
+    edit = ue.MaterialEditingLibrary
+    if lib.does_asset_exist(path):
+        mat = ue.load_asset(path)
+        edit.delete_all_material_expressions(mat)
+    else:
+        mat = ue.AssetToolsHelpers.get_asset_tools().create_asset(
+            "M_Ground" + name, BASE.rstrip("/"), ue.Material, ue.MaterialFactoryNew()
+        )
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    # World XY keeps grain continuous across rotated pavers and differently scaled road segments.
+    world = edit.create_material_expression(mat, ue.MaterialExpressionWorldPosition, -980, 0)
+    xy = edit.create_material_expression(mat, ue.MaterialExpressionComponentMask, -750, 0)
+    xy.set_editor_property("r", True)
+    xy.set_editor_property("g", True)
+    scale = edit.create_material_expression(mat, ue.MaterialExpressionMultiply, -540, 0)
+    scale.set_editor_property("const_b", 1.0 / span_cm)
+    sample = edit.create_material_expression(mat, ue.MaterialExpressionTextureSample, -310, 0)
+    sample.set_editor_property("texture", texture)
+    rough = edit.create_material_expression(mat, ue.MaterialExpressionConstant, -310, 310)
+    rough.set_editor_property("r", 0.86)
+    if not (
+        edit.connect_material_expressions(world, "", xy, "")
+        and edit.connect_material_expressions(xy, "", scale, "A")
+        and edit.connect_material_expressions(scale, "", sample, "UVs")
+        and edit.connect_material_property(sample, "RGB", ue.MaterialProperty.MP_BASE_COLOR)
+        and edit.connect_material_property(rough, "", ue.MaterialProperty.MP_ROUGHNESS)
+    ):
+        raise RuntimeError(path)
+    if not lib.save_loaded_asset(mat, only_if_is_dirty=False):
+        raise RuntimeError(path)
+    ue.log(f"TW_GROUND_READY name={name} span_cm={span_cm}")
+
+
 def town_palette():
+    for name in ("Lawn", "Clover", "Asphalt", "Sand", "Paver"):
+        ground_material(name, 500 if name in ("Lawn", "Clover") else 400)
     for name in COLORS:
         mat = paint(name)
         mat.set_editor_property("used_with_instanced_static_meshes", True)

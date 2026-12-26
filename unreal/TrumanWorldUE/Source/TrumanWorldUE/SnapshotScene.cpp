@@ -294,12 +294,16 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             FString::Printf(TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Name, Name),
             TEXT("Previews/"));
     };
-    auto *Sand = Town ? Paint(TEXT("Sand")) : Ground;
+    auto Surface = [&](const TCHAR *Name, const TCHAR *Fallback) {
+        auto *Mat = Paint(Name);
+        return Mat ? Mat : Paint(Fallback);
+    };
+    auto *Sand = Town ? Surface(TEXT("GroundSand"), TEXT("Sand")) : Ground;
     auto *Paper = Town ? Paint(TEXT("Paper")) : Road;
     auto *Gold = Town ? Paint(TEXT("Brass")) : Road;
     auto *Mortar = Town ? Paint(TEXT("Mortar")) : nullptr;
-    auto *Paver = Town ? Paint(TEXT("Paver")) : nullptr;
-    auto *Tar = Town ? Paint(TEXT("Tar")) : nullptr;
+    auto *Paver = Town ? Surface(TEXT("GroundPaver"), TEXT("Paver")) : nullptr;
+    auto *Tar = Town ? Surface(TEXT("GroundAsphalt"), TEXT("Tar")) : nullptr;
     if (!Mortar || !Paver || !Tar)
     {
         Mortar = Road;
@@ -325,7 +329,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     };
     if (Town)
     {
-        Ground = Paint(TEXT("Lawn"));
+        Ground = Surface(TEXT("GroundLawn"), TEXT("Lawn"));
         Road = Paint(TEXT("Asphalt"));
         auto *Water = Paint(TEXT("TidePool"));
         auto *Wood = Paint(TEXT("Oak"));
@@ -461,7 +465,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             PlaceProp(TEXT("car"), {-817, -240, 1.1}, 142, 180);
         }
         // Small clumps on lawn islands, outside the road and entrance ribbons.
-        auto *Clover = Paint(TEXT("Clover"));
+        auto *Clover = Surface(TEXT("GroundClover"), TEXT("Clover"));
         auto *Petal = Paint(TEXT("Petal"));
         if (!Clover || !Petal)
             return false;
@@ -807,22 +811,31 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     // 动态加载的网格未经过地图预加载，首帧截图前必须等待着色器就绪。
     FAssetCompilingManager::Get().FinishAllCompilation();
 #endif
-    auto *Sun = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 1800), FRotator(-55, 25, 0));
+    auto *Sun = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 1800),
+                                                    Town ? FRotator(-46, 30, 0) : FRotator(-55, 25, 0));
     Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
     Sun->GetLightComponent()->SetCastShadows(Town);
-    Sun->GetLightComponent()->SetIntensity(Town ? 3.2f : 4.f);
+    Sun->GetLightComponent()->SetIntensity(Town ? 2.75f : 4.f);
+    if (Town)
+    {
+        Sun->GetLightComponent()->SetLightColor(FLinearColor(1.f, 0.92f, 0.8f));
+        CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent())->SetLightSourceAngle(3.f);
+    }
     auto *Camera = World->SpawnActor<ACameraActor>(FVector(-1900, 0, 2450), FRotator(-45, 0, 0));
     Camera->Tags.Add(TEXT("sandbox_camera"));
     if (!CafeDefinition)
     {
-        auto *Fill = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 1600), FRotator(-22, -46, 0));
+        auto *Fill = World->SpawnActor<ADirectionalLight>(
+            FVector(0, 0, 1600), Town ? FRotator(-20, -42, 0) : FRotator(-22, -46, 0));
         Fill->GetLightComponent()->SetMobility(EComponentMobility::Movable);
         Fill->GetLightComponent()->SetCastShadows(false);
-        Fill->GetLightComponent()->SetIntensity(2.4f);
+        Fill->GetLightComponent()->SetIntensity(Town ? 2.25f : 2.4f);
         FVector Eye(-1630, 0, 2110);
         FRotator View(-46, 0, 0);
         if (Town)
         {
+            Fill->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.f));
+            Fill->GetLightComponent()->SetSpecularScale(0.f);
             FString Shot;
             FParse::Value(FCommandLine::Get(), TEXT("TWTownView="), Shot);
             Eye = FVector(-2420, 0, 3550);
