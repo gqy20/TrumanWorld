@@ -452,9 +452,12 @@ class TickOrchestrator:
             recent_events=recent_events,
         )
         inject_profile_fields_into_context(world_ctx, profile)
+        world_ctx["self_id"] = agent_id
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
             if recent := runtime_ctx.memory_cache.recent(6):
                 world_ctx["recent_memories"] = recent
+            if last_outing := runtime_ctx.memory_cache.last_outing:
+                world_ctx["last_outing"] = last_outing
             if runtime_ctx.memory_cache.growth:
                 world_ctx["growth"] = runtime_ctx.memory_cache.growth
             runtime_ctx.memory_cache.decision_tools = None

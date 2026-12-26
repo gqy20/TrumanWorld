@@ -43,6 +43,10 @@ class MemoryCache:
     def growth(self):
         return self._cache.get("growth", [])
 
+    @property
+    def last_outing(self):
+        return next(iter(self._cache.get("last_outing", [])), None)
+
     def recent(self, limit: int):
         return self._cache.get("all", [])[:limit]
 

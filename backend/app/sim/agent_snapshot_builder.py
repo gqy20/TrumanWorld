@@ -98,6 +98,12 @@ async def build_agent_memory_cache(
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for agent_id in agent_ids:
         cache[agent_id] = {"all": [_serialize_memory(m) for m in memories_by_agent[agent_id]]}
+        for row in growth.get(agent_id, []):
+            if row["kind"] == "outing" and row["state"] == "fulfilled":
+                cache[agent_id]["last_outing"] = [
+                    {key: row[key] for key in ("tick_no", "related_agent_id", "location_id", "due")}
+                ]
+                break
         if active := focus(growth.get(agent_id, [])):
             cache[agent_id]["growth"] = active
 

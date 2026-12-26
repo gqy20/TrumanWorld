@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.agent.goals import rank_goals
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
 from app.sim.social import (
@@ -197,10 +198,6 @@ def build_bundle_world_decision(
                 return RuntimeDecision(
                     action_type="talk", target_agent_id=nearby_agent_id, message=TEACH
                 )
-            if skill["state"] in ("trial", "enabled") and familiar:
-                return RuntimeDecision(
-                    action_type="talk", target_agent_id=nearby_agent_id, message=invitation
-                )
         if (
             not conversation
             or (
@@ -215,6 +212,32 @@ def build_bundle_world_decision(
         choice = _continue_day(world, nearby_agent_id)
         if choice:
             return choice
+
+    if autonomous and nearby_agent_id and not pending:
+        greeted = (
+            conversation.get("active_speaker_id") == nearby_agent_id
+            and len(conversation.get("participant_ids", ())) == 2
+            and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+        )
+        if not conversation or (greeted and current_location_id != plaza):
+            direct = skill and skill["state"] in ("trial", "enabled")
+            can_invite = bool(
+                (direct or greeted)
+                and familiar
+                and trust >= 0.4
+                and available
+                and plaza != current_location_id
+            )
+            selected = rank_goals(world, nearby_agent_id, can_invite=can_invite)[0]
+            if selected.name == "move":
+                return RuntimeDecision(action_type="move", target_location_id=selected.target)
+            if selected.name in ("work", "rest"):
+                return RuntimeDecision(action_type=selected.name)
+            if selected.name == "invite":
+                message_hint = invitation
+            elif selected.name == "check_in":
+                message_hint = "最近有什么新鲜事，想跟我聊聊吗？"
+            nearby_agent_id = selected.target
 
     if nearby_agent_id and (target_agent_id is None or target_agent_id == nearby_agent_id):
         if autonomous and conversation:
@@ -232,15 +255,6 @@ def build_bundle_world_decision(
                         if available and pair and trust >= 0.4 and not pending
                         else DECLINE
                     )
-                elif (
-                    pair
-                    and not pending
-                    and last in (_HELLO, _QUESTION)
-                    and available
-                    and trust >= 0.4
-                    and familiar
-                ):
-                    message_hint = invitation
             elif plaza and current_location_id == plaza:
                 if last == _FOUNTAIN:
                     message_hint = _SPLASH
