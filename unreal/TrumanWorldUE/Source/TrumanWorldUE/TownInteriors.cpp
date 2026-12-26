@@ -204,6 +204,28 @@ void ASandboxGameMode::ClearTownLanding(FVector &Position) const
         if (Local.X > -515 && Local.X < -180 && FMath::Abs(Local.Y) <= 215)
         {
             Position.X = Pair.Value.X - 515;
+            // Adjacent facades can cover a waiting point when their cutaway is closed.
+            const auto &Street = Interiors->Active.IsEmpty() ? Footprints : Interiors->ApproachBarriers;
+            const FVector Requested = Position;
+            double Best = DBL_MAX;
+            for (const FBox &Box : Street)
+            {
+                if (!Box.IsInsideXY(Requested))
+                    continue;
+                for (const FVector &Edge : {FVector(Box.Min.X - 1, Requested.Y, Requested.Z),
+                                            FVector(Box.Max.X + 1, Requested.Y, Requested.Z),
+                                            FVector(Requested.X, Box.Min.Y - 1, Requested.Z),
+                                            FVector(Requested.X, Box.Max.Y + 1, Requested.Z)})
+                {
+                    const double Distance = FVector::DistSquared2D(Edge, Requested);
+                    if (Distance < Best && !Street.ContainsByPredicate(
+                        [&](const FBox &Other) { return Other.IsInsideXY(Edge); }))
+                    {
+                        Position = Edge;
+                        Best = Distance;
+                    }
+                }
+            }
             return;
         }
     }
