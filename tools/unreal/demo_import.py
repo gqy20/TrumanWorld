@@ -86,8 +86,14 @@ def import_demo(out: Path, run: Path, invoke, names=None):
     def verified(item, expected):
         mesh = item.get("mesh", "")
         prefix = "/Game/Generated/Automation/LOD/Classic_" + expected["hashes"][1][:24]
+        # Interchange may discard degenerate source faces. All three playable LODs must match exactly.
+        source = expected["original"]
+        imported = item.get("original")
         return (
-            all(item.get(k) == value for k, value in expected.items())
+            type(imported) is int
+            and 0 <= source - imported <= max(2, source // 1000)
+            and item.get("hashes") == expected["hashes"]
+            and item.get("triangles") == expected["triangles"]
             and mesh.startswith(prefix + "/Level0/")
             and mesh_exists(content, mesh)
         )

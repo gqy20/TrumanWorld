@@ -61,6 +61,20 @@ class DemoImportTest(unittest.TestCase):
         if index == 2:
             raise RuntimeError("crash after save")
 
+    def test_only_source_can_drop_degenerate_faces(self):
+        def trimmed(index, keys):
+            self.invoke(index, keys)
+            path = self.run / f"demo-{index}-result.json"
+            batch = read(path)
+            batch[keys[0]]["original"] -= 2
+            if keys[0] == "A02":
+                batch["A02"]["triangles"][0] -= 1
+            publish(path, batch)
+
+        import_demo(self.out, self.run, trimmed, ["A01"])
+        with self.assertRaisesRegex(ValueError, "invalid Demo import"):
+            import_demo(self.out, self.run, trimmed, ["A02"])
+
     def test_resumes_unconfirmed_batch_and_preserves_other_models(self):
         with self.assertRaisesRegex(RuntimeError, "crash"):
             import_demo(self.out, self.run, self.invoke)
