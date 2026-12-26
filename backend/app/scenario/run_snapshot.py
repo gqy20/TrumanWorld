@@ -21,6 +21,30 @@ _TREES: dict[str, TemporaryDirectory] = {}
 _LOCK = Lock()
 _PROMPTS = Path(__file__).parents[1] / "agent" / "prompts"
 _KEY = "run_snapshot"
+_INPUTS = {
+    "scenario.yml",
+    "world.yml",
+    "director.yml",
+    "director_prompt.md",
+    "activities.yml",
+    "object_types.yml",
+    "rules.yml",
+    "ui.yml",
+    "visuals.yml",
+    "constitution.md",
+    "manifest.yml",
+    "world-map.json",
+    "ue-layout.json",
+    "agent.yml",
+    "initial.yml",
+    "relations.yml",
+    "appearance.yml",
+    "bio.md",
+    "prompt.md",
+    "system.md",
+    "planner.md",
+    "reflector.md",
+}
 _ERROR = "Run configuration is damaged or unsupported. Restore its archived version or migrate explicitly."
 
 
@@ -69,7 +93,20 @@ def _identity(run: SimulationRun) -> dict:
 
 
 def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
+    from app.scenario.bundle_registry import get_scenario_bundle_registry
+
     files = {}
+    if _KEY in (run.metadata_json or {}):
+        raise RunSnapshotError("A frozen configuration cannot be overwritten")
+    registry = get_scenario_bundle_registry()
+    default = registry.get_bundle(registry.get_default_scenario_id())
+    if default and default.root != bundle_root:
+        for filename in ("world.yml", "director.yml"):
+            fallback = default.root / filename
+            if not (bundle_root / filename).exists() and fallback.is_file():
+                prefix = "scenarios/" + default.root.name + "/"
+                files[prefix + "scenario.yml"] = default.manifest_path.read_text(encoding="utf-8")
+                files[prefix + filename] = fallback.read_text(encoding="utf-8")
     sources = [
         (bundle_root, Path("scenarios") / bundle_root.name),
         (_PROMPTS, Path("backend/app/agent/prompts")),
@@ -79,6 +116,8 @@ def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
     for source, prefix in sources:
         for path in source.rglob("*"):
             relative = path.relative_to(source)
+            if path.name not in _INPUTS and not {"skills", "policies"}.intersection(relative.parts):
+                continue
             if path.suffix not in {".md", ".yml", ".yaml", ".json"} or any(
                 part.startswith(".") for part in relative.parts
             ):
@@ -86,6 +125,12 @@ def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
             if not path.is_file() or not path.resolve().is_relative_to(source.resolve()):
                 raise RunSnapshotError(_ERROR)
             files[(prefix / relative).as_posix()] = path.read_text(encoding="utf-8")
+    required = {
+        f"backend/app/agent/prompts/{name}.md" for name in ("system", "planner", "reflector")
+    }
+    required.add(f"scenarios/{bundle_root.name}/scenario.yml")
+    if not required.issubset(files):
+        raise RunSnapshotError(_ERROR)
     data = {**_identity(run), "models": _model_settings(), "files": files}
     run.metadata_json = {**(run.metadata_json or {}), _KEY: {"digest": _digest(data), "data": data}}
 

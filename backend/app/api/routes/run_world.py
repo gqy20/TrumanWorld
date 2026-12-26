@@ -49,6 +49,7 @@ from app.infra.read_cache import (
     world_pulse_key,
     world_snapshot_key,
 )
+from app.scenario.run_snapshot import frozen_run
 from app.scenario.bundle_registry import (
     load_ui_config_for_scenario,
     load_world_config_for_scenario,
@@ -580,7 +581,10 @@ async def get_world_snapshot(
     if run is None:
         return await _load_world_snapshot(session, run_id)
     key = f"{world_snapshot_key(str(run_id))}:{run.current_tick}:{run.status}"
-    return await WORLD_READ_CACHE.get_or_load(key, lambda: _load_world_snapshot(session, run_id))
+    with frozen_run(run):
+        return await WORLD_READ_CACHE.get_or_load(
+            key, lambda: _load_world_snapshot(session, run_id)
+        )
 
 
 async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnapshotResponse:

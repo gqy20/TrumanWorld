@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: Literal["text", "json"] = "text"
     project_root: Path = PROJECT_ROOT
+    world_seed: int = Field(default=0, ge=-(2**31), le=2**31 - 1)
     claude_sdk_isolated_home_enabled: bool = True
     claude_sdk_home_dir: Path | None = None
     claude_sdk_reactor_pool_enabled: bool = True
