@@ -4,6 +4,7 @@ import asyncio
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+from app.agent.memory_cache import MemoryCache
 from app.agent.runtime import RuntimeContext
 from app.agent.working_memory import build_reactor_working_memory
 from app.cognition.errors import UpstreamApiUnavailableError
@@ -17,7 +18,7 @@ from app.scenario.runtime.effective_rules import build_effective_world_design_pa
 from app.scenario.runtime_config import build_scenario_runtime_config
 from app.scenario.types import get_agent_config_id, get_scenario_guidance, get_world_role
 from app.sim.action_resolver import ActionIntent, ActionResolver
-from app.sim.agent_snapshot_builder import build_agent_recent_events
+from app.sim.agent_snapshot_builder import build_agent_memory_cache, build_agent_recent_events
 from app.sim.llm_call_collector import LlmCallCollector
 from app.sim.runner import SimulationRunner, TickResult
 from app.sim.runtime_context_utils import (
@@ -100,6 +101,9 @@ class TickOrchestrator:
             location_states=world.locations,
         )
 
+        memories = await build_agent_memory_cache(
+            session=self.session, run_id=run_id, agents=list(agents)
+        )
         for agent in agents:
             state = get_agent(world, agent.id)
             recent_events = agent_recent_events.get(agent.id, [])
@@ -119,6 +123,7 @@ class TickOrchestrator:
             ]
             runtime_ctx = RuntimeContext(
                 db_engine=self.session.bind,
+                memory_cache=MemoryCache(memories.get(agent.id)),
                 run_id=run_id,
                 tick_no=world.current_tick,
                 enable_memory_tools=True,
@@ -139,6 +144,7 @@ class TickOrchestrator:
                     current_goal=agent.current_goal,
                     current_location_id=state.location_id,
                     home_location_id=agent.home_location_id,
+                    workplace_location_id=(profile or {}).get("workplace_location_id"),
                     current_status=state.status,
                     profile=profile,
                     recent_events=recent_events,
@@ -219,8 +225,6 @@ class TickOrchestrator:
             runtime_ctx = None
             if run_id is not None:
                 db_agent_id = agent_snapshot.id
-
-                from app.agent.memory_cache import MemoryCache
 
                 memory_cache = (
                     MemoryCache(agent_snapshot.memory_cache)
@@ -445,6 +449,8 @@ class TickOrchestrator:
         )
         inject_profile_fields_into_context(world_ctx, profile)
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
+            if getattr(self.scenario, "scenario_id", None) == "narrative_world":
+                world_ctx["recent_memories"] = runtime_ctx.memory_cache.get_recent_memories(limit=6)
             runtime_ctx.memory_cache = runtime_ctx.memory_cache.with_working_memory(
                 build_reactor_working_memory(world_ctx, {"recent": []})
             )

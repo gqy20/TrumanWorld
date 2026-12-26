@@ -80,7 +80,12 @@ class EventRepository:
         return result.scalars().all()
 
     async def list_api_rows_for_run(
-        self, run_id: str, limit: int = 50, since_tick: int | None = None
+        self,
+        run_id: str,
+        limit: int = 50,
+        since_tick: int | None = None,
+        *,
+        newest_first: bool = False,
     ) -> Sequence[EventApiRow]:
         event_priority = case(
             (
@@ -101,10 +106,16 @@ class EventRepository:
             (Event.event_type.in_(["work", "rest"]), 2),
             else_=1,
         )
+        # World snapshots must not lose every recent arrival or activity to older speech.
+        order = (
+            (Event.tick_no.desc(), event_priority)
+            if newest_first
+            else (event_priority, Event.tick_no.desc())
+        )
         stmt = (
             select(*self._event_api_columns())
             .where(Event.run_id == run_id)
-            .order_by(event_priority, Event.tick_no.desc(), Event.created_at.desc())
+            .order_by(*order, Event.created_at.desc(), Event.id.desc())
             .limit(limit)
         )
         if since_tick is not None:

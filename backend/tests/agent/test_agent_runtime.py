@@ -15,6 +15,7 @@ from app.cognition.types import AgentDecisionResult
 from app.agent.system_prompt import build_system_prompt
 import app.cognition.claude.decision_provider as provider_module
 from app.cognition.claude.decision_provider import ClaudeSDKDecisionProvider
+from app.cognition.claude.decision_utils import build_decision_prompt
 from app.cognition.errors import UpstreamApiUnavailableError
 from app.infra.settings import get_settings
 from app.scenario.bundle_world.scenario import BundleWorldScenario
@@ -126,11 +127,16 @@ def test_runtime_prepare_reactor(runtime: AgentRuntime):
         "talk",
         "work",
         "rest",
+        "start_activity",
+        "interrupt_activity",
         "list_asset",
         "cancel_listing",
         "buy_listing",
     ]
     assert invocation.context["role_context"]["perspective"] == "supporting_cast"
+    prompt = build_decision_prompt(invocation.prompt, invocation.allowed_actions)
+    assert '"start_activity"' in prompt
+    assert '"start_activity"' not in build_decision_prompt("default")
     assert "只能返回一个 JSON 对象" in invocation.prompt
     assert '"task": "reactor"' in invocation.prompt
 

@@ -17,7 +17,9 @@ class LiveTest(unittest.TestCase):
         self.target = self.folder / "live.json"
         self.data = json.loads(snapshot.FIXTURE.read_text(encoding="utf-8"))
         run = "be04d5c8-42cf-4811-9e55-e2a72f8cbd28"
-        self.data.update(run={"id": run}, run_status="running", simulation_speed=1, tick=4)
+        self.data.update(
+            run={"id": run}, run_status="running", simulation_speed=1, tick=4
+        )
         characters = {
             a["config_id"]: {"mesh": "mesh", "clips": {"idle": "idle", "walk": "walk"}}
             for a in self.data["agents"]
@@ -53,10 +55,13 @@ class LiveTest(unittest.TestCase):
     def test_outages_follow_runtime_ids_and_recover_independently(self):
         locations = {p["id"]: p for p in self.data["locations"]}
         by_asset = {
-            row["asset"]: row["id"] for row in self.poll()["items"] if row["kind"] == "place"
+            row["asset"]: row["id"]
+            for row in self.poll()["items"]
+            if row["kind"] == "place"
         }
         house, flat, office, cafe = (
-            by_asset[key] for key in ("home.row", "home.central", "office.midrise", "cafe.corner")
+            by_asset[key]
+            for key in ("home.row", "home.central", "office.midrise", "cafe.corner")
         )
         self.assertNotEqual(house, flat)
         for key in (house, office, cafe):
@@ -107,6 +112,9 @@ class LiveTest(unittest.TestCase):
         cast = {r["id"]: r for r in frame["items"]}
         self.assertEqual(cast[b]["action"], "talk")
         self.assertEqual(cast[b]["face_peer"], a)
+        self.assertEqual(cast[b]["interaction_id"], "one")
+        self.assertEqual(cast[b]["intent"], "talk")
+        self.assertEqual(cast[a]["interaction"], "listen")
         self.assertNotEqual(cast[a]["action"], "talk")
         self.assertEqual([r["id"] for r in rows], ["one-3", "one-4"])
         self.assertEqual((rows[-1]["actor_name"], rows[-1]["text"]), ("A B", "原话 4"))
@@ -141,17 +149,28 @@ class LiveTest(unittest.TestCase):
         arrival["payload"]["movement_id"] = "trip"
         rows = self.poll()["story"]
         self.assertEqual([r["id"] for r in rows], ["leave", "arrive"])
-        self.assertEqual((rows[0]["location_id"], rows[0]["location_name"]), (place, "广场"))
+        self.assertEqual(
+            (rows[0]["location_id"], rows[0]["location_name"]), (place, "广场")
+        )
 
     def test_jog_and_completed_activity(self):
         a, b = self.data["agents"][:2]
         for character in self.bridge.assets[2].values():
             character["clips"].update(jog="fast", phone="handset")
-        a["movement"] = {"state": "in_transit", "speed_mps": 2.5}
+        a["movement"] = {
+            "state": "in_transit",
+            "speed_mps": 2.5,
+            "id": "trip",
+            "to_location_id": "fixture-office",
+        }
         b["activity"] = {"status": "completed", "visual_state": "phone"}
         rows = {i["id"]: i for i in self.poll()["items"]}
         self.assertTrue(rows[a["id"]]["jogging"])
         self.assertEqual(rows[a["id"]]["walk_clip"], "fast")
+        self.assertEqual(rows[a["id"]]["location_id"], "fixture-office")
+        self.assertEqual(rows[a["id"]]["intent"], "move")
+        self.assertEqual(rows[a["id"]]["interaction_id"], "trip")
+        self.assertEqual(rows[b["id"]]["interaction"], "")
         self.assertEqual(rows[b["id"]]["clip"], "idle")
 
     def test_resource_queue_and_seated_prop_overlay(self):
@@ -159,7 +178,13 @@ class LiveTest(unittest.TestCase):
             character["clips"].update(sit="seat", queue="wait", drink="cup")
         self.bridge.assets.append({"cup": "mesh"})
         seated, first, second = self.data["agents"][:3]
-        seated["activity"] = {"current_action": "drink_coffee"}
+        seated["activity"] = {
+            "current_action": "drink_coffee",
+            "activity_type": "drink_coffee",
+            "status": "performing",
+            "id": "coffee",
+            "claimed_resource_ids": ["slot:cafe:old-chair:sit"],
+        }
         self.data["object_states"] = [
             dict(
                 resource_id="slot:cafe:center-chair:sit",
@@ -177,10 +202,15 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(original, self.data)
         rows = {i["id"]: i for i in scene["items"]}
         row = rows[seated["id"]]
+        self.assertEqual(row["resource_id"], "slot:cafe:center-chair:sit")
+        self.assertEqual(row["interaction_id"], "coffee")
+        self.assertEqual(rows[first["id"]]["resource_id"], "")
         self.assertEqual((row["clip"], row["upper_clip"]), ("seat", "cup"))
         for agent in (first, second):
             self.assertEqual(rows[agent["id"]]["clip"], "wait")
-        self.assertNotEqual(rows[first["id"]]["position"], rows[second["id"]]["position"])
+        self.assertNotEqual(
+            rows[first["id"]]["position"], rows[second["id"]]["position"]
+        )
         seated["movement"] = {"state": "in_transit"}
         row = next(i for i in self.poll()["items"] if i["id"] == seated["id"])
         self.assertNotIn("upper_clip", row)
@@ -196,7 +226,9 @@ class LiveTest(unittest.TestCase):
         d["activity"] = {"current_action": "answer_phone"}
         e["activity"] = {"status": "waiting_for_resource"}
         self.data["conversations"] = [
-            dict(active_speaker_id=a["id"], participant_ids=[i["id"] for i in (a, b, c)])
+            dict(
+                active_speaker_id=a["id"], participant_ids=[i["id"] for i in (a, b, c)]
+            )
         ]
         rows = {i["id"]: i for i in self.poll()["items"]}
         self.assertEqual(rows[a["id"]]["face_peer"], b["id"])

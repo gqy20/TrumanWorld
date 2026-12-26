@@ -241,7 +241,7 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         client = await self._pool.acquire(pool_key)
 
         try:
-            full_prompt = build_decision_prompt(invocation.prompt)
+            full_prompt = build_decision_prompt(invocation.prompt, invocation.allowed_actions)
             await client.query(full_prompt)
 
             async for message in client.receive_response():
@@ -303,7 +303,7 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
                 f"Resuming session {invocation.session_id} for agent {invocation.agent_id}"
             )
 
-        full_prompt = build_decision_prompt(invocation.prompt)
+        full_prompt = build_decision_prompt(invocation.prompt, invocation.allowed_actions)
         max_attempts = self.max_retries + 1
         last_exc: Exception | None = None
 

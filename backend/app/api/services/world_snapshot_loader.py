@@ -57,6 +57,7 @@ async def load_world_snapshot_data(
             lambda isolated: EventRepository(isolated).list_api_rows_for_run(
                 run_id,
                 limit=event_limit,
+                newest_first=True,
             ),
         ),
         _load_isolated(
@@ -83,7 +84,9 @@ async def _load_sequential(
         run=await RunRepository(session).get(run_id),
         agents=await AgentRepository(session).list_world_rows_for_run(run_id),
         locations=await LocationRepository(session).list_world_rows_for_run(run_id),
-        events=await EventRepository(session).list_api_rows_for_run(run_id, limit=event_limit),
+        events=await EventRepository(session).list_api_rows_for_run(
+            run_id, limit=event_limit, newest_first=True
+        ),
         stats=await WorldStatsRepository(session).get_for_run(run_id),
     )
 

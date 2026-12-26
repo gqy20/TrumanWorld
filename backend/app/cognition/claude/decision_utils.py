@@ -54,8 +54,17 @@ class RuntimeDecision(BaseModel):
         return values
 
 
-def build_decision_prompt(prompt: str) -> str:
-    json_schema = json.dumps(DECISION_OUTPUT_SCHEMA, indent=2)
+def build_decision_prompt(prompt: str, allowed_actions: list[str] | None = None) -> str:
+    schema = DECISION_OUTPUT_SCHEMA
+    if allowed_actions:
+        schema = {
+            **schema,
+            "properties": {
+                **schema["properties"],
+                "action_type": {"type": "string", "enum": allowed_actions},
+            },
+        }
+    json_schema = json.dumps(schema, indent=2)
     return f"""{prompt}
 
 重要：你必须只返回一个有效的 JSON 对象，不要有其他任何文本。JSON 格式如下:

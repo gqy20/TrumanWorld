@@ -548,6 +548,7 @@ def _inject_world_effects(
     world_effects = getattr(world, "world_effects", {}) or {}
     active_world_effects: list[str] = []
     current_location_effects: list[dict] = []
+    unavailable: set[str] = set()
 
     for outage in _iter_active_location_effects(
         world,
@@ -555,6 +556,8 @@ def _inject_world_effects(
         current_location_id=None,
     ):
         active_world_effects.append("power_outage")
+        if outage.get("location_id"):
+            unavailable.add(outage["location_id"])
         if current_location_id and outage.get("location_id") == current_location_id:
             current_location_effects.append(
                 {
@@ -571,6 +574,8 @@ def _inject_world_effects(
         current_location_id=None,
     ):
         active_world_effects.append("location_shutdown")
+        if shutdown.get("location_id"):
+            unavailable.add(shutdown["location_id"])
         if current_location_id and shutdown.get("location_id") == current_location_id:
             current_location_effects.append(
                 {
@@ -583,6 +588,7 @@ def _inject_world_effects(
 
     if active_world_effects:
         context["active_world_effects"] = sorted(set(active_world_effects))
+        context["unavailable_location_ids"] = sorted(unavailable)
     if current_location_effects:
         context["current_location_effects"] = current_location_effects
         context["current_location_power_status"] = "off"

@@ -39,19 +39,67 @@ ACTIVITY_CLIPS = {
 def live_actions(scene, data, characters):
     agents = snapshot.index(data["agents"])
     rows = {r["id"]: r for r in scene["items"] if r["kind"] == "agent"}
+    occupied = {
+        key: state["resource_id"]
+        for state in data.get("object_states", [])
+        if state["resource_id"].startswith("slot:")
+        for key in state["occupant_agent_ids"]
+    }
+    routine = {
+        e["actor_agent_id"]: e
+        for e in data.get("recent_events", [])
+        if e["tick_no"] == data["tick"] and e["event_type"] in ("work", "rest")
+    }
     for key, row in rows.items():
         clips = characters[row["asset"]]["clips"]
         row["walk_clip"] = clips["walk"]
         row["wait_clip"] = clips.get("queue", clips["idle"])
         activity = agents[key].get("activity") or {}
+        movement = agents[key].get("movement") or {}
+        row.update(
+            intent="idle",
+            location_id=agents[key].get("current_location_id")
+            or movement.get("to_location_id")
+            or "",
+            interaction="",
+            interaction_id="",
+            resource_id=occupied.get(key, ""),
+        )
         if row["action"] == "walk":
-            movement = agents[key].get("movement") or {}
+            row.update(
+                intent="move",
+                location_id=movement.get("to_location_id") or row["location_id"],
+                interaction_id=movement.get("id") or "",
+            )
             if movement.get("speed_mps", 0) >= 2 and "jog" in clips:
                 row.update(walk_clip=clips["jog"], jogging=True)
             row["clip"] = clips["idle"]
             continue
         if row["paused"]:
             continue
+        if activity.get("status") in ("performing", "waiting_for_resource"):
+            waiting = activity["status"] == "waiting_for_resource"
+            row.update(
+                intent=activity.get("activity_type") or "idle",
+                interaction="wait" if waiting else activity.get("current_action") or "",
+                interaction_id=activity.get("id") or "",
+            )
+            if not row["resource_id"] and not waiting:
+                row["resource_id"] = next(
+                    (
+                        r
+                        for r in activity.get("claimed_resource_ids", [])
+                        if r.startswith("slot:")
+                    ),
+                    "",
+                )
+        elif key in routine:
+            event = routine[key]
+            row.update(
+                intent=event["event_type"],
+                interaction=event["event_type"],
+                interaction_id=event["id"],
+            )
         if activity.get("status") not in (None, "performing", "waiting_for_resource"):
             if "logical_position" not in row:
                 row.update(action="idle", clip=clips["idle"])
@@ -79,7 +127,11 @@ def live_actions(scene, data, characters):
             speaker, peer = event["actor_id"], event["target_id"]
             if speaker != peer and peer in rows:
                 conversations.append(
-                    {"active_speaker_id": speaker, "participant_ids": [speaker, peer]}
+                    {
+                        "id": event["conversation_id"],
+                        "active_speaker_id": speaker,
+                        "participant_ids": [speaker, peer],
+                    }
                 )
     for conversation in conversations:
         speaker = conversation.get("active_speaker_id")
@@ -100,6 +152,12 @@ def live_actions(scene, data, characters):
             if not peer:
                 continue
             row["face_peer"] = peer
+            role = "talk" if key == speaker else "listen"
+            row.update(
+                intent=role,
+                interaction=role,
+                interaction_id=conversation.get("id") or "",
+            )
             clips = characters[row["asset"]]["clips"]
             if key == speaker and "talk" in clips:
                 row["action"] = "talk"

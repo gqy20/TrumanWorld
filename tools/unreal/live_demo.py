@@ -28,6 +28,7 @@ async def run(folder, duration):
         TRUMANWORLD_DATABASE_URL=f"sqlite+aiosqlite:///{database.as_posix()}",
         TRUMANWORLD_AGENT_BACKEND="heuristic",
         TRUMANWORLD_DIRECTOR_BACKEND="heuristic",
+        TRUMANWORLD_SCHEDULER_INTERVAL_SECONDS="7",
         TRUMANWORLD_DAY_BOUNDARY_PLANNER_ENABLED="false",
         TRUMANWORLD_DAY_BOUNDARY_PLANNER_FIRST_TICK_ENABLED="false",
         TRUMANWORLD_APP_SETTINGS_FILE=str(folder / "settings.json"),
