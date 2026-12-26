@@ -1,3 +1,4 @@
+import copy
 import json
 import tempfile
 import unittest
@@ -45,6 +46,70 @@ class LiveTest(unittest.TestCase):
         agent["movement"] = {"state": "in_transit"}
         row = next(i for i in self.poll()["items"] if i["id"] == agent["id"])
         self.assertEqual((row["walk_clip"], row["clip"]), ("walk", "idle"))
+
+    def test_jog_and_completed_activity(self):
+        a, b = self.data["agents"][:2]
+        for character in self.bridge.assets[2].values():
+            character["clips"].update(jog="fast", phone="handset")
+        a["movement"] = {"state": "in_transit", "speed_mps": 2.5}
+        b["activity"] = {"status": "completed", "visual_state": "phone"}
+        rows = {i["id"]: i for i in self.poll()["items"]}
+        self.assertTrue(rows[a["id"]]["jogging"])
+        self.assertEqual(rows[a["id"]]["walk_clip"], "fast")
+        self.assertEqual(rows[b["id"]]["clip"], "idle")
+
+    def test_resource_queue_and_seated_prop_overlay(self):
+        for character in self.bridge.assets[2].values():
+            character["clips"].update(sit="seat", queue="wait", drink="cup")
+        self.bridge.assets.append({"cup": "mesh"})
+        seated, first, second = self.data["agents"][:3]
+        seated["activity"] = {"current_action": "drink_coffee"}
+        self.data["object_states"] = [
+            dict(
+                resource_id="slot:cafe:center-chair:sit",
+                occupant_agent_ids=[seated["id"]],
+                queue_agent_ids=[],
+            ),
+            dict(
+                resource_id="slot:cafe:coffee-counter:service",
+                occupant_agent_ids=[],
+                queue_agent_ids=[first["id"], second["id"]],
+            ),
+        ]
+        original = copy.deepcopy(self.data)
+        scene = self.bridge.project(self.data)
+        self.assertEqual(original, self.data)
+        rows = {i["id"]: i for i in scene["items"]}
+        row = rows[seated["id"]]
+        self.assertEqual((row["clip"], row["upper_clip"]), ("seat", "cup"))
+        for agent in (first, second):
+            self.assertEqual(rows[agent["id"]]["clip"], "wait")
+        self.assertNotEqual(rows[first["id"]]["position"], rows[second["id"]]["position"])
+        seated["movement"] = {"state": "in_transit"}
+        row = next(i for i in self.poll()["items"] if i["id"] == seated["id"])
+        self.assertNotIn("upper_clip", row)
+        self.assertEqual(row["action"], "walk")
+
+    def test_conversation_tracks_active_speaker_and_ignores_walkers(self):
+        for character in self.bridge.assets[2].values():
+            character["clips"].update(talk="speech", phone="handset", queue="wait")
+        a, b, c, d, e = self.data["agents"][:5]
+        a["movement"] = {"state": "paused"}
+        b["activity"] = {"visual_state": "talk"}
+        c["movement"] = {"state": "in_transit"}
+        d["activity"] = {"current_action": "answer_phone"}
+        e["activity"] = {"status": "waiting_for_resource"}
+        self.data["conversations"] = [
+            dict(active_speaker_id=a["id"], participant_ids=[i["id"] for i in (a, b, c)])
+        ]
+        rows = {i["id"]: i for i in self.poll()["items"]}
+        self.assertEqual(rows[a["id"]]["face_peer"], b["id"])
+        self.assertEqual(rows[b["id"]]["face_peer"], a["id"])
+        self.assertEqual(rows[a["id"]]["clip"], "speech")
+        self.assertEqual(rows[b["id"]]["clip"], "idle")
+        self.assertNotIn("face_peer", rows[c["id"]])
+        self.assertEqual(rows[d["id"]]["clip"], "handset")
+        self.assertEqual(rows[e["id"]]["clip"], "wait")
 
     def test_same_tick_controls_and_membership(self):
         self.assertEqual(self.poll()["tick"], 4)

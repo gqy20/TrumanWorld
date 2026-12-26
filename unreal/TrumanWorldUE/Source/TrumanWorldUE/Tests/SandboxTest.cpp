@@ -35,6 +35,15 @@ bool FSandboxTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Reached target"), P.Equals(Goal));
     TestFalse(TEXT("Blocked goal"), ResidentRoute(Start, FVector::ZeroVector, Table, Route));
     TestTrue(TEXT("No stale path"), Route.IsEmpty());
+    TArray<FResidentPeer> Peers = {{FVector(67,0,0), FVector::ForwardVector}};
+    TestTrue(TEXT("Queue behind leader"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).IsNearlyZero());
+    Peers[0].Direction = -FVector::ForwardVector;
+    TestTrue(TEXT("Pass on the right"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).Y > 0);
+    const TArray<FBox> Passage = {
+        FBox::BuildAABB(FVector(0,10,0), FVector(40,9,1)),
+        FBox::BuildAABB(FVector(0,-10,0), FVector(40,9,1))};
+    TestTrue(TEXT("Yield in narrow doorway"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, Passage).IsNearlyZero());
+    TestTrue(TEXT("Continue when clear"), ResidentStep(FVector::ZeroVector, Goal, 5, {}, Passage).Equals(FVector(5,0,0)));
     for (const FWorldContext& Context : GEngine->GetWorldContexts())
     {
         UWorld* World = Context.World();

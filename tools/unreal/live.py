@@ -9,6 +9,95 @@ from urllib.parse import urlsplit
 import snapshot
 
 
+# Aliases select existing rig clips. They never cause a simulation action or resource claim.
+ACTIVITY_CLIPS = {
+    "order_coffee": "use_object",
+    "prepare_meal": "use_object",
+    "work": "use_object",
+    "type": "use_object",
+    "write": "use_object",
+    "pay": "use_object",
+    "cook": "use_object",
+    "drink_coffee": "drink",
+    "call": "phone",
+    "phone_call": "phone",
+    "answer_phone": "phone",
+    "greet": "wave",
+    "goodbye": "wave",
+    "chat": "talk",
+    "observe": "think",
+    "reflect": "think",
+    "wait": "queue",
+    "rest": "sit",
+    "run": "jog",
+    "read_book": "read",
+    "shopping": "carry",
+    "deliver": "carry",
+}
+
+
+def live_actions(scene, data, characters):
+    agents = snapshot.index(data["agents"])
+    rows = {r["id"]: r for r in scene["items"] if r["kind"] == "agent"}
+    for key, row in rows.items():
+        clips = characters[row["asset"]]["clips"]
+        row["walk_clip"] = clips["walk"]
+        row["wait_clip"] = clips.get("queue", clips["idle"])
+        activity = agents[key].get("activity") or {}
+        if row["action"] == "walk":
+            movement = agents[key].get("movement") or {}
+            if movement.get("speed_mps", 0) >= 2 and "jog" in clips:
+                row.update(walk_clip=clips["jog"], jogging=True)
+            row["clip"] = clips["idle"]
+            continue
+        if row["paused"]:
+            continue
+        if activity.get("status") not in (None, "performing", "waiting_for_resource"):
+            if "logical_position" not in row:
+                row.update(action="idle", clip=clips["idle"])
+            continue
+        label = (
+            activity.get("visual_state")
+            or activity.get("current_action")
+            or activity.get("activity_type")
+        )
+        action = ACTIVITY_CLIPS.get(label, label) if isinstance(label, str) else None
+        if row.get("seated"):
+            if action in ("drink", "phone", "read", "talk") and action in clips:
+                row.update(upper_clip=clips[action], action=action)
+        elif "logical_position" not in row:
+            if activity.get("status") == "waiting_for_resource":
+                action = "queue"
+            if action in clips:
+                row.update(action=action, clip=clips[action])
+
+    for conversation in data.get("conversations", []):
+        speaker = conversation.get("active_speaker_id")
+        present = [
+            key
+            for key in conversation["participant_ids"]
+            if key in rows and rows[key]["action"] != "walk"
+        ]
+        if speaker not in present or len(present) < 2:
+            continue
+        for key in present:
+            row = rows[key]
+            peer = speaker if key != speaker else next((p for p in present if p != key), None)
+            if not peer:
+                continue
+            row["face_peer"] = peer
+            clips = characters[row["asset"]]["clips"]
+            if key == speaker and "talk" in clips:
+                row["action"] = "talk"
+                row["upper_clip" if row.get("seated") else "clip"] = clips["talk"]
+            elif row["action"] == "talk":
+                row["action"] = "idle"
+                if row.get("seated"):
+                    row.pop("upper_clip", None)
+                else:
+                    row["clip"] = clips["idle"]
+
+
 class Live:
     def __init__(self, base, run, folder, assets, event, duration):
         url = urlsplit(base)
@@ -48,12 +137,7 @@ class Live:
         ):
             raise ValueError("无效的运行状态或倍速")
         scene = snapshot.project(data, *self.assets, allow_empty=True)
-        for row in scene["items"]:
-            if row["kind"] == "agent":
-                clips = self.assets[2][row["asset"]]["clips"]
-                row["walk_clip"] = clips["walk"]
-                if row["action"] == "walk":
-                    row["clip"] = clips["idle"]
+        live_actions(scene, data, self.assets[2])
         if len(scene["items"]) > 512 or len(scene["roads"]) > 2048 or scene["tick"] > 2147483647:
             raise ValueError("超出 UE 场景限制")
         scene.update(status=status, speed=speed)
@@ -137,7 +221,8 @@ class Live:
             return
         temp = self.folder / "live.tmp"
         temp.write_text(
-            json.dumps(dict(scene, request_id=request_id), allow_nan=False), encoding="utf-8"
+            json.dumps(dict(scene, request_id=request_id), allow_nan=False),
+            encoding="utf-8",
         )
         temp.replace(target)
         stale.unlink(missing_ok=True)

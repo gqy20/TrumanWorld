@@ -1,4 +1,6 @@
 #include "ResidentMotion.h"
+#include "BoneContainer.h"
+#include "ReferenceSkeleton.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimationPoseData.h"
 #include "Animation/AnimSequence.h"
@@ -11,7 +13,8 @@ namespace
 struct FResidentProxy : FAnimInstanceProxy
 {
     using FAnimInstanceProxy::FAnimInstanceProxy;
-    UAnimSequence *Current = nullptr, *Previous = nullptr;
+    UAnimSequence *Current = nullptr, *Previous = nullptr, *Upper = nullptr;
+    float UpperTime = 0, UpperWeight = 0;
     float Time = 0, PreviousTime = 0, Blend = 1;
 
     void PreUpdate(UAnimInstance *Instance, float Delta) override
@@ -23,6 +26,9 @@ struct FResidentProxy : FAnimInstanceProxy
         Time = Motion->Time;
         PreviousTime = Motion->PreviousTime;
         Blend = FMath::SmoothStep(0.f, 1.f, Motion->Blend);
+        Upper = Motion->Upper;
+        UpperTime = Motion->UpperTime;
+        UpperWeight = Motion->UpperWeight;
     }
 
     bool Evaluate(FPoseContext &Output) override
@@ -40,6 +46,27 @@ struct FResidentProxy : FAnimInstanceProxy
             FAnimationPoseData From(Source);
             Previous->GetAnimationPose(From, FAnimExtractContext(double(PreviousTime)));
             FAnimationRuntime::BlendTwoPosesTogetherInPlace(Pose, From, Blend);
+        }
+        if (Upper && UpperWeight > 0)
+        {
+            // Keep seated hips and legs. The Studio wrist carries the cup and phone bones.
+            const auto &Bones = Output.Pose.GetBoneContainer();
+            const auto &Ref = Bones.GetReferenceSkeleton();
+            int32 Spine = Ref.FindBoneIndex(TEXT("spine_01"));
+            if (Spine == INDEX_NONE)
+                Spine = Ref.FindBoneIndex(TEXT("spine"));
+            if (Spine != INDEX_NONE)
+            {
+                FPoseContext Overlay(Output);
+                FAnimationPoseData UpperPose(Overlay);
+                Upper->GetAnimationPose(UpperPose, FAnimExtractContext(double(UpperTime)));
+                for (const auto Bone : Output.Pose.ForEachBoneIndex())
+                {
+                    const int32 Index = Bones.MakeMeshPoseIndex(Bone).GetInt();
+                    if (Index == Spine || Ref.BoneIsChildOf(Index, Spine))
+                        Output.Pose[Bone].BlendWith(Overlay.Pose[Bone], UpperWeight);
+                }
+            }
         }
         return true;
     }
@@ -64,11 +91,65 @@ void UResidentMotion::Pose(UAnimSequence *Clip, float Seconds, float Delta)
     Time = Seconds;
 }
 
-void UResidentMotion::Advance(AActor &Actor, float Delta)
+FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<FResidentPeer> Peers,
+                     TConstArrayView<FBox> Barriers)
 {
-    if (Delta <= 0 || (Paused && !Talking))
+    const FVector Direct = (Goal - Start).GetSafeNormal() * Step;
+    const FVector Forward = Direct.GetSafeNormal2D();
+    const FVector Right(-Forward.Y, Forward.X, 0.);
+    double Bias = 0;
+    for (const auto &Peer : Peers)
+    {
+        const FVector Diff = Peer.Position - Start;
+        const double Ahead = Diff | Forward, Lateral = Diff | Right;
+        if (Ahead <= 0 || Ahead > 110 || FMath::Abs(Lateral) >= 64 || FMath::Abs(Diff.Z) > 120)
+            continue;
+        // A following resident queues rather than overtaking in a doorway.
+        if ((Peer.Direction | Forward) > .7 ||
+            (Peer.Direction.IsNearlyZero() && FVector::Dist2D(Peer.Position, Goal) < 64))
+        {
+            if (Ahead < 65 + Step)
+                return FVector::ZeroVector;
+            continue;
+        }
+        Bias = Lateral > 4 ? -1 : 1;
+    }
+    if (Bias == 0)
+        return Direct;
+    for (double Angle : {43., 72., 90., -43., -72., -90.})
+    {
+        const FVector Move = Direct.RotateAngleAxis(Angle * Bias, FVector::UpVector);
+        const FVector Next = Start + Move;
+        const bool Crowded = Peers.ContainsByPredicate([&](const FResidentPeer &Peer) {
+            return FMath::Abs(Peer.Position.Z - Next.Z) < 120 &&
+                FVector::DistSquared2D(Next, Peer.Position) + .01 <
+                    FMath::Min(64. * 64., FVector::DistSquared2D(Start, Peer.Position));
+        });
+        if (Crowded)
+            continue;
+        FVector A(Start.X, Start.Y, 0), B(Next.X, Next.Y, 0), C(Goal.X, Goal.Y, 0);
+        if (!Barriers.ContainsByPredicate([&](const FBox &Box) {
+            return FMath::LineBoxIntersection(Box, A, B, B - A) ||
+                   FMath::LineBoxIntersection(Box, B, C, C - B);
+        }))
+            return Move;
+    }
+    return FVector::ZeroVector;
+}
+
+void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResidentPeer> Peers)
+{
+    if (Delta <= 0 || (Paused && !Talking && FacePeer.IsEmpty()))
         return;
     const bool Moving = !Paused && !Route.IsEmpty();
+    if (Upper)
+    {
+        const bool Active = UseUpper && Seated && Seat >= .99f && !Moving;
+        UpperWeight = FMath::FInterpConstantTo(UpperWeight, Active ? 1.f : 0.f, Delta, 5.f);
+        UpperTime = FMath::Fmod(UpperTime + Delta, Upper->GetPlayLength());
+        if (!UseUpper && UpperWeight <= 0)
+            Upper = nullptr;
+    }
     if (HasExpressions)
     {
         FaceTime = FMath::Fmod(FaceTime + Delta, 8.3f);
@@ -102,17 +183,27 @@ void UResidentMotion::Advance(AActor &Actor, float Delta)
     {
         const FVector Offset = Route.Last() - Expected;
         const double Distance = Offset.Size();
-        const double Speed = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., 145.) : 145.;
+        const double Cruise = Jogging ? 250. : 145.;
+        const double Speed = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., Cruise) : Cruise;
         const double Step = FMath::Min(Distance, Speed * Delta);
         // The imported rig faces +Y. One walk cycle covers 104 cm.
         if (Offset.SizeSquared2D() > 1)
             Yaw = Offset.Rotation().Yaw - 90;
-        if (Distance <= Step)
+        const FVector Move = ResidentStep(Expected, Route.Last(), Step, Peers, Barriers);
+        const bool Hold = Move.IsNearlyZero() && Distance > .01;
+        if (Hold != Yielding)
+        {
+            Yielding = Hold;
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=%d"), *Actor.Tags[0].ToString(), Hold);
+        }
+        if (Move.Equals(Offset, .01))
             Expected = Route.Pop();
         else
-            Expected += Offset * (Step / Distance);
-        float Phase = Current == Walk ? Time : 0.f;
-        Pose(Walk, FMath::Fmod(Phase + float(Step / 104.) * Walk->GetPlayLength(), Walk->GetPlayLength()), Delta);
+            Expected += Move;
+        auto *Clip = Hold && Wait ? Wait.Get() : Walk.Get();
+        const float Phase = Current == Clip ? Time : 0.f;
+        const float AdvanceBy = Hold ? Delta : float(Move.Size() / (Jogging ? 150. : 104.)) * Clip->GetPlayLength();
+        Pose(Clip, FMath::Fmod(Phase + AdvanceBy, Clip->GetPlayLength()), Delta);
         if (Route.IsEmpty())
             UE_LOG(LogTemp, Display, TEXT("TW_ARRIVED id=%s position=%s"), *Actor.Tags[0].ToString(), *Expected.ToString());
     }

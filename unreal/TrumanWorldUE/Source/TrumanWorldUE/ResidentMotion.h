@@ -4,6 +4,15 @@
 #include "Animation/AnimInstance.h"
 #include "ResidentMotion.generated.h"
 
+struct FResidentPeer
+{
+    FVector Position;
+    FVector Direction;
+};
+
+FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<FResidentPeer> Peers,
+                     TConstArrayView<FBox> Barriers);
+
 UCLASS(Transient)
 class UResidentMotion : public UAnimInstance
 {
@@ -23,6 +32,14 @@ class UResidentMotion : public UAnimInstance
     TObjectPtr<UAnimSequence> Goal;
     UPROPERTY()
     TObjectPtr<UAnimSequence> Sit;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Wait;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Upper;
+    float UpperTime = 0, UpperWeight = 0;
+    bool UseUpper = false, Yielding = false, Jogging = false;
+    FString FacePeer;
+    TArray<FBox> Barriers;
     float Time = 0, PreviousTime = 0, Blend = 1, Seat = 0;
     FVector Target, Expected;
     float Facing = 0;
@@ -34,7 +51,7 @@ class UResidentMotion : public UAnimInstance
     TArray<FVector> Route;
 
     void Pose(UAnimSequence *Clip, float Seconds, float Delta);
-    void Advance(AActor &Actor, float Delta);
+    void Advance(AActor &Actor, float Delta, TConstArrayView<FResidentPeer> Peers = {});
 };
 
 bool ResidentRoute(FVector Start, FVector End, const TArray<FBox> &Obstacles, TArray<FVector> &Route);
