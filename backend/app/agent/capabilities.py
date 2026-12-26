@@ -40,7 +40,8 @@ _REFERENCE = Tool(
 )
 
 
-def _barista_directory() -> Path | None:
+def _barista_directory(run_id: str, occupation: str, location_id: str) -> Path | None:
+    from app.scenario.bundle_registry import load_world_config_for_scenario
     from app.scenario.run_snapshot import effective_root
 
     root = effective_root(get_settings().project_root).resolve()
@@ -49,7 +50,12 @@ def _barista_directory() -> Path | None:
     if config_path.resolve() != config_path:
         return None
     config = AgentConfigLoader().load(config_path)
-    if config.id == "alice" and "barista" in config.skills:
+    if config.id != "alice" or "barista" not in config.skills:
+        return None
+    world = load_world_config_for_scenario("narrative_world")
+    title = world.get("occupation_names", {}).get(config.occupation, config.occupation)
+    workplace = world.get("location_id_map", {}).get(config.workplace, config.workplace)
+    if occupation in (config.occupation, title) and location_id == f"{run_id}-{workplace}":
         return directory / "skills/barista"
     return None
 
@@ -76,12 +82,10 @@ class DecisionTools:
             scenario_id == "narrative_world"
             and run_id
             and agent_id in {"alice", f"{run_id}-alice"}
-            and occupation == "barista"
-            and location_id == f"{run_id}-cafe"
             and task == "work"
         ):
             try:
-                self._directory = _barista_directory()
+                self._directory = _barista_directory(run_id, occupation, location_id)
             except (ValueError, OSError, RuntimeError, YAMLError):
                 self._record("load_skill", "unavailable")
 

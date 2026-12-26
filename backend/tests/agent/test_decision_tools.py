@@ -80,14 +80,40 @@ def test_skill_authorization_rechecked_on_call(changes):
     )
 
 
+async def test_seeded_alice_has_skill_at_mapped_workplace(db_session):
+    from app.scenario.run_snapshot import frozen_run
+    from app.sim.service import SimulationService
+    from app.store.models import Agent
+    from tests.factories import make_run
+
+    run = make_run("real-seed", scenario_type="narrative_world")
+    db_session.add(run)
+    await db_session.commit()
+    await SimulationService(db_session).seed_demo_run(run.id)
+    alice = await db_session.get(Agent, "real-seed-alice")
+    assert alice.occupation == "咖啡师"
+    assert alice.current_location_id == "real-seed-cafe"
+    with frozen_run(run):
+        tools = DecisionTools(
+            MemoryCache(),
+            run_id=run.id,
+            scenario_id=run.scenario_type,
+            agent_id=alice.id,
+            location_id=alice.current_location_id,
+            occupation=alice.occupation,
+            task="work",
+        )
+        assert tools.skills()[0]["id"] == "barista"
+
+
 def test_skill_references_are_validated_and_frozen(tmp_path):
     from app.agent.config_loader import AgentConfigLoader
     from app.scenario.run_snapshot import freeze_configuration, frozen_run
     from tests.factories import make_run
 
-    source = get_settings().project_root / "scenarios/narrative_world/agents/alice"
-    bundle = tmp_path / "narrative_world"
-    directory = copytree(source, bundle / "agents/alice")
+    source = get_settings().project_root / "scenarios/narrative_world"
+    bundle = copytree(source, tmp_path / "narrative_world")
+    directory = bundle / "agents/alice"
     menu = directory / "skills/barista/menu.md"
     menu.write_text("frozen menu", encoding="utf-8")
     run = make_run("r", scenario_type="narrative_world")
