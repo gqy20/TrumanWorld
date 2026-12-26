@@ -107,7 +107,7 @@ class DemoTest(unittest.TestCase):
                 "--view",
                 "Cafe",
             )
-        bridge.return_value.poll.assert_called_once_with()
+        bridge.return_value.connect.assert_called_once_with()
         self.assertIn("-TWLive", self.execute.call_args.args[1])
         self.assertIn("-TWTownView=Cafe", self.execute.call_args.args[1])
         self.assertNotIn("-TWSnapshot", self.execute.call_args.args[1])

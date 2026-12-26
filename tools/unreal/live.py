@@ -189,7 +189,6 @@ def story(data, previous=()):
     def label(value, limit=40):
         return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
-    # /world prioritizes social events before sorting newest first within each tier.
     for event in reversed(events):
         kind = event["event_type"]
         actor = event.get("actor_agent_id")
@@ -239,8 +238,18 @@ def story(data, previous=()):
             )
         )
 
+    # A fresh message may arrive after earlier turns have left the bounded public event window.
+    for row in previous:
+        key = ("conversation_id", row.get("conversation_id"), "")
+        if (
+            key in groups and row["id"] not in seen and row["actor_id"] in agents
+            and (not row["target_id"] or row["target_id"] in agents)
+            and 0 < tick - row["tick"] <= 4
+        ):
+            groups[key].append(row)
     choices = []
     prior = {row["id"] for row in previous}
+    continuing = previous[-1]["actor_id"] if previous else None
     subject = data.get("subject_agent_id")
     for rows in groups.values():
         # A turn's structural events can share the same timestamp as its dialogue.
@@ -256,13 +265,18 @@ def story(data, previous=()):
         choices,
         default=[],
         key=lambda rows: (
-            rows[-1]["event_type"] == "speech",
             any(row["id"] in prior for row in rows),
+            continuing is not None and rows[-1]["actor_id"] == continuing,
             any(subject in (row["actor_id"], row["target_id"]) for row in rows),
+            rows[-1]["event_type"] == "speech",
             rows[-1]["tick"] - rows[0]["tick"],
             len(rows),
         ),
     )
+
+
+class InitialFetchError(OSError):
+    """A retryable HTTP failure before the first valid frame."""
 
 
 class Live:
@@ -295,6 +309,20 @@ class Live:
         self.last_success = None
         self.sent = None
         self.pending_request_id = None
+        self.recovering = False
+
+    def connect(self):
+        """Retry only transport failures, before handing the first scene to UE."""
+        for delay in (1, 2, 4, None):
+            try:
+                self.next_poll = 0
+                self.poll()
+                return
+            except InitialFetchError:
+                if delay is None:
+                    raise
+                self.event("live.retry", simulation_run_id=self.run, delay_s=delay)
+                time.sleep(delay)
 
     def project(self, data):
         if not isinstance(data, dict) or data["run"]["id"] != self.run:
@@ -323,7 +351,7 @@ class Live:
             or scene["tick"] > 2147483647
         ):
             raise ValueError("超出 UE 场景限制")
-        scene.update(status=status, speed=speed)
+        scene.update(status=status, speed=speed, live_version=1)
         if self.last:
             if scene["tick"] < self.last["tick"]:
                 return None
@@ -354,8 +382,19 @@ class Live:
                 )
                 raise RuntimeError("UE 未确认场景")
             return
-        if self.last and self.ready is None:
-            self.ready = now
+        if self.pending_request_id:
+            self.event(
+                "live.acknowledged",
+                simulation_run_id=self.run,
+                request_id=self.pending_request_id,
+                tick=self.last["tick"],
+                elapsed_ms=round((now - self.sent) * 1000),
+                recovered=self.recovering,
+            )
+            self.pending_request_id = None
+            self.recovering = False
+            if self.ready is None:
+                self.ready = now
         if (
             self.ready is not None
             and self.duration
@@ -401,7 +440,7 @@ class Live:
         except (OSError, http.client.HTTPException) as exc:
             if self.last is None:
                 self.event("live.fetch_failed", **fields, stage=stage, error_type=type(exc).__name__)
-                raise
+                raise InitialFetchError(str(exc)) from exc
             self.failures += 1
             stale.touch()
             self.event(
@@ -417,8 +456,7 @@ class Live:
             conn.close()
         self.last_success = time.monotonic()
         duplicate = scene == self.last and not self.failures
-        if self.failures:
-            self.reconnects += 1
+        recovering = bool(self.failures)
         self.event(
             "live.received",
             **fields,
@@ -426,20 +464,26 @@ class Live:
             status=scene["status"],
             speed=scene["speed"],
             duplicate=duplicate,
-            reconnect_count=self.reconnects,
+            reconnect_count=self.reconnects + int(recovering),
             http_latency_ms=round((self.last_success - now) * 1000),
         )
         if duplicate:
             return
         temp = self.folder / "live.tmp"
-        temp.write_text(
-            json.dumps(dict(scene, request_id=request_id), allow_nan=False),
-            encoding="utf-8",
-        )
-        temp.replace(target)
-        stale.unlink(missing_ok=True)
+        try:
+            temp.write_text(
+                json.dumps(dict(scene, request_id=request_id), allow_nan=False),
+                encoding="utf-8",
+            )
+            temp.replace(target)
+            stale.unlink(missing_ok=True)
+        except (ValueError, OSError) as exc:
+            self.event("live.publish_failed", **fields, error_type=type(exc).__name__)
+            raise
         self.sent = time.monotonic()
         self.pending_request_id = request_id
+        self.recovering = recovering
+        self.reconnects += int(recovering)
         self.last = scene
         self.failures = 0
         self.event("live.published", **fields, tick=scene["tick"])

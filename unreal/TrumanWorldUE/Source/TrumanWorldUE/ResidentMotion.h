@@ -12,6 +12,8 @@ struct FResidentPeer
 
 FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<FResidentPeer> Peers,
                      TConstArrayView<FBox> Barriers);
+bool ResidentMakeWay(FVector Start, TArray<FVector> &Route, TConstArrayView<FResidentPeer> Peers,
+                     TConstArrayView<FBox> Barriers, float WaitSeconds);
 
 UCLASS(Transient)
 class UResidentMotion : public UAnimInstance
@@ -25,10 +27,12 @@ class UResidentMotion : public UAnimInstance
     void Express(float Delta, bool Moving);
     bool Scripted = false;
     float Joy = 0, EyesClosed = 0, Mouth = 0;
+    float Listening = 0, Attention = 0, YieldSeconds = 0, PassingHold = 0;
+    TOptional<FVector> PassingPoint;
 
   public:
     static bool PlayScript(USkeletalMeshComponent *Mesh, UAnimSequence *Clip, const TCHAR *ActionName);
-    float RightGrip = 0, LeftGrip = 0, Nod = 0;
+    float RightGrip = 0, LeftGrip = 0, Nod = 0, Glance = 0;
     TWeakObjectPtr<class UStaticMeshComponent> CafeCup;
     FTransform CupRest;
     float CupLift = 0, GroundZ = 3;

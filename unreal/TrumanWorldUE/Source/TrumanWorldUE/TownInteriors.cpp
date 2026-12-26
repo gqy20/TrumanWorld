@@ -1,5 +1,6 @@
 #include "SandboxGameMode.h"
 #include "ResidentMotion.h"
+#include "ResidentTree.h"
 #include "TownDirector.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,7 +21,36 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTownInteriors, Log, All);
 
-// Keep one cutaway resident. The actor owns all furniture, query colliders and lights.
+// The camera selects one cutaway. Slot claims, doors and paths live with the room.
+struct FTownRoom
+{
+    FVector Center;
+    TWeakObjectPtr<AActor> Room;
+    TWeakObjectPtr<USceneComponent> Hinge;
+    TWeakObjectPtr<UStaticMeshComponent> WindowCup;
+    FTransform CupRest;
+    TWeakObjectPtr<UResidentMotion> Drinker;
+    TMap<FString, FTransform> Slots;
+    TArray<FBox> Barriers;
+    TArray<FVector> Seats;
+    TSharedPtr<FTownInteraction> Interactions;
+    TMap<FString, bool> Occupants;
+    FTimerHandle DoorTimer;
+    bool Closed = false;
+
+    FVector Entry() const { return Slots.FindChecked(TEXT("entry")).GetLocation(); }
+    FVector Porch() const { return Entry() + FVector(-200,0,-65); }
+
+    void Display(bool Visible)
+    {
+        if (Room.IsValid())
+        {
+            Room->SetActorHiddenInGame(!Visible);
+            Room->SetActorEnableCollision(Visible);
+        }
+    }
+};
+
 struct FTownInteriors
 {
     TWeakObjectPtr<ACameraActor> Camera;
@@ -29,21 +59,10 @@ struct FTownInteriors
     TMap<FString, FVector> Centers;
     TMap<FString, FString> LocationIds;
     TMap<FString, FString> Paths;
-    TSet<FString> Closed;
-    TWeakObjectPtr<AActor> Room;
-    TWeakObjectPtr<USceneComponent> Hinge;
-    TWeakObjectPtr<UStaticMeshComponent> WindowCup;
-    FTransform CupRest;
-    TWeakObjectPtr<UResidentMotion> Drinker;
     TArray<TWeakObjectPtr<AActor>> Hidden;
-    TMap<FString, FTransform> Slots;
-    TArray<FBox> OutsideBarriers;
-    TArray<FBox> ApproachBarriers;
-    int32 OutsideSeats = 0;
+    TMap<FString, FTownRoom> Rooms;
     FString Active;
-    FString NextRoom;
-    bool Automatic = false, Draining = false;
-    TMap<FString, bool> Occupants;
+    bool Automatic = false;
 };
 
 bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACameraActor *Camera)
@@ -100,7 +119,10 @@ bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACame
         Bind(EKeys::Four, [this] { ShowInterior(TEXT("Office")); });
         Bind(EKeys::Five, [this] { ShowInterior(TEXT("Clinic")); });
         Bind(EKeys::Six, [this] { ShowInterior(TEXT("Mall")); });
-        Bind(EKeys::E, [this] { SetInteriorDoor(Interiors->Closed.Contains(Interiors->Active)); });
+        Bind(EKeys::E, [this] {
+            if (const auto *Room = Interiors->Rooms.Find(Interiors->Active))
+                SetInteriorDoor(Room->Closed);
+        });
     }
     FString View;
     FParse::Value(FCommandLine::Get(), TEXT("TWTownView="), View);
@@ -114,21 +136,28 @@ FString ASandboxGameMode::ActiveInterior() const
 
 void ASandboxGameMode::RefreshInteriorLights() const
 {
-    if (!Interiors || !Interiors->Room.IsValid())
+    if (!Interiors)
         return;
-    const FString &Location = Interiors->LocationIds.FindChecked(Interiors->Active);
-    const bool Powered = !BlackoutLocationIds.Contains(Location);
-    TInlineComponentArray<UPointLightComponent *> Lights;
-    Interiors->Room->GetComponents(Lights);
-    for (auto *Light : Lights)
-        Light->SetVisibility(Powered);
-    UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_POWER view=%s powered=%d lights=%d"),
-           *Interiors->Active, Powered, Lights.Num());
+    for (const auto &Pair : Interiors->Rooms)
+    {
+        if (!Pair.Value.Room.IsValid())
+            continue;
+        const bool Visible = Pair.Key == Interiors->Active;
+        const bool Powered = !BlackoutLocationIds.Contains(Interiors->LocationIds.FindChecked(Pair.Key));
+        TInlineComponentArray<UPointLightComponent *> Lights;
+        Pair.Value.Room->GetComponents(Lights);
+        for (auto *Light : Lights)
+            Light->SetVisibility(Visible && Powered);
+        if (Visible)
+            UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_POWER view=%s powered=%d lights=%d"),
+                   *Pair.Key, Powered, Lights.Num());
+    }
 }
 
 bool ASandboxGameMode::InteriorSlot(const FString &Slot, FVector &Position, float &Yaw) const
 {
-    const auto *Placement = Interiors ? Interiors->Slots.Find(Slot) : nullptr;
+    const auto *Room = Interiors ? Interiors->Rooms.Find(Interiors->Active) : nullptr;
+    const auto *Placement = Room ? Room->Slots.Find(Slot) : nullptr;
     if (!Placement)
         return false;
     Position = Placement->GetLocation();
@@ -141,46 +170,116 @@ bool ASandboxGameMode::AutoTownInterior() const
     return Interiors && Interiors->Automatic;
 }
 
-bool ASandboxGameMode::TownRoomDraining() const
+void ASandboxGameMode::ResetAllTownInteriors()
 {
-    return Interiors && Interiors->Draining;
+    if (!Interiors)
+        return;
+    UpdateCafeCup(nullptr, 1.f);
+    for (auto &Pair : Interiors->Rooms)
+    {
+        auto &Room = Pair.Value;
+        GetWorldTimerManager().ClearTimer(Room.DoorTimer);
+        TownInteractions = MoveTemp(Room.Interactions);
+        ResetTownInteractions();
+        if (Room.Room.IsValid())
+            Room.Room->Destroy();
+    }
+    for (auto &Actor : Interiors->Hidden)
+        if (Actor.IsValid())
+            Actor->SetActorHiddenInGame(false);
+    Interiors.Reset();
+}
+
+void ASandboxGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+    GetWorldTimerManager().ClearTimer(LiveTimer);
+    for (auto &Pair : Executions)
+        if (IsValid(Pair.Value.Get()))
+            Pair.Value->Stop();
+    Executions.Reset();
+    ResetAllTownInteriors();
+    Super::EndPlay(Reason);
+}
+
+bool ASandboxGameMode::SyncAllTownInteractions(const TSharedPtr<FJsonObject> &Data)
+{
+    if (!Interiors)
+        return true;
+    for (auto &Pair : Interiors->Rooms)
+    {
+        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Pair.Value.Interactions);
+        if (!SyncTownInteractions(Data))
+            return false;
+    }
+    return true;
+}
+
+void ASandboxGameMode::StepAllTownInteractions(float Delta)
+{
+    if (!Interiors)
+        return;
+    for (auto &Pair : Interiors->Rooms)
+    {
+        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Pair.Value.Interactions);
+        StepTownInteractions(Delta);
+    }
 }
 
 bool ASandboxGameMode::PrepareTownInterior(const TSharedPtr<FJsonObject> &Data)
 {
-    if (!Interiors || !Interiors->Camera.IsValid() || Interiors->Draining ||
-        (!Interiors->Active.IsEmpty() && !Interiors->Automatic))
-        return true;
-    auto *Player = GetWorld()->GetFirstPlayerController();
-    auto *Director = Player ? Player->GetHUD<ATownDirector>() : nullptr;
-    if (!Director)
+    if (!Interiors || !Interiors->Camera.IsValid())
         return true;
     auto &S = *Interiors;
-    const FString Focus = Director->FollowedResident();
+    auto *Player = GetWorld()->GetFirstPlayerController();
+    auto *Director = Player ? Player->GetHUD<ATownDirector>() : nullptr;
+    const FString Focus = Director ? Director->FollowedResident(Data) : FString();
     FString Desired;
     for (const auto &Value : Data->GetArrayField(TEXT("items")))
     {
-        auto Row = Value->AsObject();
-        if (!Row || Row->GetStringField(TEXT("id")) != Focus)
+        const auto Row = Value->AsObject();
+        if (!Row || Row->GetStringField(TEXT("kind")) != TEXT("agent"))
             continue;
         FString Location, Intent;
         Row->TryGetStringField(TEXT("intent"), Intent);
         // In transit, location_id names the destination, not an arrival.
-        if (Intent != TEXT("move") && Row->GetStringField(TEXT("action")) != TEXT("walk") &&
-            Row->TryGetStringField(TEXT("location_id"), Location))
-            if (const auto *Room = S.LocationIds.FindKey(Location))
+        if (Intent == TEXT("move") || Row->GetStringField(TEXT("action")) == TEXT("walk") ||
+            !Row->TryGetStringField(TEXT("location_id"), Location))
+            continue;
+        if (const auto *Room = S.LocationIds.FindKey(Location))
+        {
+            if (!EnsureTownRoom(*Room))
+                return false;
+            if (Row->GetStringField(TEXT("id")) == Focus)
                 Desired = *Room;
-        break;
+        }
     }
+    if (!Director || (!S.Active.IsEmpty() && !S.Automatic))
+        return true;
+    return FollowInterior(Focus, Desired);
+}
+
+bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
+{
+    if (!Interiors || !Interiors->Camera.IsValid())
+        return false;
+    auto &S = *Interiors;
+    // Keep a departing subject visible until they reach the pavement.
+    if (!Focus.IsEmpty())
+        for (const auto &Pair : S.Rooms)
+            if (Pair.Value.Occupants.Contains(Focus))
+            {
+                const auto *Avatar = WorldAgents.FindRef(Focus).Get();
+                if (Avatar && Avatar->GetActorLocation().Z > 3.1 &&
+                    FVector::Dist2D(Avatar->GetActorLocation(), Pair.Value.Center) < 550)
+                {
+                    Desired = Pair.Key;
+                    break;
+                }
+                if (Desired.IsEmpty() && Pair.Value.Occupants.FindRef(Focus))
+                    Desired = Pair.Key;
+            }
     if (S.Active == Desired)
         return true;
-    // A single cutaway is visible at a time. Finish exiting before replacing its floor.
-    if (!S.Active.IsEmpty() && !S.Occupants.IsEmpty())
-    {
-        S.Draining = true;
-        S.NextRoom.Reset();
-        return true;
-    }
     const FTransform PreviousView = S.Camera->GetActorTransform();
     const float PreviousFov = S.Camera->GetCameraComponent()->FieldOfView;
     if (!ShowInterior(Desired))
@@ -204,38 +303,36 @@ void ASandboxGameMode::ClearTownLanding(FVector &Position) const
         if (Local.X > -515 && Local.X < -180 && FMath::Abs(Local.Y) <= 215)
         {
             Position.X = Pair.Value.X - 515;
-            // Adjacent facades can cover a waiting point when their cutaway is closed.
-            const auto &Street = Interiors->Active.IsEmpty() ? Footprints : Interiors->ApproachBarriers;
-            const FVector Requested = Position;
-            double Best = DBL_MAX;
-            for (const FBox &Box : Street)
+            break;
+        }
+    }
+    // A neighbouring facade may also cover an approach point outside the landing itself.
+    const FVector Requested = Position;
+    double Best = DBL_MAX;
+    for (const FBox &Box : Footprints)
+    {
+        if (!Box.IsInsideOrOnXY(Requested))
+            continue;
+        for (const FVector &Edge : {FVector(Box.Min.X - 1, Requested.Y, Requested.Z),
+                                    FVector(Box.Max.X + 1, Requested.Y, Requested.Z),
+                                    FVector(Requested.X, Box.Min.Y - 1, Requested.Z),
+                                    FVector(Requested.X, Box.Max.Y + 1, Requested.Z)})
+        {
+            const double Distance = FVector::DistSquared2D(Edge, Requested);
+            if (Distance < Best && !Footprints.ContainsByPredicate(
+                [&](const FBox &Other) { return Other.IsInsideOrOnXY(Edge); }))
             {
-                if (!Box.IsInsideXY(Requested))
-                    continue;
-                for (const FVector &Edge : {FVector(Box.Min.X - 1, Requested.Y, Requested.Z),
-                                            FVector(Box.Max.X + 1, Requested.Y, Requested.Z),
-                                            FVector(Requested.X, Box.Min.Y - 1, Requested.Z),
-                                            FVector(Requested.X, Box.Max.Y + 1, Requested.Z)})
-                {
-                    const double Distance = FVector::DistSquared2D(Edge, Requested);
-                    if (Distance < Best && !Street.ContainsByPredicate(
-                        [&](const FBox &Other) { return Other.IsInsideXY(Edge); }))
-                    {
-                        Position = Edge;
-                        Best = Distance;
-                    }
-                }
+                Position = Edge;
+                Best = Distance;
             }
-            return;
         }
     }
 }
 
 void ASandboxGameMode::StreetBarriers(FVector Start, const FVector &Goal, TArray<FBox> &Out) const
 {
-    const bool Cutaway = Interiors && !Interiors->Active.IsEmpty();
-    Out = Cutaway ? Interiors->ApproachBarriers : Footprints;
-    const int32 Count = Cutaway ? Interiors->OutsideSeats : Chairs.Num();
+    Out = Footprints;
+    const int32 Count = Chairs.Num();
     for (int32 I = 0; I < Count; ++I)
     {
         const FVector &Chair = Chairs[I];
@@ -248,46 +345,57 @@ void ASandboxGameMode::StreetBarriers(FVector Start, const FVector &Goal, TArray
 bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Motion,
                                          const FVector &OutdoorGoal, bool Initial)
 {
-    if (!Interiors || Interiors->Active.IsEmpty())
+    if (!Interiors || Interiors->Rooms.IsEmpty())
         return false;
     auto &S = *Interiors;
-    FString Mark;
-    FVector Goal = OutdoorGoal;
-    float Facing = 0;
-    const bool Inside = !S.Draining && TownInteractionSlot(Id, Mark) && InteriorSlot(Mark, Goal, Facing);
-    const bool *Previous = S.Occupants.Find(Id);
-    if (!Inside && !Previous)
-        return false;
-    const FVector Center = S.Centers.FindChecked(S.Active);
-    const FVector Entry = S.Slots.FindChecked(TEXT("entry")).GetLocation();
-    const FVector Porch = Entry + FVector(-200,0,-65);
-    if (Inside)
-        Motion->Facing = Facing - 90;
-    else
-        Motion->Seated = false;
-    if (!Initial && Previous && *Previous == Inside && Motion->Target.Equals(Goal,.01))
-        return true;
+    FString Origin, Destination, Mark;
     FVector Start = Motion->Expected;
     if (Motion->Seat > 0 && !Initial)
         Start.Z = Motion->GroundZ;
-    const FVector Local = Start - Center;
-    const bool InRoom = !Initial && Local.X >= -285 && Local.Z > -10;
-    const bool OnSteps = !Initial && Local.X < -285 && Local.X > -405 &&
-                         FMath::Abs(Local.Y) < 65 && Local.Z > -65;
-    if (!Inside && !InRoom && !OnSteps)
+    for (auto &Pair : S.Rooms)
     {
-        S.Occupants.Remove(Id);
+        const auto &Room = Pair.Value;
+        const FVector Local = Start - Room.Center;
+        if (!Initial && Room.Occupants.Contains(Id) && Local.Z > -65 &&
+            Local.X > -405 && Local.X < 290 && FMath::Abs(Local.Y) < 445)
+            Origin = Pair.Key;
+        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Room.Interactions);
+        FString Slot;
+        if (TownInteractionSlot(Id, Slot))
+        {
+            Destination = Pair.Key;
+            Mark = Slot;
+        }
+    }
+    const bool Inside = !Destination.IsEmpty();
+    auto *To = S.Rooms.Find(Destination);
+    auto *From = S.Rooms.Find(Origin);
+    FVector Goal = OutdoorGoal;
+    if (To)
+    {
+        const auto &Slot = To->Slots.FindChecked(Mark);
+        Goal = Slot.GetLocation();
+        Motion->Facing = Slot.Rotator().Yaw - 90;
+    }
+    if (!Initial && (To || From) && Motion->Target.Equals(Goal,.01) &&
+        (!To || To->Occupants.FindRef(Id)))
+        return true;
+    for (auto &Pair : S.Rooms)
+        Pair.Value.Occupants.Remove(Id);
+    if (!To && !From)
+    {
         Motion->GroundZ = 3;
         return false;
     }
+    if (!Inside)
+        Motion->Seated = false;
     if (Initial && MotionRate == 0)
     {
-        // A paused initial snapshot has no elapsed travel time.
         Motion->GroundZ = Goal.Z;
         Motion->Target = Goal;
         Motion->Expected = Goal - FVector(0,0,Motion->Seated ? 32 : 0);
         WorldAgents.FindRef(Id)->SetActorLocationAndRotation(Motion->Expected, FRotator(0,Motion->Facing,0));
-        S.Occupants.Add(Id, true);
+        To->Occupants.Add(Id, true);
         return true;
     }
     if (Initial)
@@ -296,139 +404,190 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         Start.Z = Motion->Expected.Z = 3;
         WorldAgents.FindRef(Id)->SetActorLocation(Start);
     }
-    if (Inside != InRoom || OnSteps)
-        SetInteriorDoor(true);
-    TArray<FBox> Barriers = Footprints;
-    for (const FVector &Chair : Chairs)
+    if (From && From != To)
     {
-        const FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(54,54,1));
-        if (!Space.IsInsideXY(Start) && !Space.IsInsideXY(Goal))
-            Barriers.Add(Space);
+        From->Occupants.Add(Id, false);
+        SetRoomDoor(Origin, true);
     }
-    // ResidentRoute stores the next waypoint last. Route each floor independently.
+    if (To && (From != To || Start.X < To->Center.X - 285))
+        SetRoomDoor(Destination, true);
+
     TArray<FVector> Path;
-    auto Append = [&](FVector From, FVector To, const TArray<FBox> &Obstacles, const TCHAR *LegName) {
+    auto Append = [&](FVector A, FVector B, const FString &View, const TArray<FBox> &Barriers, const TCHAR *LegName) {
         TArray<FVector> Leg;
-        if (!ResidentRoute(From, To, Obstacles, Leg))
+        if (!ResidentRoute(A, B, Barriers, Leg))
         {
             UE_LOG(LogTownInteriors, Warning, TEXT("TW_ROOM_BLOCKED id=%s view=%s slot=%s entering=%d leg=%s %s"),
-                   *Id, *S.Active, *Mark, Inside, LegName, *DescribeRouteFailure(From, To, Obstacles));
+                   *Id, *View, *Mark, Inside, LegName, *DescribeRouteFailure(A, B, Barriers));
             return false;
         }
         Path.Insert(Leg,0);
         return true;
     };
-    bool Valid = true, Partial = false;
-    if (InRoom && Inside)
-        Valid = Append(Start, Goal, Barriers, TEXT("inside"));
-    else
-    {
-        if (!OnSteps)
-            Valid = Inside ? Append(Start, Porch, S.ApproachBarriers, TEXT("to_porch"))
-                           : Append(Start, Entry, Barriers, TEXT("to_exit"));
-        const FVector Steps[] = {Porch, Entry + FVector(-163,0,-51), Entry + FVector(-139,0,-34),
-            Entry + FVector(-115,0,-17), Entry + FVector(-91,0,0), Entry + FVector(-80,0,0), Entry};
-        for (int32 I = 0; I < UE_ARRAY_COUNT(Steps); ++I)
+    auto Furniture = [](const FTownRoom &Room, FVector A, FVector B) {
+        TArray<FBox> Barriers = Room.Barriers;
+        for (const FVector &Chair : Room.Seats)
         {
-            const FVector P = Steps[Inside ? I : UE_ARRAY_COUNT(Steps)-1-I];
-            if ((!OnSteps && I == 0) || (OnSteps && (Inside ? P.X <= Start.X : P.X >= Start.X)))
+            const FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(54,54,1));
+            if (!Space.IsInsideXY(A) && !Space.IsInsideXY(B))
+                Barriers.Add(Space);
+        }
+        return Barriers;
+    };
+    auto Steps = [&](const FTownRoom &Room, bool Entering, bool OnSteps) {
+        const FVector Entry = Room.Entry();
+        const FVector Points[] = {Room.Porch(), Entry + FVector(-163,0,-51), Entry + FVector(-139,0,-34),
+            Entry + FVector(-115,0,-17), Entry + FVector(-91,0,0), Entry + FVector(-80,0,0), Entry};
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Points); ++I)
+        {
+            const FVector P = Points[Entering ? I : UE_ARRAY_COUNT(Points)-1-I];
+            if ((!OnSteps && I == 0) || (OnSteps && (Entering ? P.X <= Start.X : P.X >= Start.X)))
                 continue;
             Path.Insert(P,0);
         }
-        if (Inside)
-            Valid = Valid && Append(Entry, Goal, Barriers, TEXT("to_station"));
-        else if (Valid && !Append(Porch, Goal, S.ApproachBarriers, TEXT("to_street")))
+    };
+    const bool OnSteps = From && Start.X < From->Center.X - 285;
+    const bool SameFloor = From && From == To && !OnSteps;
+    bool Valid = true, Partial = false;
+    TArray<FBox> Avoid;
+    if (From && From != To)
+    {
+        Avoid = Furniture(*From, Start, From->Entry());
+        if (!OnSteps)
+            Valid = Append(Start, From->Entry(), Origin, Avoid, TEXT("to_exit"));
+        Steps(*From, false, OnSteps);
+    }
+    const FString &View = To ? Destination : Origin;
+    if (Valid && From != To)
+    {
+        const FVector StreetStart = From ? From->Porch() : Start;
+        const FVector StreetEnd = To ? To->Porch() : Goal;
+        TArray<FBox> Street;
+        StreetBarriers(StreetStart, StreetEnd, Street);
+        // Neighbouring facades hidden by the cutaway can overlap its porch.
+        Street.RemoveAll([&](const FBox &B) {
+            return (From && B.IsInsideOrOnXY(StreetStart)) || (To && B.IsInsideOrOnXY(StreetEnd));
+        });
+        if (!Append(StreetStart, StreetEnd, View, Street, To ? TEXT("to_porch") : TEXT("to_street")))
         {
-            Partial = true;
-            Goal = Porch; // Let the street planner retry after the room is released.
+            Partial = From != nullptr;
+            Valid = Partial;
+            Goal = StreetStart;
         }
+    }
+    if (Valid && To && !Partial)
+    {
+        if (!SameFloor)
+            Steps(*To, true, OnSteps && From == To);
+        const FVector A = SameFloor ? Start : To->Entry();
+        Avoid = Furniture(*To, A, Goal);
+        Valid = Append(A, Goal, Destination, Avoid, SameFloor ? TEXT("inside") : TEXT("to_station"));
     }
     if (!Valid)
     {
         Motion->Route.Reset();
         Motion->Target = Start;
         Motion->Seated = false;
+        if (From)
+            From->Occupants.Add(Id, false);
         return true;
     }
+    if (To && !Partial)
+        To->Occupants.Add(Id, true);
+    if (Partial)
+        Motion->Seated = false;
     Motion->Route = MoveTemp(Path);
     Motion->Target = Goal;
-    Motion->Barriers = MoveTemp(Barriers);
-    Motion->GroundZ = Center.Z;
-    S.Occupants.Add(Id, Inside);
-    UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_ROUTE id=%s view=%s slot=%s entering=%d segments=%d partial=%d"),
-           *Id, *S.Active, *Mark, Inside, Motion->Route.Num(), Partial);
+    Motion->Barriers = MoveTemp(Avoid);
+    Motion->GroundZ = S.Rooms.FindChecked(View).Center.Z;
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_ROUTE id=%s view=%s slot=%s entering=%d segments=%d partial=%d origin=%s"),
+           *Id, *View, *Mark, Inside, Motion->Route.Num(), Partial, *Origin);
     return true;
 }
 
 void ASandboxGameMode::TickTownDoors()
 {
-    if (!Interiors || Interiors->Active.IsEmpty())
+    if (!Interiors)
         return;
     auto &S = *Interiors;
-    bool Crossing = false;
-    for (auto It = S.Occupants.CreateIterator(); It; ++It)
+    TSet<FString> Hidden;
+    FString DepartedFocus;
+    for (auto &Pair : S.Rooms)
     {
-        auto *Avatar = WorldAgents.FindRef(It.Key()).Get();
-        auto *Motion = Avatar ? Cast<UResidentMotion>(Avatar->GetSkeletalMeshComponent()->GetAnimInstance()) : nullptr;
-        if (!Motion)
+        auto &Room = Pair.Value;
+        bool Crossing = false;
+        const bool HadOccupants = !Room.Occupants.IsEmpty();
+        for (auto It = Room.Occupants.CreateIterator(); It; ++It)
         {
-            It.RemoveCurrent();
-            continue;
+            auto *Avatar = WorldAgents.FindRef(It.Key()).Get();
+            auto *Motion = Avatar ? Cast<UResidentMotion>(Avatar->GetSkeletalMeshComponent()->GetAnimInstance()) : nullptr;
+            if (!Motion)
+            {
+                It.RemoveCurrent();
+                continue;
+            }
+            const FVector Local = Motion->Expected - Room.Center;
+            if (!It.Value() && Local.Z <= -64)
+            {
+                if (S.Automatic && Pair.Key == S.Active)
+                    if (auto *Player = GetWorld()->GetFirstPlayerController())
+                        if (auto *Director = Player->GetHUD<ATownDirector>())
+                            if (Director->FollowedResident() == It.Key())
+                                DepartedFocus = It.Key();
+                It.RemoveCurrent();
+                continue;
+            }
+            if (Pair.Key != S.Active && Local.Z > -65 && Local.X > -405 && Local.X < 290 &&
+                FMath::Abs(Local.Y) < 445)
+                Hidden.Add(It.Key());
+            Crossing |= !It.Value() || Local.X < -220 || Local.Z < -40;
         }
-        const FVector Local = Motion->Expected - S.Centers.FindChecked(S.Active);
-        if (!It.Value() && Local.Z <= -64)
-        {
-            Motion->GroundZ = 3;
-            It.RemoveCurrent();
-            continue;
-        }
-        Crossing |= !It.Value() || Local.X < -220 || Local.Z < -40;
+        if (HadOccupants)
+            SetRoomDoor(Pair.Key, Crossing);
     }
-    if (S.Draining && S.Occupants.IsEmpty())
-    {
-        const FString Next = MoveTemp(S.NextRoom);
-        ShowInterior(Next);
-    }
-    else if (!S.Occupants.IsEmpty())
-        SetInteriorDoor(Crossing);
+    // Complete the camera hand-off even if all subsequent snapshots are duplicates.
+    if (!DepartedFocus.IsEmpty())
+        FollowInterior(DepartedFocus);
+    for (const auto &Pair : WorldAgents)
+        if (Pair.Value.IsValid() && Pair.Value->IsHidden() != Hidden.Contains(Pair.Key))
+            Pair.Value->SetActorHiddenInGame(Hidden.Contains(Pair.Key));
 }
 
 void ASandboxGameMode::SetInteriorDoor(bool Open)
 {
-    if (!Interiors || !Interiors->Hinge.IsValid())
+    if (Interiors)
+        SetRoomDoor(Interiors->Active, Open);
+}
+
+void ASandboxGameMode::SetRoomDoor(const FString &View, bool Open)
+{
+    auto *Room = Interiors->Rooms.Find(View);
+    if (!Room || !Room->Hinge.IsValid() || Open != Room->Closed)
         return;
-    auto &S = *Interiors;
     if (!Open)
-        for (const auto &Pair : S.Occupants)
+        for (const auto &Pair : Room->Occupants)
             if (auto *Avatar = WorldAgents.FindRef(Pair.Key).Get())
             {
-                const FVector P = Avatar->GetActorLocation() - S.Centers.FindChecked(S.Active);
+                const FVector P = Avatar->GetActorLocation() - Room->Center;
                 if (P.X < -186 && FMath::Abs(P.Y) < 100)
                     return;
             }
-    const bool WasClosed = S.Closed.Contains(S.Active);
-    if (Open != WasClosed)
-        return;
-    // The doorway is the last obstacle, independent of the animated leaf's angle.
+    Room->Closed = !Open;
     if (Open)
-    {
-        S.Closed.Remove(S.Active);
-        Footprints.Pop();
-    }
+        Room->Barriers.Pop();
     else
     {
-        S.Closed.Add(S.Active);
-        const FVector P = S.Hinge->GetComponentLocation() + FVector(0, 64, 0);
-        Footprints.Add(FBox::BuildAABB({P.X, P.Y, 0}, {36, 96, 1}));
+        const FVector P = Room->Hinge->GetComponentLocation() + FVector(0, 64, 0);
+        Room->Barriers.Add(FBox::BuildAABB({P.X, P.Y, 0}, {36, 96, 1}));
     }
-    UE_LOG(LogTownInteriors, Display, TEXT("TW_DOOR view=%s open=%d"), *S.Active, Open);
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_DOOR view=%s open=%d"), *View, Open);
 }
 
 void ASandboxGameMode::UpdateCafeCup(USkeletalMeshComponent *Mesh, float Progress)
 {
-    if (!Interiors)
+    if (!Interiors || !Interiors->Rooms.Contains(Interiors->Active))
         return;
-    auto &Room = *Interiors;
+    auto &Room = Interiors->Rooms.FindChecked(Interiors->Active);
     auto *Cup = Room.WindowCup.Get();
     auto *Motion = Mesh ? Cast<UResidentMotion>(Mesh->GetAnimInstance()) : nullptr;
     if (!Cup || !Motion || !Motion->Upper || !(Progress >= 0 && Progress < 1))
@@ -460,59 +619,62 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     auto &S = *Interiors;
     if (S.Active == View)
         return true;
-    if (!View.IsEmpty() && !S.Centers.Contains(View))
+    if (!View.IsEmpty() && !EnsureTownRoom(View))
         return false;
-    if (!S.Occupants.IsEmpty())
-    {
-        S.Draining = true;
-        S.NextRoom = View;
-        return true;
-    }
-    const bool KeepCamera = S.Automatic && View.IsEmpty();
-    S.Automatic = S.Draining = false;
     auto *Camera = S.Camera.Get();
-    if (S.Room.IsValid())
+    if (auto *Previous = S.Rooms.Find(S.Active))
     {
-        ResetTownInteractions();
         UpdateCafeCup(nullptr, 1.f);
-        S.WindowCup.Reset();
-        S.Room->Destroy();
-        S.Slots.Reset();
+        Previous->Display(false);
         for (const auto &Actor : S.Hidden)
             if (Actor.IsValid())
                 Actor->SetActorHiddenInGame(false);
         S.Hidden.Reset();
-        Footprints = MoveTemp(S.OutsideBarriers);
-        Chairs.SetNum(S.OutsideSeats);
-        if (!KeepCamera)
+        if (!S.Automatic || !View.IsEmpty())
         {
             Camera->SetActorTransform(S.Outside);
             Camera->GetCameraComponent()->SetFieldOfView(S.Fov);
         }
     }
     S.Active = View;
+    S.Automatic = false;
+    RefreshInteriorLights();
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_VISIBLE view=%s rooms=%d"), *View, S.Rooms.Num());
     if (View.IsEmpty())
         return true;
     S.Outside = Camera->GetActorTransform();
     S.Fov = Camera->GetCameraComponent()->FieldOfView;
-    S.OutsideBarriers = Footprints;
-    S.OutsideSeats = Chairs.Num();
-    const FVector Center = S.Centers.FindChecked(View);
-    const FBox Floor = FBox::BuildAABB(Center, FVector(285, 440, 20));
-    Footprints.RemoveAll([&](const FBox &B) { return B.IntersectXY(Floor); });
+    auto &Current = S.Rooms.FindChecked(View);
+    const FVector Center = Current.Center;
     const FBox Sight(Center - FVector(700, 465, 10), Center + FVector(310, 465, 650));
-    // The mall facade is hidden when the office opens. Its footprint crosses the office steps.
-    const FBox Landing(Center - FVector(550, 215, 100), Center - FVector(285, -215, 0));
-    S.ApproachBarriers = S.OutsideBarriers;
-    S.ApproachBarriers.RemoveAll([&](const FBox &B) { return B.IntersectXY(Landing); });
     for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
         if (!It->IsHidden() && It->GetComponentsBoundingBox(true).Intersect(Sight))
         {
             S.Hidden.Add(*It);
             It->SetActorHiddenInGame(true);
         }
+    Current.Display(true);
+    const FVector Eye = Center + FVector(-890,-98,745);
+    Camera->SetActorLocationAndRotation(Eye, (Center + FVector(0,0,63) - Eye).Rotation());
+    Camera->GetCameraComponent()->SetFieldOfView(69.f);
+    return true;
+}
 
+bool ASandboxGameMode::EnsureTownRoom(const FString &View)
+{
+    if (!Interiors->Centers.Contains(View))
+        return false;
+    if (Interiors->Rooms.Contains(View))
+        return Interiors->Rooms.FindChecked(View).Room.IsValid();
+    auto &S = Interiors->Rooms.Add(View);
+    const FVector Center = Interiors->Centers.FindChecked(View);
+    S.Center = Center;
     auto *Room = GetWorld()->SpawnActor<AActor>();
+    if (!Room)
+    {
+        Interiors->Rooms.Remove(View);
+        return false;
+    }
     S.Room = Room;
     Room->Tags.Add(FName(*View));
     auto *Root = NewObject<USceneComponent>(Room);
@@ -527,7 +689,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
                      const TCHAR *Key = nullptr, float Yaw = 180.f, bool Disc = false) {
         auto *Mesh = Disc ? Round : Cube;
         bool Textured = false;
-        if (const auto *Path = Key ? S.Paths.Find(Key) : nullptr)
+        if (const auto *Path = Key ? Interiors->Paths.Find(Key) : nullptr)
         {
             Mesh = LoadObject<UStaticMesh>(nullptr, **Path);
             Textured = true;
@@ -559,7 +721,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         if (Block)
         {
             const FVector Half = Facing.RotateVector(Size / 2).GetAbs();
-            Footprints.Add(FBox::BuildAABB({Center.X + P.X, Center.Y + P.Y, 0},
+            S.Barriers.Add(FBox::BuildAABB({Center.X + P.X, Center.Y + P.Y, 0},
                                           {Half.X + 32, Half.Y + 32, 1}));
         }
         return Part;
@@ -568,7 +730,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         const FVector Position = Center + FVector(X, Y, 0);
         S.Slots.Add(Name, FTransform(FRotator(0, Yaw, 0), Position));
         if (Seat)
-            Chairs.Add(Position);
+            S.Seats.Add(Position);
         UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_SLOT view=%s id=%s pos=%s"),
                *View, Name, *Position.ToString());
     };
@@ -622,7 +784,6 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     for (int I = 0; I < 4; ++I)
         Shape({-296.-I*24.,0,-9.-I*17.}, {24,128,17}, TEXT("Oak"));
     Slot(TEXT("entry"), -205, 0, 0);
-    RefreshInteriorLights();
     auto Rug = [&](double X, double Y, double Depth, double Width, const TCHAR *Color) {
         Shape({X,Y,.6}, {Depth,Width,1.2}, Color);
         for (double Side : {-1.,1.})
@@ -633,7 +794,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     };
     Rug(-221,0,112,134,Cafe ? TEXT("Clay") : TEXT("Pine"));
     auto Chair = [&](double X, double Y, const TCHAR *Key, const TCHAR *Name, float Yaw) {
-        if (S.Paths.Contains(Key))
+        if (Interiors->Paths.Contains(Key))
             Shape({X,Y,46}, {58,55,92}, Trim, false, Key, Yaw);
         else
         {
@@ -644,7 +805,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         Slot(Name, X, Y, Yaw, true);
     };
     auto Table = [&](double X, double Y, double Width, const TCHAR *Key) {
-        if (S.Paths.Contains(Key))
+        if (Interiors->Paths.Contains(Key))
             Shape({X,Y,38}, {74,Width,76}, TEXT("Oak"), true, Key);
         else
         {
@@ -717,6 +878,11 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         Shape({75,222,46}, {80,310,92}, TEXT("Oak"),true,TEXT("E01"));
         Shape({75,222,95}, {85,314,6}, TEXT("Sand"));
         Shape({73,254,118}, {33,33,40}, TEXT("Slate"),false,TEXT("E03"));
+        if (auto *Item = Shape({101,213,109}, {27,30,22}, TEXT("Clay"), false, TEXT("E08")))
+        {
+            Item->SetMobility(EComponentMobility::Movable);
+            Item->ComponentTags.Add(TEXT("TW_CheckoutItem"));
+        }
         Shape({72,133,120}, {46,98,44}, TEXT("Clay"),false,TEXT("E05"));
         for (double Y : {-297.,-127.,43.})
         {
@@ -798,7 +964,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
                 (FMath::Abs(X+164) < 64 && FMath::Abs(Y-147) < 64))
                 continue;
             const FVector Point = Center + FVector(X,Y,0);
-            if (Footprints.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Point); }))
+            if (S.Barriers.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Point); }))
                 continue;
             bool Clear = true;
             for (const auto &Existing : S.Slots)
@@ -808,7 +974,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         }
     ensureMsgf(Extra == 5, TEXT("TW_STANDBY_SHORT view=%s count=%d"), *View, Extra);
     for (const auto &Mark : S.Slots)
-        if (Footprints.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Mark.Value.GetLocation()); }))
+        if (S.Barriers.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Mark.Value.GetLocation()); }))
         {
             UE_LOG(LogTownInteriors, Error, TEXT("TW_SLOT_BLOCKED view=%s slot=%s"), *View, *Mark.Key);
             Valid = false;
@@ -822,7 +988,8 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     auto *Door = Shape(Pivot+FVector(0,64,48), {7,125,96}, Trim);
     if (!Door || !Valid)
     {
-        ShowInterior(TEXT(""));
+        Room->Destroy();
+        Interiors->Rooms.Remove(View);
         return false;
     }
     Door->AttachToComponent(Hinge, FAttachmentTransformRules::KeepWorldTransform);
@@ -836,19 +1003,19 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     DoorTrim({0,64,195}, {7,125,8}, Trim);
     DoorTrim({0,64,96}, {10,125,5}, TEXT("Oak"));
     DoorTrim({-6,110,85}, {10,7,7}, TEXT("Brass"));
-    Hinge->SetRelativeRotation(FRotator(0, S.Closed.Contains(View) ? 0 : 90, 0));
-    if (S.Closed.Remove(View))
-        SetInteriorDoor(false);
-    FTimerHandle Handle;
-    GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Hinge, [this,Hinge] {
-        const double Target = Interiors->Closed.Contains(Interiors->Active) ? 0 : 90;
+    Hinge->SetRelativeRotation(FRotator(0, 90, 0));
+    GetWorldTimerManager().SetTimer(S.DoorTimer, FTimerDelegate::CreateWeakLambda(Hinge, [this,Hinge,View] {
+        const double Target = Interiors->Rooms.FindChecked(View).Closed ? 0 : 90;
         const double Angle = FMath::FixedTurn(Hinge->GetRelativeRotation().Yaw, Target, 6.);
         Hinge->SetRelativeRotation(FRotator(0, Angle, 0));
     }), 1.f/30.f, true);
-    const FVector Eye = Center + FVector(-890,-98,745);
-    Camera->SetActorLocationAndRotation(Eye, (Center + FVector(0,0,63) - Eye).Rotation());
-    Camera->GetCameraComponent()->SetFieldOfView(69.f);
-    RegisterTownInteractions(S.Active, S.LocationIds.FindRef(S.Active), S.Slots, Room);
+    RegisterTownInteractions(View, Interiors->LocationIds.FindChecked(View), S.Slots, Room);
+    S.Interactions = MoveTemp(TownInteractions);
+    S.Display(false);
+    TInlineComponentArray<UPointLightComponent *> Lights;
+    Room->GetComponents(Lights);
+    for (auto *Light : Lights)
+        Light->SetVisibility(false);
     UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_READY view=%s slots=%d props=%d"),
            *View, S.Slots.Num(), Loaded);
     return true;

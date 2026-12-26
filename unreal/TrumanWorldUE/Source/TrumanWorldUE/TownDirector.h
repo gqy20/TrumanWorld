@@ -37,7 +37,15 @@ class ATownDirector : public AHUD
     TArray<FVector> Route;
     FString Caption;
     FString LiveClock, LiveStatus;
-    FString LiveBeat, Peer;
+    FString LiveBeat, Peer, AutoFocus;
+    bool HideOverlay = false;
+    struct FBlocker
+    {
+        TWeakObjectPtr<AActor> Actor;
+        FBox Bounds;
+    };
+    TArray<FBlocker> Blockers;
+    int32 LastAngle = 0;
     TArray<FString> StoryLines;
     FString LastEvent;
     int32 LiveLens = 1;
@@ -50,7 +58,7 @@ class ATownDirector : public AHUD
     bool Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark);
 
   public:
-    FString FollowedResident() const;
+    FString FollowedResident(const TSharedPtr<FJsonObject> &Scene = nullptr) const;
     bool Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const TSharedPtr<FJsonObject> &Scene);
     void ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene);
     virtual void DrawHUD() override;

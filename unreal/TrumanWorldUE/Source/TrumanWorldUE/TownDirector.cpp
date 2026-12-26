@@ -10,6 +10,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Engine/World.h"
 #include "UnrealClient.h"
 #include "GameFramework/PlayerController.h"
@@ -145,6 +147,16 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     if (CastList.IsEmpty())
         return false;
     HeroIndex = Selected;
+    if (!Script)
+    {
+        // Exterior meshes have no collision. Cache their bounds and skip facades hidden by cutaways.
+        for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+        {
+            const FBox Bounds = It->GetComponentsBoundingBox(true);
+            if (Bounds.IsValid && Bounds.Max.Z >= 130 && Bounds.GetSize().Z >= 90)
+                Blockers.Add(FBlocker{*It, Bounds});
+        }
+    }
     if (Script && CastList[HeroIndex].Name != TEXT("truman"))
         return false;
     EnableInput(GetOwningPlayerController());
@@ -166,6 +178,7 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         Selected = (Selected + 1) % CastList.Num();
         SelectMode(3);
     });
+    Bind(EKeys::H, [this] { HideOverlay = !HideOverlay; });
     Bind(EKeys::SpaceBar, [this] {
         if (Script)
         {
@@ -185,6 +198,63 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     return true;
 }
 
+namespace
+{
+struct FDirectorShot
+{
+    FString Focus, Peer;
+    int32 Priority = 0;
+    bool StorySelected = false;
+};
+
+// Use the incoming scene for both cutaway and camera, even before UE has applied the frame.
+FDirectorShot PickShot(const FJsonObject &Scene, const FString &Previous)
+{
+    FDirectorShot Shot;
+    int32 Best = -1;
+    const TArray<TSharedPtr<FJsonValue>> *Events = nullptr;
+    FString Lead, Listener;
+    if (Scene.TryGetArrayField(TEXT("story"), Events) && !Events->IsEmpty())
+    {
+        const TSharedPtr<FJsonObject> *Latest = nullptr;
+        int32 Tick;
+        if (Events->Last()->TryGetObject(Latest) && (*Latest)->TryGetNumberField(TEXT("tick"), Tick)
+            && Tick == Scene.GetIntegerField(TEXT("tick")))
+        {
+            (*Latest)->TryGetStringField(TEXT("actor_id"), Lead);
+            (*Latest)->TryGetStringField(TEXT("target_id"), Listener);
+        }
+    }
+    for (const auto &Value : Scene.GetArrayField(TEXT("items")))
+    {
+        const auto Row = Value->AsObject();
+        if (!Row || Row->GetStringField(TEXT("kind")) != TEXT("agent"))
+            continue;
+        const FString Id = Row->GetStringField(TEXT("id"));
+        FString Intent, Resource, Other;
+        Row->TryGetStringField(TEXT("intent"), Intent);
+        Row->TryGetStringField(TEXT("resource_id"), Resource);
+        Row->TryGetStringField(TEXT("face_peer"), Other);
+        const FString Action = Row->GetStringField(TEXT("action"));
+        const bool Using = !Resource.IsEmpty() && (Action == TEXT("drink") || Action == TEXT("use_object"));
+        const bool Narrated = Lead == Id;
+        if (Narrated && !Listener.IsEmpty())
+            Other = Listener;
+        const int32 Score = Using ? 5 :
+            (Narrated || Intent == TEXT("talk") || Action == TEXT("talk")) && !Other.IsEmpty() ? 4 :
+            Action == TEXT("walk") ? 2 : Narrated ? 3 : Action == TEXT("sit") ? 1 : Action == TEXT("idle") ? 0 : 3;
+        // A claimed prop takes precedence over the public story, then ordinary activity.
+        const int32 Rank = Using ? 7 : Narrated ? 6 : Score;
+        if (Rank > Best || (Rank == Best && Id == Previous))
+        {
+            Best = Rank;
+            Shot = {Id, Other, Score, Narrated};
+        }
+    }
+    return Shot;
+}
+}
+
 void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
 {
     LiveStatus = Scene->GetStringField(TEXT("status")).ToUpper();
@@ -198,8 +268,9 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
 
     // Follow the accepted simulation frame even in free camera and interior views.
     FString Focus = CastList.IsValidIndex(Selected) ? CastList[Selected].Id : FString();
-    FString Candidate, Partner;
-    int32 Priority = 0;
+    const auto Shot = PickShot(*Scene, AutoFocus.IsEmpty() ? Focus : AutoFocus);
+    AutoFocus = Shot.Focus;
+    const int32 Priority = Shot.Priority;
     TArray<FResident> Next;
     for (const auto &Value : Scene->GetArrayField(TEXT("items")))
     {
@@ -208,30 +279,12 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
             continue;
         const FString Id = Row->GetStringField(TEXT("id"));
         const FString Action = Row->GetStringField(TEXT("action"));
-        if (Action != TEXT("idle"))
-        {
-            FString Other;
-            Row->TryGetStringField(TEXT("face_peer"), Other);
-            // Keep a claimed activity on camera until its owner finishes using the prop.
-            FString Resource;
-            Row->TryGetStringField(TEXT("resource_id"), Resource);
-            const bool UsingProp = !Resource.IsEmpty() &&
-                (Action == TEXT("drink") || Action == TEXT("use_object"));
-            const int32 Score = UsingProp ? 5 : Action == TEXT("talk") && !Other.IsEmpty() ? 4 :
-                Action == TEXT("walk") ? 2 : Action == TEXT("sit") ? 1 : 3;
-            if (Score > Priority || (Score == Priority && Id == Focus))
-            {
-                Priority = Score;
-                Candidate = Id;
-                Partner = Other;
-            }
-        }
         Next.Add(FResident{Id, Row->GetStringField(TEXT("asset")), Action, nullptr, FTransform::Identity});
     }
     CastList = MoveTemp(Next);
     StoryLines.Reset();
     const TArray<TSharedPtr<FJsonValue>> *Events = nullptr;
-    FString Lead, Listener, Latest;
+    FString Lead, Latest;
     int32 LatestTick = -1;
     if (Scene->TryGetArrayField(TEXT("story"), Events))
     {
@@ -266,8 +319,6 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
                 Detail += TEXT("  /  ") + Location;
             StoryLines.Add(FString::Printf(TEXT("%d    %s     %s"), Tick, *Name, *Detail));
             Lead = Actor;
-            Listener.Reset();
-            (*Event)->TryGetStringField(TEXT("target_id"), Listener);
             Latest = Id;
             LatestTick = Tick;
         }
@@ -275,15 +326,10 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
     bool Closed = false;
     Scene->TryGetBoolField(TEXT("cafe_closed"), Closed);
     const bool Incident = Town->CafeBlackout || Closed;
-    if (Mode == 8 && Priority == 5)
+    if (Incident || !Shot.StorySelected || Lead != Shot.Focus)
         StoryLines.Reset();
-    else if (!Incident && Mode == 8 && LatestTick >= 0 && Town->LiveTick - LatestTick <= 1)
+    else if (Mode == 8 && LatestTick >= 0 && Town->LiveTick - LatestTick <= 1)
     {
-        const auto &LeadActor = *CastList.FindByPredicate([&](const FResident &R) { return R.Id == Lead; });
-        Candidate = Lead;
-        Partner = Listener;
-        Priority = LeadActor.Action == TEXT("walk") ? 2 :
-            Partner != Lead && CastList.ContainsByPredicate([&](const FResident &R) { return R.Id == Partner; }) ? 4 : 3;
         if (Latest != LastEvent)
             UE_LOG(LogTownDirector, Display, TEXT("TW_LIVE_STORY tick=%d event=%s size=%d focus=%s"),
                    LatestTick, *Latest, StoryLines.Num(), *Lead);
@@ -293,19 +339,29 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
     const FString Beat = Town->CafeBlackout ? TEXT("Cafe power outage") :
         Closed ? TEXT("Cafe closed") : Priority == 4 ? TEXT("Conversation") :
         Priority == 2 ? TEXT("On the move") : Priority ? TEXT("Daily activity") : TEXT("Town overview");
-    if (Mode == 8 && !Incident && !Candidate.IsEmpty())
-        Focus = Candidate;
+    if (Mode == 8 && !Incident && !AutoFocus.IsEmpty())
+        Focus = AutoFocus;
     if (Mode == 8 && (Beat != LiveBeat || !CastList.IsValidIndex(Selected) || CastList[Selected].Id != Focus))
         UE_LOG(LogTownDirector, Display, TEXT("TW_AUTO_SHOT tick=%d lens=%d reason=%s focus=%s"),
                Town->LiveTick, Lens, *Beat, *Focus);
     LiveLens = Lens;
     LiveBeat = Beat;
-    Peer = Partner;
+    Peer = Shot.Peer;
     Selected = FMath::Max(0, CastList.IndexOfByPredicate([&](const FResident &R) { return R.Id == Focus; }));
 }
 
-FString ATownDirector::FollowedResident() const
+FString ATownDirector::FollowedResident(const TSharedPtr<FJsonObject> &Scene) const
 {
+    if (!Script && Mode == 8 && Scene)
+    {
+        bool Closed = false, Blackout = false;
+        Scene->TryGetBoolField(TEXT("cafe_closed"), Closed);
+        Scene->TryGetBoolField(TEXT("cafe_blackout"), Blackout);
+        if (Closed || Blackout)
+            return {};
+        const FString Current = CastList.IsValidIndex(Selected) ? CastList[Selected].Id : FString();
+        return PickShot(*Scene, AutoFocus.IsEmpty() ? Current : AutoFocus).Focus;
+    }
     if (Mode == 8 && LiveLens == 7 && Town->ActiveInterior() != TEXT("Cafe"))
         return {};
     if (Script || !CastList.IsValidIndex(Selected) || (Mode != 3 && Mode != 4 && Mode != 5 && Mode != 8))
@@ -316,6 +372,12 @@ FString ATownDirector::FollowedResident() const
 void ATownDirector::SelectMode(int32 Next)
 {
     Mode = Next;
+    if (Next == 8 && !AutoFocus.IsEmpty())
+    {
+        const int32 Found = CastList.IndexOfByPredicate([&](const FResident &R) { return R.Id == AutoFocus; });
+        if (Found != INDEX_NONE)
+            Selected = Found;
+    }
     if (Mode == 6)
     {
         if (Town->ActiveInterior().IsEmpty())
@@ -324,6 +386,8 @@ void ATownDirector::SelectMode(int32 Next)
     else if (!Town->ActiveInterior().IsEmpty() &&
              (!Town->AutoTownInterior() || FollowedResident().IsEmpty()))
         Town->ShowInterior(TEXT(""));
+    if (!Script && Town->LiveTick >= 0 && (Mode == 3 || Mode == 4 || Mode == 5 || Mode == 8))
+        Town->FollowInterior(FollowedResident());
     if (CastList.IsValidIndex(Selected))
         UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_SHOT lens=%d id=%s"), Mode, *CastList[Selected].Id);
 }
@@ -623,13 +687,13 @@ void ATownDirector::Frame()
     const bool CafeIncident = Mode == 8 && LiveLens == 7 && Town->ActiveInterior() != TEXT("Cafe");
     if (!Town->ActiveInterior().IsEmpty() && !CafeIncident)
     {
-        if (!Script && (Town->AutoTownInterior() || Town->TownRoomDraining()))
+        if (!Script && Town->AutoTownInterior())
         {
             ExitFrames = 16;
             FVector Entry;
             float Yaw;
             auto *Subject = CastList.IsValidIndex(Selected) ? ActorAt(Selected) : nullptr;
-            if (!Subject || !Town->InteriorSlot(TEXT("entry"), Entry, Yaw))
+            if (!Subject || Subject->IsHidden() || !Town->InteriorSlot(TEXT("entry"), Entry, Yaw))
                 return;
             const FVector Person = Subject->GetActorLocation();
             const FVector Center = Entry + FVector(205,0,0);
@@ -678,9 +742,10 @@ void ATownDirector::Frame()
     if (!CastList.IsValidIndex(Selected))
         return;
     auto *Avatar = ActorAt(Selected);
-    if (!Avatar)
+    if (!Avatar || (Avatar->IsHidden() && Lens != 1 && Lens != 7))
         return;
     FVector Aim = Avatar->GetActorLocation() + FVector(0,0,87);
+    FVector Primary = Aim, Secondary = Aim;
     FVector Eye;
     float Fov = 55;
     if (Lens == 1)
@@ -692,6 +757,7 @@ void ATownDirector::Frame()
     else if (Lens == 4)
     {
         Aim.Z += 54;
+        Primary = Secondary = Aim;
         Eye = Aim + Avatar->GetActorRightVector() * 214 + FVector(-42,0,39);
         Fov = 45;
     }
@@ -712,7 +778,13 @@ void ATownDirector::Frame()
             }
         FVector Side = FVector::CrossProduct(FVector::UpVector, Other-Aim).GetSafeNormal2D();
         if (Side.IsNearlyZero())
+        {
             Side = FVector(-1,0,0);
+            Nearest = 0;
+        }
+        if (Mode == 8 && FVector::DotProduct(Side, Camera->GetActorLocation()-Aim) < 0)
+            Side *= -1;
+        Secondary = Other;
         Aim = (Aim+Other)*.5;
         Eye = Aim + Side * FMath::Max(412.,Nearest*1.5) + FVector(0,0,138);
     }
@@ -727,6 +799,40 @@ void ATownDirector::Frame()
         Eye = Aim + (Lens == 8 ? FVector(-395,154,321) : FVector(-359,-126,238));
         if (Lens == 3 && Camera->GetActorLocation().Equals(Eye, 140))
             Eye = FMath::VInterpTo(Camera->GetActorLocation(), Eye, 1.f/30, 9.f);
+    }
+    if (!Script && (Lens == 3 || Lens == 4 || Lens == 5 || Lens == 8))
+    {
+        auto Clear = [&](const FVector &From) {
+            for (const auto &Block : Blockers)
+            {
+                if (!Block.Actor.IsValid() || Block.Actor->IsHidden())
+                    continue;
+                const FBox &B = Block.Bounds;
+                if ((!B.IsInsideOrOn(Primary) && FMath::LineBoxIntersection(B, From, Primary, Primary-From)) ||
+                    (!B.IsInsideOrOn(Secondary) && FMath::LineBoxIntersection(B, From, Secondary, Secondary-From)))
+                    return false;
+            }
+            return true;
+        };
+        const FVector Offset = Eye - Aim;
+        const FVector Candidates[] = {Eye, Aim + FVector(-Offset.X,-Offset.Y,Offset.Z),
+            Aim + FVector(-Offset.Y,Offset.X,Offset.Z+115), Aim + FVector(Offset.Y,-Offset.X,Offset.Z+115),
+            Aim + FVector(-32,0,FMath::Max(320., Offset.Size()))};
+        int32 Angle = 0;
+        for (int32 I = 0; I < UE_ARRAY_COUNT(Candidates); ++I)
+            if (Clear(Candidates[I]))
+            {
+                Angle = I;
+                break;
+            }
+        Eye = Candidates[Angle];
+        if (Angle != LastAngle)
+        {
+            UE_LOG(LogTownDirector, Display, TEXT("TW_CAMERA_ANGLE lens=%d id=%s angle=%d"), Lens, *CastList[Selected].Id, Angle);
+            LastAngle = Angle;
+        }
+        if (ExitFrames && !Clear(Camera->GetActorLocation()))
+            ExitFrames = 0;
     }
     FRotator ViewRotation = (Aim-Eye).Rotation();
     if (!Script && ExitFrames > 0)
@@ -743,7 +849,7 @@ void ATownDirector::Frame()
 void ATownDirector::DrawHUD()
 {
     Super::DrawHUD();
-    if (!Canvas || !Town.IsValid())
+    if (!Canvas || !Town.IsValid() || HideOverlay)
         return;
     if (Script && Cue >= 0)
     {
@@ -763,8 +869,9 @@ void ATownDirector::DrawHUD()
                           Paused ? TEXT("   /   PAUSED") : TEXT(""))
         : TEXT("SNAPSHOT    1-8 Camera     TAB Resident     CTRL 1-6 Rooms");
     if (Town->LiveTick >= 0)
-        Heading = FString::Printf(TEXT("LIVE    %s     TICK %d     %s"), *LiveClock, Town->LiveTick,
-            Town->bLiveStale ? TEXT("DISCONNECTED") : *LiveStatus);
+        Heading = FString::Printf(TEXT("LIVE   %s   TICK %d   %s   %s"), *LiveClock, Town->LiveTick,
+            Town->bLiveStale ? TEXT("DISCONNECTED") : *LiveStatus,
+            Mode == 8 ? TEXT("AUTO") : TEXT("8 AUTO"));
     DrawRect(Ink,18*Scale,18*Scale,458*Scale,62*Scale);
     DrawRect(Gold,18*Scale,18*Scale,3*Scale,62*Scale);
     DrawText(Heading,Gold,32*Scale,27*Scale,GEngine->GetMediumFont(),.95f*Scale);

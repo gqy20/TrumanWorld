@@ -3,9 +3,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from live import Live
+from live_demo import verify_reconnect
 import snapshot
 
 
@@ -291,6 +292,39 @@ class LiveTest(unittest.TestCase):
         self.data.update(agents=agents, tick=9)
         self.assertEqual(sum(i["kind"] == "agent" for i in self.poll()["items"]), 6)
 
+    def test_startup_retries_transport_only(self):
+        self.response.read.return_value = json.dumps(self.data).encode()
+        conn = self.bridge.connection.return_value
+        conn.getresponse.side_effect = [TimeoutError(), self.response]
+        with patch("live.time.sleep") as wait:
+            self.bridge.connect()
+            wait.assert_called_once_with(1)
+        self.assertEqual(json.loads(self.target.read_text())["live_version"], 1)
+
+    def test_bad_map_never_retries(self):
+        self.data["map_content_hash"] = "invalid"
+        self.response.read.return_value = json.dumps(self.data).encode()
+        with patch("live.time.sleep") as wait, self.assertRaises(ValueError):
+            self.bridge.connect()
+        wait.assert_not_called()
+        self.assertFalse(self.target.exists())
+
+    def test_reconnect_needs_matching_engine_and_bridge_acknowledgments(self):
+        path = self.folder / "events.jsonl"
+        events = [
+            dict(event="live.disconnected", http_status=503),
+            dict(event="detail", code="TW_LIVE_CONNECTION", stale=1),
+            dict(event="detail", code="TW_LIVE_CONNECTION", stale=0),
+            dict(event="detail", code="TW_LIVE_APPLIED", request_id="new"),
+            dict(event="live.acknowledged", recovered=True, request_id="old"),
+        ]
+        path.write_text("\n".join(map(json.dumps, events)))
+        with self.assertRaises(RuntimeError):
+            verify_reconnect(path)
+        events[-1]["request_id"] = "new"
+        path.write_text("\n".join(map(json.dumps, events)))
+        verify_reconnect(path)
+
     def test_outage_and_old_frame_never_roll_back(self):
         self.poll()
         self.response.status = 503
@@ -304,6 +338,9 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.poll()["tick"], 4)
         self.assertFalse((self.folder / "stale").exists())
         self.assertEqual(self.bridge.reconnects, 1)
+        self.assertIsNone(self.poll())
+        acks = [e.kwargs for e in self.bridge.event.call_args_list if e.args[0] == "live.acknowledged"]
+        self.assertEqual([e["recovered"] for e in acks], [False, True])
 
     def test_wrong_run_or_map_never_published(self):
         self.poll()

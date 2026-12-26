@@ -92,7 +92,8 @@ struct FResidentProxy : FAnimInstanceProxy
     TWeakObjectPtr<USkeletalMesh> Rig;
     int32 HeadIndex = INDEX_NONE;
     FVector HeadAxis = FVector::ForwardVector;
-    float GripR = 0, GripL = 0, HeadNod = 0;
+    FVector LookAxis = FVector::UpVector;
+    float GripR = 0, GripL = 0, HeadNod = 0, HeadTurn = 0;
 
     void BindJoints(USkeletalMesh *Mesh)
     {
@@ -119,8 +120,11 @@ struct FResidentProxy : FAnimInstanceProxy
         PhoneIndex = Ref.FindBoneIndex(TEXT("prop_phone"));
         HeadIndex = Ref.FindBoneIndex(TEXT("head"));
         if (HeadIndex != INDEX_NONE)
-            HeadAxis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, HeadIndex)
-                .GetRotation().UnrotateVector(FVector::ForwardVector);
+        {
+            const FQuat Basis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, HeadIndex).GetRotation();
+            HeadAxis = Basis.UnrotateVector(FVector::ForwardVector);
+            LookAxis = Basis.UnrotateVector(FVector::UpVector);
+        }
         static constexpr const TCHAR *Digits[] = {TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky"), TEXT("thumb")};
         for (bool Right : {false, true})
             for (int32 D = 0; D < UE_ARRAY_COUNT(Digits); ++D)
@@ -166,6 +170,7 @@ struct FResidentProxy : FAnimInstanceProxy
         GripR = Motion->RightGrip;
         GripL = Motion->LeftGrip;
         HeadNod = Motion->Nod;
+        HeadTurn = Motion->Glance;
         Current = Motion->Current;
         Previous = Motion->Previous;
         Time = Motion->Time;
@@ -223,7 +228,10 @@ struct FResidentProxy : FAnimInstanceProxy
             }
         };
         if (HeadIndex != INDEX_NONE)
+        {
             Rotate(HeadIndex, HeadAxis, HeadNod);
+            Rotate(HeadIndex, LookAxis, HeadTurn);
+        }
         // Prop scale is animated from 0.0001 to 1. Follow the blended pose, including seated overlays.
         auto Visibility = [&](int32 Index) {
             if (Index == INDEX_NONE)
@@ -398,6 +406,49 @@ FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<F
     return FVector::ZeroVector;
 }
 
+// In a single-file passage one walker backs out first. Never sidestep on stairs or over a queued peer.
+bool ResidentMakeWay(FVector Start, TArray<FVector> &Route, TConstArrayView<FResidentPeer> Peers,
+                     TConstArrayView<FBox> Barriers, float WaitSeconds)
+{
+    if (Route.IsEmpty() || FMath::Abs(Route.Last().Z - Start.Z) > 1.)
+        return false;
+    const FVector Forward = (Route.Last() - Start).GetSafeNormal2D();
+    if (!Peers.ContainsByPredicate([&](const FResidentPeer &Other) {
+        const FVector Gap = Other.Position - Start;
+        const bool First = FMath::Abs(Gap.X) > FMath::Abs(Gap.Y) ? Gap.X > 0 : Gap.Y > 0;
+        return WaitSeconds >= (First ? .65f : 1.5f) && FMath::Abs(Gap.Z) < 10 &&
+            (Other.Direction | Forward) < -.7 && (Gap.GetSafeNormal2D() | Forward) > .7;
+    }))
+        return false;
+    auto Clear = [&](FVector A, FVector B) {
+        if (Peers.ContainsByPredicate([&](const FResidentPeer &Other) {
+            return FMath::PointDistToSegmentSquared(Other.Position, A, B) + .01 <
+                FMath::Min(64. * 64., FVector::DistSquared(Other.Position, A));
+        }))
+            return false;
+        A.Z = B.Z = 0;
+        return !Barriers.ContainsByPredicate([&](const FBox &Box) {
+            return FMath::LineBoxIntersection(Box, A, B, B - A);
+        });
+    };
+    for (double Distance : {45., 90., 135.})
+    {
+        const FVector Back = Start - Forward * Distance;
+        if (!Clear(Start, Back))
+            break;
+        for (double Side : {80., -80.})
+        {
+            const FVector Bay = Back + FVector(-Forward.Y, Forward.X, 0) * Side;
+            if (!Clear(Back, Bay))
+                continue;
+            // Waypoints are popped from the end. Preserve every segment of the original route.
+            Route.Append({Start, Back, Bay, Back});
+            return true;
+        }
+    }
+    return false;
+}
+
 void UResidentMotion::Express(float Delta, bool Moving)
 {
     FaceTime = FMath::Fmod(FaceTime + Delta, 8.3f);
@@ -407,13 +458,18 @@ void UResidentMotion::Express(float Delta, bool Moving)
         Value = FMath::FInterpConstantTo(Value, GoalValue, Delta, 4.f);
     };
     Ease(Conversation, !Moving && (Talking || Action == TEXT("phone")) ? 1.f : 0.f);
+    Ease(Listening, !Moving && !Talking && !FacePeer.IsEmpty() ? 1.f : 0.f);
+    Ease(Attention, !Moving && (Action == TEXT("read") || Action == TEXT("use_object")) ? 1.f : 0.f);
     Ease(Surprise, !Moving && Action == TEXT("surprised") ? 1.f : 0.f);
     Ease(Doubt, !Moving && Action == TEXT("think") ? 1.f : 0.f);
     Ease(Frown, Yielding || (!Moving && Action == TEXT("queue")) ? 1.f : 0.f);
     Ease(EyesClosed, !Moving && Action == TEXT("sleep") ? 1.f : 0.f);
     Ease(Joy, !Moving && (Action == TEXT("wave") || Action == TEXT("celebrate")) ? 1.f : 0.f);
     Nod = .014f * FMath::Sin(2.f * Beat) + .083f * Conversation * Gesture
-        + .065f * Doubt - .105f * Surprise + .04f * Joy * Gesture;
+        + .065f * Doubt - .105f * Surprise + .04f * Joy * Gesture
+        - .11f * Attention - .12f * Listening * FMath::Square(FMath::Max(0.f, FMath::Cos(3.f * Beat)));
+    Glance = .17f * Frown * FMath::Sin(2.f * Beat) + .05f * Listening * FMath::Sin(Beat)
+        + .07f * Attention * FMath::Sin(4.f * Beat);
 
     // Drink and phone already contain a right-hand grasp. Only add small pressure changes.
     float Both = .05f;
@@ -434,8 +490,8 @@ void UResidentMotion::Express(float Delta, bool Moving)
     Mesh->SetMorphTarget(TEXT("Surprise"), Surprise);
     Mesh->SetMorphTarget(TEXT("Doubt"), Doubt);
     Mesh->SetMorphTarget(TEXT("Frown"), Frown);
-    Mesh->SetMorphTarget(TEXT("Smile"), (.16f + .45f * Conversation + .78f * Joy)
-        * (1.f - Frown) * (1.f - Surprise) * (1.f - Doubt));
+    Mesh->SetMorphTarget(TEXT("Smile"), FMath::Min(1.f, .16f + .45f * Conversation + .78f * Joy + .2f * Listening)
+        * (1.f - Frown) * (1.f - Surprise) * (1.f - Doubt) * (1.f - EyesClosed));
     // Alternate stressed and short syllables, with quiet intervals for breathing and listening.
     const float Phrase = FMath::SmoothStep(-.55f, .15f, FMath::Cos(4.f * Beat + .5f * Gesture));
     const float Pulse = FMath::Sin(14.f * Beat + .58f * Gesture + .28f * FMath::Sin(11.f * Beat));
@@ -450,6 +506,12 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
     if (Delta <= 0 || (Paused && !Talking && FacePeer.IsEmpty()))
         return;
     const bool Moving = !Paused && !Route.IsEmpty();
+    if (!Moving)
+    {
+        Yielding = false;
+        PassingHold = YieldSeconds = 0;
+        PassingPoint.Reset();
+    }
     if (Upper)
     {
         const bool Active = UseUpper && Seated && Seat >= .99f && !Moving;
@@ -479,15 +541,32 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         // The imported rig faces +Y. One walk cycle covers 104 cm.
         if (Offset.SizeSquared2D() > 1)
             Yaw = Offset.Rotation().Yaw - 90;
-        const FVector Move = ResidentStep(Expected, Route.Last(), Step, Peers, Barriers);
+        PassingHold = FMath::Max(0.f, PassingHold - Delta);
+        const FVector Move = PassingHold > 0 ? FVector::ZeroVector :
+            ResidentStep(Expected, Route.Last(), Step, Peers, Barriers);
         const bool Hold = Move.IsNearlyZero() && Distance > .01;
+        YieldSeconds = Hold && PassingHold <= 0 ? YieldSeconds + Delta : 0;
+        if (YieldSeconds >= .65f && ResidentMakeWay(Expected, Route, Peers, Barriers, YieldSeconds))
+        {
+            PassingPoint = Route[Route.Num() - 2];
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 leg=step_aside seconds=%.2f"),
+                   *Actor.Tags[0].ToString(), YieldSeconds);
+            YieldSeconds = 0;
+        }
         if (Hold != Yielding)
         {
             Yielding = Hold;
             UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=%d"), *Actor.Tags[0].ToString(), Hold);
         }
         if (Move.Equals(Offset, .01))
+        {
             Expected = Route.Pop();
+            if (PassingPoint.IsSet() && Expected.Equals(PassingPoint.GetValue(), .01) && Route.Num() >= 3)
+            {
+                PassingHold = 1.2f;
+                PassingPoint.Reset();
+            }
+        }
         else
             Expected += Move;
         auto *Clip = Hold && Wait ? Wait.Get() : Walk.Get();

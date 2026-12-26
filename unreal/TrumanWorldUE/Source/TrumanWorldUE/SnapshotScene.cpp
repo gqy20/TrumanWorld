@@ -22,6 +22,9 @@
 #include "Json.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "HAL/FileManager.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -1186,28 +1189,94 @@ void ASandboxGameMode::FinishReplay()
         FGenericPlatformMisc::RequestExit(false);
 }
 
+// Older bridges did not send a version. Only the local render envelope is versioned.
+static const TCHAR *LiveEnvelopeError(const FJsonObject &Data, int32 PreviousTick,
+    const FString &Run, const FString &Map, const FString &Hash)
+{
+    double Version = 1, Tick, Speed;
+    FString Id, MapId, Digest, Request, Status;
+    if (Data.HasField(TEXT("live_version")) &&
+        (!Data.HasTypedField<EJson::Number>(TEXT("live_version")) ||
+         !Data.TryGetNumberField(TEXT("live_version"), Version) || Version != 1))
+        return TEXT("incompatible_version");
+    if (!Data.TryGetStringField(TEXT("request_id"), Request) || Request.IsEmpty() ||
+        !Data.TryGetStringField(TEXT("run"), Id) || Id.IsEmpty() ||
+        !Data.TryGetStringField(TEXT("map_id"), MapId) || MapId.IsEmpty() ||
+        !Data.TryGetStringField(TEXT("map_content_hash"), Digest) || Digest.IsEmpty())
+        return TEXT("missing_identity");
+    if (PreviousTick >= 0 && (Id != Run || MapId != Map || Digest != Hash))
+        return TEXT("identity_changed");
+    if (!Data.TryGetNumberField(TEXT("tick"), Tick) || !FMath::IsFinite(Tick) ||
+        Tick < 0 || Tick > MAX_int32 || Tick != int32(Tick) || Tick < PreviousTick)
+        return TEXT("invalid_tick");
+    if (!Data.TryGetStringField(TEXT("status"), Status) ||
+        !(Status == TEXT("running") || Status == TEXT("paused") || Status == TEXT("created") ||
+          Status == TEXT("completed") || Status == TEXT("stopped") || Status == TEXT("failed")) ||
+        !Data.TryGetNumberField(TEXT("speed"), Speed) || !(Speed >= .25 && Speed <= 8))
+        return TEXT("invalid_controls");
+    return nullptr;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLiveEnvelopeTest, "TrumanWorld.LiveEnvelope",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FLiveEnvelopeTest::RunTest(const FString &Parameters)
+{
+    FJsonObject Data;
+    Data.SetStringField(TEXT("run"), TEXT("run1"));
+    Data.SetStringField(TEXT("map_id"), TEXT("town"));
+    Data.SetStringField(TEXT("map_content_hash"), TEXT("hash"));
+    Data.SetStringField(TEXT("request_id"), TEXT("req"));
+    Data.SetStringField(TEXT("status"), TEXT("paused"));
+    Data.SetNumberField(TEXT("tick"), 5);
+    Data.SetNumberField(TEXT("speed"), 1);
+    auto Accepted = [&] { return !LiveEnvelopeError(Data, 5, TEXT("run1"), TEXT("town"), TEXT("hash")); };
+    TestTrue(TEXT("Legacy same-tick control"), Accepted());
+    Data.SetNumberField(TEXT("live_version"), 2);
+    TestFalse(TEXT("Unsupported bridge version"), Accepted());
+    Data.SetNumberField(TEXT("live_version"), 1);
+    TestTrue(TEXT("Current bridge version"), Accepted());
+    Data.SetNumberField(TEXT("tick"), 4);
+    TestFalse(TEXT("Reject rollback"), Accepted());
+    Data.SetNumberField(TEXT("tick"), 7);
+    Data.SetStringField(TEXT("run"), TEXT("run2"));
+    TestFalse(TEXT("Reject cross-run frame"), Accepted());
+    Data.SetStringField(TEXT("run"), TEXT("run1"));
+    Data.SetStringField(TEXT("map_content_hash"), TEXT("changed"));
+    TestFalse(TEXT("Reject changed map"), Accepted());
+    return true;
+}
+#endif
+
 // The CLI publishes a single validated scene and waits for deletion before publishing again.
 bool ASandboxGameMode::ConsumeLive()
 {
     FRow Data;
     if (!ReadScene(TEXT("live.json"), Data))
         return false;
-    const int32 Tick = Data->GetIntegerField(TEXT("tick"));
-    UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_BEGIN tick=%d request_id=%s"),
-           Tick, *Data->GetStringField(TEXT("request_id")));
-    if (Tick < LiveTick)
+    if (const TCHAR *Reason = LiveEnvelopeError(*Data, LiveTick, LiveRunId, LiveMapId, LiveMapHash))
+    {
+        UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_LIVE_REJECTED reason=%s previous_tick=%d"), Reason, LiveTick);
         return false;
+    }
+    const int32 Tick = Data->GetIntegerField(TEXT("tick"));
+    UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_BEGIN tick=%d request_id=%s live_version=1"),
+           Tick, *Data->GetStringField(TEXT("request_id")));
     if (LiveTick >= 0 && !SyncCafe(Data))
         return false;
     if (LiveTick < 0)
     {
+        LiveRunId = Data->GetStringField(TEXT("run"));
+        LiveMapId = Data->GetStringField(TEXT("map_id"));
+        LiveMapHash = Data->GetStringField(TEXT("map_content_hash"));
         TMap<FString, ASkeletalMeshActor *> Initial;
         if (!BuildWorld(Data, Initial))
             return false;
         for (auto &Pair : Initial)
             WorldAgents.Add(Pair.Key, Pair.Value);
     }
-    if (!PrepareTownInterior(Data) || !SyncTownInteractions(Data))
+    if (!PrepareTownInterior(Data) || !SyncAllTownInteractions(Data))
         return false;
     const FString Status = Data->GetStringField(TEXT("status"));
     const float Speed = Data->GetNumberField(TEXT("speed"));
@@ -1522,5 +1591,5 @@ void ASandboxGameMode::StepLive()
             }
         }
     }
-    StepTownInteractions(MotionRate / 30.f);
+    StepAllTownInteractions(MotionRate / 30.f);
 }

@@ -92,6 +92,7 @@ def diagnostic(line):
             key in (
                 "tick", "index", "playing", "stale", "agents", "frames", "segments",
                 "entering", "partial", "waiting", "obstacles", "slots", "lens", "open",
+                "live_version", "previous_tick", "angle", "rooms",
             )
             and value.isdecimal()
         ):
@@ -103,13 +104,14 @@ def diagnostic(line):
         elif key == "agent" or (key == "id" and match[1].startswith((
             "TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_", "TW_PATH", "TW_MOTION",
             "TW_ARRIVED", "TW_ROOM_", "TW_STATE_TREE", "TW_YIELD", "TW_LIVE_FAILED",
+            "TW_CAMERA_ANGLE", "TW_DIRECTOR_SHOT",
         ))):
             fields["agent_id"] = value
         elif key == "event":
             fields["interaction_id" if match[1] == "TW_STATE_TREE" else "event_id"] = value
         elif key in (
             "id", "request_id", "status", "from", "to", "reason", "clip", "view", "slot",
-            "phase", "intent", "interaction", "location_id", "resource_id", "prop", "leg", "focus",
+            "phase", "intent", "interaction", "location_id", "resource_id", "prop", "leg", "focus", "origin",
         ):
             fields[key] = value
     return fields
@@ -181,7 +183,7 @@ def execute(
             detail = frame | detail
             if marker == "TW_INTERACTIONS":
                 room = detail.get("view")
-            if room and marker in ("TW_RESERVE", "TW_OCCUPIED", "TW_USE", "TW_RELEASE"):
+            if room and marker in ("TW_RESERVE", "TW_OCCUPIED", "TW_USE", "TW_RETURN", "TW_RELEASE"):
                 detail.setdefault("view", room)
             agent = detail.get("agent_id")
             if agent and marker in ("TW_ROOM_BLOCKED", "TW_PATH_BLOCKED"):
@@ -689,7 +691,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             for path in (snapshot.MAP, OUT / "models.json")
         ]
         bridge = Live(opts.api, opts.run_id, RUN, [*assets, characters, cafe_models], event, opts.duration)
-        bridge.poll()
+        bridge.connect()
         args.extend(
             [
                 "/Engine/Maps/Entry",
@@ -864,6 +866,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         )
         markers.append("Result={Success} Name={Sandbox}")
         markers.append("Result={Success} Name={StationClaims}")
+        markers.append("Result={Success} Name={LiveEnvelope}")
     if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
         args.append(f"-TWEvidence={RUN.name}")

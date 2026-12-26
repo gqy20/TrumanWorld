@@ -118,7 +118,7 @@ def run_game(opts, root, exe, user, run):
             ue.event,
             opts.duration,
         )
-        bridge.poll()
+        bridge.connect()
         args.append("-TWLive")
         markers = ["TW_LIVE_APPLIED"]
         if opts.duration:

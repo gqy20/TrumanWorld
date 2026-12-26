@@ -48,6 +48,17 @@ bool FSandboxTest::RunTest(const FString& Parameters)
         FBox::BuildAABB(FVector(0,-10,0), FVector(40,9,1))};
     TestTrue(TEXT("Yield in narrow doorway"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, Passage).IsNearlyZero());
     TestTrue(TEXT("Continue when clear"), ResidentStep(FVector::ZeroVector, Goal, 5, {}, Passage).Equals(FVector(5,0,0)));
+    Route.Add(Goal);
+    TestFalse(TEXT("Wait for crossing before retreat"), ResidentMakeWay(FVector::ZeroVector, Route, Peers, Passage, .3f));
+    TestTrue(TEXT("Step out of head-on deadlock"), ResidentMakeWay(FVector::ZeroVector, Route, Peers, Passage, .8f));
+    TestTrue(TEXT("Retreat to a bay, backtrack and resume original route"), Route.Num() == 5 &&
+        Route[4].X < -40 && FMath::Abs(Route[3].Y) > 64 && Route[2].Equals(Route[4]) &&
+        Route[1].IsNearlyZero() && Route[0].Equals(Goal));
+    Route.Reset();
+    Route.Add(Goal);
+    Peers.Add({FVector(-67,0,0), FVector::ForwardVector});
+    TestFalse(TEXT("Never back into a queue"), ResidentMakeWay(FVector::ZeroVector, Route, Peers, Passage, 2.f));
+    Route.Reset();
     for (const FWorldContext& Context : GEngine->GetWorldContexts())
     {
         UWorld* World = Context.World();

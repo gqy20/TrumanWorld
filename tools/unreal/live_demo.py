@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import os
 import socket
 import sys
@@ -14,7 +15,31 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[2]
 
 
-async def run(folder, duration):
+def verify_reconnect(trace):
+    disconnected = frozen = resumed = False
+    applied = set()
+    acknowledged = set()
+    for line in trace.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row["event"] == "live.disconnected" and row.get("http_status") == 503:
+            disconnected = True
+        if row.get("code") == "TW_LIVE_CONNECTION":
+            if disconnected and row["stale"] == 1:
+                frozen = True
+            elif frozen and row["stale"] == 0:
+                resumed = True
+        if resumed and row.get("code") == "TW_LIVE_APPLIED":
+            applied.add(row["request_id"])
+        if row["event"] == "live.acknowledged" and row.get("recovered"):
+            acknowledged.add(row["request_id"])
+    if applied & acknowledged:
+        return
+    raise RuntimeError(
+        f"Missing Live disconnect, resume or acknowledged frame in {trace}"
+    )
+
+
+async def run(folder, duration, check_reconnect=False):
     sys.path.insert(0, str(ROOT / "backend"))
     for key in list(os.environ):
         if key.startswith(("TRUMANWORLD_", "ANTHROPIC_", "OPENAI_")):
@@ -37,6 +62,21 @@ async def run(folder, duration):
     )
     from app.infra.db import async_engine
     from app.main import app
+
+    if check_reconnect:
+        # Only the isolated demo server is interrupted. The simulation continues.
+        from fastapi.responses import Response
+
+        polls = 0
+
+        @app.middleware("http")
+        async def interrupt_world(request, call_next):
+            nonlocal polls
+            if request.method == "GET" and request.url.path.endswith("/world"):
+                polls += 1
+                if polls in (2, 3):
+                    return Response(status_code=503)
+            return await call_next(request)
 
     url = async_engine.url
     if url.drivername != "sqlite+aiosqlite" or Path(url.database).resolve() != database:
@@ -67,6 +107,8 @@ async def run(folder, duration):
                 run_id = response.raise_for_status().json()["id"]
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
+                "-X",
+                "utf8",
                 str(Path(__file__).with_name("package_demo.py")),
                 "launch",
                 "--director",
@@ -76,9 +118,15 @@ async def run(folder, duration):
                 run_id,
                 "--duration",
                 str(duration),
+                stdout=asyncio.subprocess.PIPE if check_reconnect else None,
             )
-            if await process.wait():
+            output, _ = await process.communicate()
+            if output:
+                print(output.decode().strip(), flush=True)
+            if process.returncode:
                 raise RuntimeError("Packaged Live director failed")
+            if check_reconnect:
+                verify_reconnect(Path(output.decode().splitlines()[0]) / "events.jsonl")
         finally:
             server.should_exit = True
             await task
@@ -90,8 +138,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "--duration", type=int, default=0, help="Offscreen smoke test seconds"
     )
+    parser.add_argument(
+        "--verify-reconnect",
+        action="store_true",
+        help="Interrupt two world polls and check the packaged client recovers",
+    )
     args = parser.parse_args()
+    if args.verify_reconnect and args.duration < 10:
+        parser.error("--verify-reconnect needs --duration of at least 10 seconds")
     if args.duration < 0:
         parser.error("duration cannot be negative")
     with TemporaryDirectory(prefix="TrumanWorld-") as tmp:
-        asyncio.run(run(Path(tmp).resolve(), args.duration))
+        asyncio.run(run(Path(tmp).resolve(), args.duration, args.verify_reconnect))

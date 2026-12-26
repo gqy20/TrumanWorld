@@ -65,6 +65,11 @@ class ASandboxGameMode : public AGameModeBase
     bool TownInteractionSlot(const FString &Id, FString &SlotName) const;
     void StepTownInteractions(float Delta);
     bool InitInteriors(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera);
+    bool EnsureTownRoom(const FString &View);
+    bool SyncAllTownInteractions(const TSharedPtr<FJsonObject> &Data);
+    void StepAllTownInteractions(float Delta);
+    void ResetAllTownInteriors();
+    void SetRoomDoor(const FString &View, bool Open);
     friend class ATownDirector;
     bool InitDirector(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera,
                       const TMap<FString, ASkeletalMeshActor *> &Agents);
@@ -88,6 +93,7 @@ class ASandboxGameMode : public AGameModeBase
     int32 FilmFrame = 0;
     bool bFilm = false;
     int32 LiveTick = -1;
+    FString LiveRunId, LiveMapId, LiveMapHash;
     int32 LiveStep = 0;
     bool bLiveStale = false;
     bool StartReplay();
@@ -115,7 +121,7 @@ class ASandboxGameMode : public AGameModeBase
     void StreetBarriers(FVector Start, const FVector &Goal, TArray<FBox> &Out) const;
     bool RouteTownInterior(const FString &Id, class UResidentMotion *Motion,
                            const FVector &OutdoorGoal, bool Initial);
-    bool TownRoomDraining() const;
+    bool FollowInterior(const FString &Focus, FString Desired = FString());
     void TickTownDoors();
     bool AutoTownInterior() const;
     FString ActiveInterior() const;
@@ -124,4 +130,5 @@ class ASandboxGameMode : public AGameModeBase
     void UpdateCafeCup(class USkeletalMeshComponent *Mesh, float Progress);
     ASandboxGameMode();
     virtual void StartPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 };
