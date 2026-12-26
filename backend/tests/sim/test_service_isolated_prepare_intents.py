@@ -8,7 +8,7 @@ import tempfile
 
 import pytest
 
-from app.agent.runtime import RuntimeInvocation
+from app.cognition.types import AgentActionInvocation
 from app.cognition.claude.decision_provider import AgentDecisionProvider
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.cognition.errors import UpstreamApiUnavailableError
@@ -705,7 +705,7 @@ async def test_prepare_intents_from_data_respects_runtime_concurrency_limit(db_s
                 self.in_flight = 0
                 self.max_in_flight = 0
 
-            async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+            async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
                 self.in_flight += 1
                 self.max_in_flight = max(self.max_in_flight, self.in_flight)
                 try:

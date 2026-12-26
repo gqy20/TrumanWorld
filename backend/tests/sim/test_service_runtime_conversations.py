@@ -9,6 +9,7 @@ from tests.factories import make_run_with_location_agents
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_persists_rejected_talk_with_requested_target_only(db_session):
     run, plaza, (alice, bob) = make_run_with_location_agents(
         "run-invalid-target",
@@ -46,6 +47,7 @@ async def test_simulation_service_persists_rejected_talk_with_requested_target_o
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_talk_memories_use_subjective_importance_per_agent(db_session):
     run, plaza, (alice, bob) = make_run_with_location_agents(
         "run-memory-subjective",
@@ -87,6 +89,7 @@ async def test_talk_memories_use_subjective_importance_per_agent(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_reuses_conversation_id_across_ticks(db_session):
     run, cafe, (alice, bob) = make_run_with_location_agents(
         "run-service-conversation-continuity",

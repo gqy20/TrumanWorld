@@ -59,6 +59,7 @@ def test_simulation_service_switches_registry_root_with_scenario_bundle(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_uses_world_role_and_clock_in_runtime_context(
     db_session, tmp_path
 ):
@@ -113,6 +114,7 @@ async def test_simulation_service_uses_world_role_and_clock_in_runtime_context(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_includes_director_system_events_for_cast_recent_events(
     db_session, tmp_path
 ):
@@ -300,6 +302,7 @@ async def test_director_event_service_uses_subject_role_semantics_for_manual_eve
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_seed_demo_run_creates_narrative_world_agents(db_session):
     run = SimulationRun(id="run-demo-seed", name="demo-seed", status="running")
     db_session.add(run)
@@ -325,6 +328,7 @@ async def test_seed_demo_run_creates_narrative_world_agents(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_updates_subject_alert_from_rejected_events(db_session):
     run = make_run(
         "run-truman-suspicion",
@@ -368,6 +372,7 @@ async def test_simulation_service_updates_subject_alert_from_rejected_events(db_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_accepts_injected_scenario(db_session):
     run = make_run(
         "run-fake-scenario",

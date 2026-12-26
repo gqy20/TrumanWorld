@@ -545,6 +545,7 @@ async def test_advance_run_tick_updates_tick_counter(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_advance_run_tick_returns_conflict_when_tick_is_already_running(
     client, db_session: AsyncSession, monkeypatch
 ):
@@ -565,6 +566,7 @@ async def test_advance_run_tick_returns_conflict_when_tick_is_already_running(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_advance_run_tick_for_empty_run_skips_sleep_hours(client, db_session: AsyncSession):
     run_id = "00000000-0000-0000-0000-000000000301"
     db_session.add(
@@ -593,6 +595,7 @@ async def test_advance_run_tick_for_empty_run_skips_sleep_hours(client, db_sessi
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_advance_run_tick_skips_morning_planner_without_agents(
     client, db_session: AsyncSession, monkeypatch
 ):
@@ -626,6 +629,7 @@ async def test_advance_run_tick_skips_morning_planner_without_agents(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_advance_run_tick_triggers_evening_reflector(
     client, db_session: AsyncSession, monkeypatch
 ):

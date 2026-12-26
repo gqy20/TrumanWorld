@@ -24,6 +24,9 @@ class AgentActionInvocation:
     max_budget_usd: float
     allowed_actions: list[str] = field(default_factory=list)
     directives: list[dict[str, Any]] = field(default_factory=list)
+    run_id: str | None = None
+    session_id: str | None = None
+    task: str = "reactor"
 
 
 @dataclass

@@ -2,7 +2,8 @@ import pytest
 from sqlalchemy import select
 
 from app.agent.registry import AgentRegistry
-from app.agent.runtime import AgentRuntime, RuntimeInvocation
+from app.agent.runtime import AgentRuntime
+from app.cognition.types import AgentActionInvocation
 from app.cognition.claude.decision_provider import AgentDecisionProvider
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
@@ -39,7 +40,7 @@ class RecordingDecisionProvider(AgentDecisionProvider):
     def __init__(self) -> None:
         self.agent_ids: list[str] = []
 
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         self.agent_ids.append(invocation.agent_id)
         world = invocation.context.get("world", {})
         goal = world.get("current_goal")
@@ -52,7 +53,7 @@ class RecordingDecisionProvider(AgentDecisionProvider):
 
 
 class TokenReportingDecisionProvider(AgentDecisionProvider):
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         if runtime_ctx and runtime_ctx.on_llm_call:
             runtime_ctx.on_llm_call(
                 invocation.agent_id,
@@ -69,7 +70,7 @@ class ContextCapturingDecisionProvider(AgentDecisionProvider):
         self.recent_events_by_agent: dict[str, list[dict]] = {}
         self.world_by_agent: dict[str, dict] = {}
 
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         self.recent_events_by_agent[invocation.agent_id] = list(
             invocation.context.get("recent_events", [])
         )
@@ -83,7 +84,7 @@ class MixedOutcomeDecisionProvider(AgentDecisionProvider):
         self.success_action = success_action
         self.calls: list[str] = []
 
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         self.calls.append(invocation.agent_id)
         if invocation.agent_id in self.failing_agent_ids:
             raise RuntimeError(f"forced failure for {invocation.agent_id}")
@@ -145,6 +146,7 @@ class FakeScenario(Scenario):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_persists_tick_and_events(db_session):
     run = SimulationRun(
         id="run-service-1", name="service", status="running", current_tick=0, tick_minutes=5
@@ -212,6 +214,7 @@ async def test_simulation_service_persists_tick_and_events(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_rolls_back_tick_writes_when_event_persistence_fails(
     db_session,
 ):
@@ -288,6 +291,7 @@ async def test_simulation_service_rolls_back_tick_writes_when_event_persistence_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_aggregates_consecutive_work_memories_into_streak(db_session):
     run = SimulationRun(
         id="run-service-work-dedup",
@@ -337,6 +341,7 @@ async def test_simulation_service_aggregates_consecutive_work_memories_into_stre
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_group_conversation_does_not_create_spurious_rejection(
     db_session,
 ):
@@ -439,6 +444,7 @@ async def test_simulation_service_group_conversation_does_not_create_spurious_re
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_persists_rejected_events(db_session):
     run = SimulationRun(
         id="run-service-2", name="service", status="running", current_tick=0, tick_minutes=5
@@ -483,6 +489,7 @@ async def test_simulation_service_persists_rejected_events(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_can_prepare_intents_from_agent_runtime(db_session):
     run = SimulationRun(
         id="run-service-3", name="service", status="running", current_tick=0, tick_minutes=5
@@ -528,6 +535,7 @@ async def test_simulation_service_can_prepare_intents_from_agent_runtime(db_sess
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_resolves_runtime_agent_id_from_profile(db_session, tmp_path):
     run = SimulationRun(
         id="run-service-profile", name="service", status="running", current_tick=0, tick_minutes=5
@@ -596,6 +604,7 @@ async def test_simulation_service_resolves_runtime_agent_id_from_profile(db_sess
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_uses_planner_result_without_reloading_world(
     db_session, tmp_path, monkeypatch
 ):
@@ -675,6 +684,7 @@ async def test_simulation_service_uses_planner_result_without_reloading_world(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_inline_tick_persists_actor_llm_usage(db_session, tmp_path):
     agent_dir = tmp_path / "alice_usage"
     agent_dir.mkdir(parents=True)
@@ -721,12 +731,13 @@ async def test_inline_tick_persists_actor_llm_usage(db_session, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_runs_tick_with_langgraph_backend(
     db_session, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("TRUMANWORLD_AGENT_BACKEND", "langgraph")
     monkeypatch.setenv("TRUMANWORLD_LLM_MODEL", "langgraph-smoke-model")
-    monkeypatch.setenv("TRUMANWORLD_ANTHROPIC_API_KEY", "langgraph-smoke-key")
+    monkeypatch.setenv("TRUMANWORLD_LLM_API_KEY", "langgraph-smoke-key")
     monkeypatch.setenv("TRUMANWORLD_LANGGRAPH_REACTOR_STRUCTURED_ENABLED", "true")
     get_settings.cache_clear()
     try:

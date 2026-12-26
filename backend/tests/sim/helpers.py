@@ -29,6 +29,7 @@ async def create_clock_run(
     tick_minutes: int = 5,
     world_start_time: str = "2026-03-02T06:00:00+00:00",
     include_agent: bool = False,
+    world_seed: int = 0,
     scenario_type: str = "narrative_world",
 ) -> SimulationRun:
     run = SimulationRun(
@@ -39,6 +40,7 @@ async def create_clock_run(
         current_tick=current_tick,
         tick_minutes=tick_minutes,
         metadata_json={"world_start_time": world_start_time},
+        world_seed=world_seed,
     )
     home = Location(
         id=f"{run_id}-home",

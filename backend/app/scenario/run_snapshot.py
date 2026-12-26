@@ -72,7 +72,6 @@ def _model_settings() -> dict:
             "llm_model",
             "llm_enable_thinking",
             "llm_thinking_budget",
-            "anthropic_model",
             "director_backend",
             "director_agent_model",
             "director_decision_interval",
@@ -137,11 +136,9 @@ def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
     run.metadata_json = {**(run.metadata_json or {}), _KEY: {"digest": _digest(data), "data": data}}
 
 
-def _verified(run: SimulationRun) -> dict | None:
+def _verified(run: SimulationRun) -> dict:
     metadata = run.metadata_json or {}
-    if _KEY not in metadata:
-        return None
-    snapshot = metadata[_KEY]
+    snapshot = metadata.get(_KEY)
     if isinstance(snapshot, dict) and isinstance(data := snapshot.get("data"), dict):
         if (
             all(data.get(k) == v for k, v in _identity(run).items())
@@ -158,8 +155,6 @@ def snapshot_summary(run: SimulationRun) -> dict:
         snapshot = _verified(run)
     except RunSnapshotError:
         return {"status": "invalid"}
-    if snapshot is None:
-        return {"status": "legacy"}
     current = _model_settings()
     return {
         "status": "frozen",
@@ -195,7 +190,7 @@ def _materialize(snapshot: dict) -> Path:
 @contextmanager
 def frozen_run(run: SimulationRun):
     snapshot = _verified(run)
-    root = _materialize(snapshot) if snapshot is not None else None
+    root = _materialize(snapshot)
     token = _ROOT.set(root)
     try:
         yield root

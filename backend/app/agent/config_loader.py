@@ -1,17 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-
-class AgentCapabilities(BaseModel):
-    reflection: bool = True
-    dialogue: bool = True
-    mcp: bool = False
-    subagents: bool = False
 
 
 class WorkSchedule(BaseModel):
@@ -86,12 +79,15 @@ class AgentInitialConfig(BaseModel):
     spawn: InitialSpawnConfig = Field(default_factory=InitialSpawnConfig)
 
 
+ResourceId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
-    world_role: str = "cast"  # scenario-defined role; not restricted to a fixed enum
+    world_role: str = "resident"
     occupation: str = "resident"
     workplace: str | None = None
     work_schedule: WorkSchedule | None = None
@@ -99,15 +95,17 @@ class AgentConfig(BaseModel):
     home: str
     personality: dict = Field(default_factory=dict)
     motivation: str = Field(default="", max_length=240)
-    skills: list[Literal["barista"]] = Field(default_factory=list, max_length=1)
-    capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
+    skills: list[ResourceId] = Field(default_factory=list, max_length=1)
+    skill_references: list[ResourceId] = Field(default_factory=list)
     model: AgentModelConfig = Field(default_factory=AgentModelConfig)
     root_dir: Path | None = None
 
     @model_validator(mode="after")
     def validate_skills(self) -> AgentConfig:
-        if self.skills and (self.occupation != "barista" or self.workplace != "corner_cafe"):
-            raise ValueError("barista requires a barista at corner_cafe")
+        if self.skills and not self.workplace:
+            raise ValueError("A work skill requires a workplace")
+        if self.skill_references and not self.skills:
+            raise ValueError("References require a declared skill")
         return self
 
     @property
@@ -140,12 +138,12 @@ class AgentConfigLoader:
             raw = yaml.safe_load(file) or {}
 
         config = AgentConfig.model_validate(raw)
-        if "barista" in config.skills:
-            directory = path.parent / "skills/barista"
-            for name in ("SKILL.md", "menu.md"):
+        for skill in config.skills:
+            directory = path.parent / "skills" / skill
+            for name in ["SKILL.md", *(f"{ref}.md" for ref in config.skill_references)]:
                 resource = directory / name
                 if not resource.is_file() or resource.resolve() != resource.absolute():
-                    raise ValueError(f"Invalid barista resource: {name}")
+                    raise ValueError(f"Invalid {skill} resource: {name}")
         config.root_dir = path.parent
         return config
 

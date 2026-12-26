@@ -138,6 +138,7 @@ def offline_backend(offline_settings, monkeypatch, provider, requests, lookups):
 
 @pytest.mark.parametrize("mode", ["inline", "isolated"])
 @pytest.mark.parametrize("provider", ["langgraph", "claude_sdk"])
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch, mode, provider):
     run, truman, alice = cafe
     requests, lookups, decisions, intents = [], [], [], []
@@ -256,6 +257,7 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
     assert lookups == ([True] * 4 if provider == "claude_sdk" else [True])
 
 
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_seeded_encounters_and_activities_are_run_independent(db_session, offline_settings):
     schedules = []
     durations = []

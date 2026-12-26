@@ -53,10 +53,10 @@ async def test_parallel_snapshots_use_archived_prompts_agents_and_world(tmp_path
             assert registry.get_bio("chen") == expected
             assert load_world_config("campus_world")["marker"] == expected
             assert build_system_prompt() == expected
-            legacy = SimulationRun()
-            with frozen_run(legacy):
-                assert snapshot_summary(legacy) == {"status": "legacy"}
-                assert effective_root(tmp_path) == tmp_path
+            missing = SimulationRun()
+            assert snapshot_summary(missing) == {"status": "invalid"}
+            with pytest.raises(RunSnapshotError), frozen_run(missing):
+                pass
             assert build_system_prompt() == expected
         assert effective_root(tmp_path) == tmp_path
 
@@ -80,7 +80,12 @@ async def test_new_run_persists_seed_and_refuses_corrupt_resume(client, db_sessi
         assert (root / "scenarios/narrative_world/activities.yml").is_file()
         assert (root / "scenarios/narrative_world/rules.yml").is_file()
         assert (root / "scenarios/narrative_world/director_prompt.md").is_file()
-    run.metadata_json = {**run.metadata_json, "run_snapshot": {"digest": "broken"}}
+    run.metadata_json = {}
+    await db_session.commit()
+    assert (await client.post(f"/api/runs/{run_id}/start")).status_code == 409
+    assert (await client.get(f"/api/runs/{run_id}/world")).status_code == 409
+    assert (await client.post(f"/api/runs/{run_id}/tick")).status_code == 409
+    run.metadata_json = {"run_snapshot": {"digest": "broken"}}
     await db_session.commit()
     assert snapshot_summary(run) == {"status": "invalid"}
     with pytest.raises(RunSnapshotError), frozen_run(run):

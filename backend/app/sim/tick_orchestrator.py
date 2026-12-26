@@ -452,8 +452,8 @@ class TickOrchestrator:
         )
         inject_profile_fields_into_context(world_ctx, profile)
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
-            if getattr(self.scenario, "scenario_id", None) == "narrative_world":
-                world_ctx["recent_memories"] = runtime_ctx.memory_cache.recent(6)
+            if recent := runtime_ctx.memory_cache.recent(6):
+                world_ctx["recent_memories"] = recent
             if runtime_ctx.memory_cache.growth:
                 world_ctx["growth"] = runtime_ctx.memory_cache.growth
             runtime_ctx.memory_cache.decision_tools = None

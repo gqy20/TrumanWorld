@@ -18,7 +18,7 @@ def test_agent_config_loader_reads_template_config():
     assert config.id == "demo_agent"
     assert config.name == "Demo Agent"
     assert config.world_role == "cast"
-    assert config.capabilities.dialogue is True
+    assert config.skills == []
     assert config.model.max_turns == 8
 
 
@@ -59,9 +59,6 @@ def test_agent_registry_lists_configs_and_renders_prompt(tmp_path: Path):
                 "home: apartment_a",
                 "personality:",
                 "  openness: 0.7",
-                "capabilities:",
-                "  dialogue: true",
-                "  reflection: true",
                 "model:",
                 "  max_turns: 8",
                 "  max_budget_usd: 1.0",
@@ -78,7 +75,7 @@ def test_agent_registry_lists_configs_and_renders_prompt(tmp_path: Path):
 
     assert len(configs) == 1
     assert configs[0].id == "alice"
-    assert configs[0].world_role == "cast"
+    assert configs[0].world_role == "resident"
     assert prompt is not None
     assert '"tick": 3' in prompt
 

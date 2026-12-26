@@ -20,7 +20,7 @@ from app.infra.settings import Settings
 if TYPE_CHECKING:
     from claude_agent_sdk import ClaudeAgentOptions
 
-    from app.agent.runtime import RuntimeContext, RuntimeInvocation
+    from app.cognition.types import BackendExecutionContext, AgentActionInvocation
     from app.cognition.claude.connection_pool import AgentConnectionPool
     from app.sim.types import RuntimeWorldContext
 
@@ -38,7 +38,7 @@ class AgentDecisionProvider(ABC):
     async def decide(
         self,
         invocation: Any,
-        runtime_ctx: RuntimeContext | None = None,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
         raise NotImplementedError
 
@@ -73,7 +73,7 @@ class HeuristicDecisionProvider(AgentDecisionProvider):
     async def decide(
         self,
         invocation: Any,
-        runtime_ctx: RuntimeContext | None = None,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
         world = invocation.context.get("world", {})
         goal = world.get("current_goal")
@@ -123,15 +123,18 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         self._pool = connection_pool
 
     @staticmethod
-    def _get_pool_key(invocation: RuntimeInvocation) -> str:
-        if invocation.run_id:
-            return f"{invocation.run_id}:{invocation.agent_id}"
+    def _get_pool_key(
+        invocation: AgentActionInvocation, runtime_ctx: BackendExecutionContext | None
+    ) -> str:
+        run_id = runtime_ctx.run_id if runtime_ctx and runtime_ctx.run_id else invocation.run_id
+        if run_id:
+            return f"{run_id}:{invocation.agent_id}"
         return invocation.agent_id
 
     def _build_sdk_options(
         self,
-        invocation: RuntimeInvocation,
-        runtime_ctx: RuntimeContext | None = None,
+        invocation: AgentActionInvocation,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> ClaudeAgentOptions:
         budget = (
             invocation.max_budget_usd
@@ -140,7 +143,7 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         )
 
         session_id = invocation.session_id
-        pool_key = self._get_pool_key(invocation)
+        pool_key = self._get_pool_key(invocation, runtime_ctx)
         if not session_id and self._pool:
             session_id = self._pool.get_session_id(pool_key)
             if session_id:
@@ -178,10 +181,10 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
 
     async def decide(
         self,
-        invocation: RuntimeInvocation,
-        runtime_ctx: RuntimeContext | None = None,
+        invocation: AgentActionInvocation,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
-        pool_key = self._get_pool_key(invocation)
+        pool_key = self._get_pool_key(invocation, runtime_ctx)
         # A warmed client cannot replace its MCP server with this decision's snapshot.
         if not _decision_tools(runtime_ctx) and self._pool and self._pool.is_warmed_up(pool_key):
             logger.debug(f"Using POOLED connection for pool_key: {pool_key}")
@@ -192,8 +195,8 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
 
     async def _decide_with_pool(
         self,
-        invocation: RuntimeInvocation,
-        runtime_ctx: RuntimeContext | None = None,
+        invocation: AgentActionInvocation,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
         max_attempts = self.max_retries + 1
         last_exc: Exception | None = None
@@ -239,14 +242,14 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
 
     async def _decide_with_pool_once(
         self,
-        invocation: RuntimeInvocation,
-        runtime_ctx: RuntimeContext | None = None,
+        invocation: AgentActionInvocation,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
         from claude_agent_sdk import AssistantMessage, ResultMessage
 
         result_decision: RuntimeDecision | None = None
         captured_session_id: str | None = None
-        pool_key = self._get_pool_key(invocation)
+        pool_key = self._get_pool_key(invocation, runtime_ctx)
         had_error = False
 
         client = await self._pool.acquire(pool_key)
@@ -300,8 +303,8 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
 
     async def _decide_with_query(
         self,
-        invocation: RuntimeInvocation,
-        runtime_ctx: RuntimeContext | None = None,
+        invocation: AgentActionInvocation,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
         if shutil.which("claude") is None:
             raise UpstreamApiUnavailableError(
@@ -366,10 +369,10 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
 
     async def _query_internal(
         self,
-        invocation: RuntimeInvocation,
+        invocation: AgentActionInvocation,
         full_prompt: str,
         options: ClaudeAgentOptions,
-        runtime_ctx: RuntimeContext | None = None,
+        runtime_ctx: BackendExecutionContext | None = None,
     ) -> RuntimeDecision:
         result_decision: RuntimeDecision | None = None
         captured_session_id: str | None = None

@@ -131,6 +131,7 @@ async def test_get_world_snapshot_projects_active_conversation_for_godot(client,
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_get_world_snapshot_keeps_in_transit_agent_outside_location_occupants(
     client,
     db_session,

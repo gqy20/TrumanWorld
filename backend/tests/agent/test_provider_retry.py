@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import pytest
-from app.agent.runtime import RuntimeInvocation
+from app.cognition.types import AgentActionInvocation
 import app.cognition.claude.decision_provider as provider_module
 from app.cognition.claude.decision_provider import ClaudeSDKDecisionProvider
 from app.infra.settings import get_settings
@@ -23,8 +23,8 @@ from claude_agent_sdk import ResultMessage  # noqa: F401  (测试构造结果消
 # ---------------------------------------------------------------------------
 
 
-def _make_invocation() -> RuntimeInvocation:
-    return RuntimeInvocation(
+def _make_invocation() -> AgentActionInvocation:
+    return AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="What should Alice do?",

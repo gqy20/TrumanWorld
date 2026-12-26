@@ -129,6 +129,7 @@ async def test_join_does_not_replay_previous_speech_in_summary(db_session):
 
 @pytest.mark.parametrize("isolated", [False, True])
 @pytest.mark.parametrize("visibility", ["private", "public"])
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_only_public_speech_creates_bystander_memory(db_session, isolated, visibility):
     run = make_run("audience", current_tick=41, scenario_type="narrative_world")
     cafe = make_location("cafe", run_id=run.id)

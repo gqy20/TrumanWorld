@@ -11,7 +11,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.agent.registry import AgentRegistry
-from app.agent.runtime import AgentRuntime, RuntimeInvocation
+from app.agent.runtime import AgentRuntime
+from app.cognition.types import AgentActionInvocation
 from app.cognition.claude.decision_provider import AgentDecisionProvider
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
@@ -33,7 +34,7 @@ pytestmark = pytest.mark.integration
 
 
 class TokenProvider(AgentDecisionProvider):
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         if runtime_ctx and runtime_ctx.on_llm_call:
             runtime_ctx.on_llm_call(
                 agent_id=invocation.agent_id,

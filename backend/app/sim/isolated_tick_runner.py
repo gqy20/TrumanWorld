@@ -63,10 +63,10 @@ class IsolatedTickRunner:
             if run is None:
                 msg = f"Run not found: {run_id}"
                 raise ValueError(msg)
-            if scope.enter_context(frozen_run(run)) is not None:
-                self.agent_runtime.registry = AgentRegistry(
-                    resolve_agents_root_for_scenario(run.scenario_type)
-                )
+            scope.enter_context(frozen_run(run))
+            self.agent_runtime.registry = AgentRegistry(
+                resolve_agents_root_for_scenario(run.scenario_type)
+            )
             scenario = create_scenario(run.scenario_type, read_session)
             scenario.configure_runtime(self.agent_runtime)
             loaded = await load_tick_data(

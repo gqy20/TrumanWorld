@@ -6,7 +6,8 @@ including session ID handling, resumption, and connection pool integration.
 
 import pytest
 
-from app.agent.runtime import RuntimeContext, RuntimeInvocation
+from app.agent.runtime import RuntimeContext
+from app.cognition.types import AgentActionInvocation
 import app.cognition.claude.decision_provider as provider_module
 from app.cognition.claude.decision_provider import ClaudeSDKDecisionProvider
 from app.infra.settings import get_settings
@@ -48,7 +49,7 @@ async def test_sdk_returns_session_id_in_result_message(monkeypatch: pytest.Monk
     monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -66,11 +67,11 @@ async def test_sdk_returns_session_id_in_result_message(monkeypatch: pytest.Monk
 
 @pytest.mark.asyncio
 async def test_runtime_invocation_can_carry_session_id():
-    """验证 RuntimeInvocation 可以携带 session_id。
+    """验证 AgentActionInvocation 可以携带 session_id。
 
     这是 session 传递的基础设施。
     """
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -116,7 +117,7 @@ async def test_claude_provider_passes_resume_option_when_session_provided(
     provider = ClaudeSDKDecisionProvider(get_settings())
 
     # 使用带有 session_id 的 invocation
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -166,7 +167,7 @@ async def test_claude_provider_no_resume_when_no_session(monkeypatch: pytest.Mon
     provider = ClaudeSDKDecisionProvider(get_settings())
 
     # 没有 session_id 的 invocation（首次调用）
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -230,7 +231,7 @@ async def test_session_continuity_across_multiple_ticks(monkeypatch: pytest.Monk
     provider = ClaudeSDKDecisionProvider(get_settings())
 
     # Tick 1: 首次调用
-    invocation1 = RuntimeInvocation(
+    invocation1 = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="Tick 1: 你刚起床",
@@ -243,7 +244,7 @@ async def test_session_continuity_across_multiple_ticks(monkeypatch: pytest.Monk
 
     # Tick 2: 使用 Tick 1 的 session 恢复
     session_from_tick1 = captured_session_ids[0]
-    invocation2 = RuntimeInvocation(
+    invocation2 = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="Tick 2: 现在是上午",
@@ -290,7 +291,7 @@ async def test_provider_auto_resumes_from_pool_session(monkeypatch: pytest.Monke
     provider = ClaudeSDKDecisionProvider(settings, connection_pool=pool)
 
     # 创建不含 session_id 的 invocation
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -356,7 +357,7 @@ async def test_claude_provider_triggers_on_llm_call_callback_with_usage(
 
     runtime_ctx = RuntimeContext(on_llm_call=on_llm_call)
     provider = ClaudeSDKDecisionProvider(get_settings())
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -403,7 +404,7 @@ async def test_claude_provider_does_not_call_callback_when_no_runtime_ctx(
     monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",

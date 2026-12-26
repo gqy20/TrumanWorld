@@ -51,19 +51,20 @@ async def state(engine, run_id):
 
 
 @pytest.mark.parametrize("failed", ["manual", "scheduled"])
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_tick_failure_retry_and_resume_match_other_path(
     db_session, tmp_path, monkeypatch, failed
 ):
     engine = db_session.bind
     other = "manual" if failed == "scheduled" else "scheduled"
     for run_id in (failed, other):
-        run = await create_clock_run(
+        await create_clock_run(
             db_session,
             run_id=run_id,
             include_agent=True,
             world_start_time="2026-03-02T11:00:00+00:00",
+            world_seed=123,
         )
-        run.world_seed = 123
         agent = await db_session.get(Agent, f"{run_id}-agent")
         agent.current_plan = {"morning": "work"}
         await db_session.commit()
@@ -101,6 +102,7 @@ async def test_tick_failure_retry_and_resume_match_other_path(
 
 
 @pytest.mark.parametrize("scheduled", [True, False])
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_manual_and_scheduled_ticks_exclude_each_other_and_release_after_timeout(
     db_session, tmp_path, monkeypatch, scheduled
 ):
@@ -141,6 +143,7 @@ async def test_manual_and_scheduled_ticks_exclude_each_other_and_release_after_t
     ]
 
 
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_manual_request_preloaded_before_scheduler_reloads_committed_tick(
     db_session, tmp_path
 ):

@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.runtime import RuntimeInvocation
+from app.cognition.types import AgentActionInvocation
 from app.cognition.claude.decision_provider import AgentDecisionProvider
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
@@ -18,11 +18,11 @@ from .test_service import MixedOutcomeDecisionProvider
 class TokenCapturingDecisionProvider(AgentDecisionProvider):
     def __init__(self, usage: dict | None = None, cost: float = 0.01) -> None:
         self.captured_ctx: list = []
-        self.captured_invocations: list[RuntimeInvocation] = []
+        self.captured_invocations: list[AgentActionInvocation] = []
         self._usage = usage or {"input_tokens": 100, "output_tokens": 200}
         self._cost = cost
 
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         self.captured_ctx.append(runtime_ctx)
         self.captured_invocations.append(invocation)
         if runtime_ctx and runtime_ctx.on_llm_call:
@@ -42,7 +42,7 @@ class FixedTalkDecisionProvider(TokenCapturingDecisionProvider):
         self._message = message
         self._target_agent_id = target_agent_id
 
-    async def decide(self, invocation: RuntimeInvocation, runtime_ctx=None):
+    async def decide(self, invocation: AgentActionInvocation, runtime_ctx=None):
         await super().decide(invocation, runtime_ctx=runtime_ctx)
         return RuntimeDecision(
             action_type="talk",
@@ -52,6 +52,7 @@ class FixedTalkDecisionProvider(TokenCapturingDecisionProvider):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_with_separate_sessions(db_session, tmp_path):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-isolated-1"
@@ -89,6 +90,7 @@ async def test_run_tick_isolated_with_separate_sessions(db_session, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_persists_movement_until_arrival_tick(tmp_path):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-isolated-transit"
@@ -141,6 +143,7 @@ async def test_run_tick_isolated_persists_movement_until_arrival_tick(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_skips_sleep_hours_and_persists_advanced_tick(db_session, tmp_path):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-isolated-sleep-skip"
@@ -188,10 +191,11 @@ async def test_run_tick_isolated_skips_sleep_hours_and_persists_advanced_tick(db
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_persists_llm_calls(db_session, tmp_path):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-llm-persist-1"
-    agent_config_id = "alice-llm"
+    agent_config_id = "alice"
     async with AsyncSession(engine, expire_on_commit=False) as session:
         run = make_run(run_id, name="llm-persist")
         loc = make_location("loc-llm-1", run_id=run_id, name="Home", location_type="home")
@@ -204,8 +208,6 @@ async def test_run_tick_isolated_persists_llm_calls(db_session, tmp_path):
         )
         session.add_all([run, loc, agent])
         await session.commit()
-
-    write_agent_config(tmp_path, agent_config_id, name="Alice", home="loc-llm-1")
 
     provider = TokenCapturingDecisionProvider(
         usage={"input_tokens": 111, "output_tokens": 222, "cache_read_input_tokens": 33},
@@ -227,11 +229,12 @@ async def test_run_tick_isolated_persists_llm_calls(db_session, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_uses_planner_result_in_agent_context(tmp_path, monkeypatch):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-isolated-planner-result"
     agent_id = "agent-isolated-planner-result"
-    config_id = "alice-planner-result"
+    config_id = "alice"
     async with AsyncSession(engine, expire_on_commit=False) as session:
         run = make_run(run_id, name="isolated-planner-result", current_tick=1)
         home = make_location("loc-isolated-planner-result", run_id=run_id, name="Home")
@@ -246,7 +249,6 @@ async def test_run_tick_isolated_uses_planner_result_in_agent_context(tmp_path, 
         session.add_all([run, home, agent])
         await session.commit()
 
-    write_agent_config(tmp_path, config_id, name="Alice", home="loc-isolated-planner-result")
     provider = TokenCapturingDecisionProvider()
     service = build_scheduler_service(tmp_path, HeuristicAgentBackend(provider))
     new_plan = {"morning": "read", "daytime": "work", "evening": "walk"}
@@ -266,6 +268,7 @@ async def test_run_tick_isolated_uses_planner_result_in_agent_context(tmp_path, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_advances_when_one_agent_falls_back(tmp_path):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-isolated-fallback-1"
@@ -287,7 +290,7 @@ async def test_run_tick_isolated_advances_when_one_agent_falls_back(tmp_path):
             run_id=run_id,
             name="Alice",
             personality={},
-            profile={"agent_config_id": "agent-fallback-ok-iso", "world_role": "cast"},
+            profile={"agent_config_id": "alice", "world_role": "cast"},
             status={},
             current_plan={},
         )
@@ -297,7 +300,7 @@ async def test_run_tick_isolated_advances_when_one_agent_falls_back(tmp_path):
             "agent-fallback-bad-iso",
             run_id=run_id,
             name="Bob",
-            profile={"agent_config_id": "agent-fallback-bad-iso", "world_role": "cast"},
+            profile={"agent_config_id": "bob", "world_role": "cast"},
         )
         bad_agent.home_location_id = home.id
         bad_agent.current_location_id = office.id
@@ -305,14 +308,8 @@ async def test_run_tick_isolated_advances_when_one_agent_falls_back(tmp_path):
         await session.commit()
 
     try:
-        for agent_id, name in (
-            ("agent-fallback-ok-iso", "Alice"),
-            ("agent-fallback-bad-iso", "Bob"),
-        ):
-            write_agent_config(tmp_path, agent_id, name=name, home="loc-home-fb")
-
         provider = MixedOutcomeDecisionProvider(
-            failing_agent_ids={"agent-fallback-bad-iso"},
+            failing_agent_ids={"bob"},
             success_action="work",
         )
         service = build_scheduler_service(tmp_path, HeuristicAgentBackend(provider))
@@ -337,6 +334,7 @@ async def test_run_tick_isolated_advances_when_one_agent_falls_back(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_reuses_conversation_id_across_adjacent_ticks(tmp_path):
     engine = await create_isolated_sqlite_engine()
     run_id = "run-isolated-conversation-continuity"
@@ -414,6 +412,7 @@ async def test_run_tick_isolated_reuses_conversation_id_across_adjacent_ticks(tm
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_persists_scenario_state_without_director_activity(tmp_path):
     """无导演计划/指令结果的 tick，scenario state update（mental_state）也必须提交。
 

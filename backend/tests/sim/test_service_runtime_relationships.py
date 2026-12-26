@@ -16,6 +16,7 @@ from tests.factories import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_simulation_service_updates_relationships_from_talk_events(db_session):
     run, plaza, (alice, bob) = make_run_with_location_agents(
         "run-service-5",

@@ -2,25 +2,23 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from yaml import YAMLError
 from mcp.types import Tool
 from pydantic import BaseModel, ConfigDict
 
-from app.agent.config_loader import AgentConfigLoader
+from app.agent.config_loader import AgentConfigLoader, ResourceId
 from app.agent.memory_cache import MemoryCache, Recall
-from app.infra.settings import get_settings
 
 
 class LoadSkill(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    skill_id: Literal["barista"]
+    skill_id: ResourceId
 
 
 class ReadReference(LoadSkill):
-    reference_id: Literal["menu"]
+    reference_id: ResourceId
 
 
 _RECALL = Tool(
@@ -40,23 +38,27 @@ _REFERENCE = Tool(
 )
 
 
-def _barista_directory(run_id: str, occupation: str, location_id: str) -> Path | None:
-    from app.scenario.bundle_registry import load_world_config_for_scenario
-    from app.scenario.run_snapshot import effective_root
+def _work_skill(scenario_id, agent_id, run_id, occupation, location_id):
+    from app.scenario.bundle_registry import get_scenario_bundle, load_world_config_for_scenario
 
-    root = effective_root(get_settings().project_root).resolve()
-    directory = root / "scenarios/narrative_world/agents/alice"
-    config_path = directory / "agent.yml"
-    if config_path.resolve() != config_path:
+    if not agent_id.startswith(f"{run_id}-"):
         return None
-    config = AgentConfigLoader().load(config_path)
-    if config.id != "alice" or "barista" not in config.skills:
+    bundle = get_scenario_bundle(scenario_id)
+    if not bundle or bundle.manifest.id != scenario_id:
         return None
-    world = load_world_config_for_scenario("narrative_world")
+    key = agent_id.removeprefix(f"{run_id}-")
+    root = bundle.agents_root.resolve()
+    path = root / key / "agent.yml"
+    if not key or path.parent.parent != root or path.resolve() != path or not path.is_file():
+        return None
+    config = AgentConfigLoader().load(path)
+    if config.id != key or not config.skills:
+        return None
+    world = load_world_config_for_scenario(scenario_id)
     title = world.get("occupation_names", {}).get(config.occupation, config.occupation)
     workplace = world.get("location_id_map", {}).get(config.workplace, config.workplace)
     if occupation in (config.occupation, title) and location_id == f"{run_id}-{workplace}":
-        return directory / "skills/barista"
+        return config
     return None
 
 
@@ -77,24 +79,26 @@ class DecisionTools:
         self.trace: list[dict[str, Any]] = []
         self._remaining = budget
         self._loaded = False
-        self._directory = None
-        if (
-            scenario_id == "narrative_world"
-            and run_id
-            and agent_id in {"alice", f"{run_id}-alice"}
-            and task == "work"
-        ):
+        self._config = None
+        if scenario_id and run_id and task == "work":
             try:
-                self._directory = _barista_directory(run_id, occupation, location_id)
+                self._config = _work_skill(scenario_id, agent_id, run_id, occupation, location_id)
             except (ValueError, OSError, RuntimeError, YAMLError):
                 self._record("load_skill", "unavailable")
 
     def definitions(self) -> list[Tool]:
-        return [_RECALL, _SKILL, _REFERENCE] if self._directory else [_RECALL]
+        if not self._config:
+            return [_RECALL]
+        return [_RECALL, _SKILL, _REFERENCE] if self._config.skill_references else [_RECALL, _SKILL]
 
     def skills(self) -> list[dict[str, str]]:
-        if self._directory:
-            return [{"id": "barista", "description": "咖啡馆接待、确认饮品和偏好"}]
+        if self._config:
+            return [
+                {
+                    "id": self._config.skills[0],
+                    "description": self._config.work_description or self._config.occupation,
+                }
+            ]
         return []
 
     def _record(self, name: str, status: str, result: str = "") -> str:
@@ -119,14 +123,20 @@ class DecisionTools:
                 self.trace[-1]["matched_ids"] = [m["id"] for m in matches if m.get("id")]
                 return output
             else:
-                if name == "load_skill":
-                    LoadSkill.model_validate(arguments)
-                    path = self._directory / "SKILL.md"
-                else:
-                    ReadReference.model_validate(arguments)
-                    if not self._loaded:
+                request = (LoadSkill if name == "load_skill" else ReadReference).model_validate(
+                    arguments
+                )
+                if request.skill_id not in self._config.skills:
+                    return self._record(name, "denied")
+                directory = self._config.root_dir / "skills" / request.skill_id
+                path = directory / "SKILL.md"
+                if isinstance(request, ReadReference):
+                    if (
+                        not self._loaded
+                        or request.reference_id not in self._config.skill_references
+                    ):
                         return self._record(name, "denied")
-                    path = self._directory / "menu.md"
+                    path = directory / f"{request.reference_id}.md"
                 if path.resolve() != path:
                     return self._record(name, "denied")
                 with path.open(encoding="utf-8") as stream:

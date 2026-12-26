@@ -36,22 +36,6 @@ def test_settings_support_langgraph_specific_model_config() -> None:
     assert settings.llm_base_url == "https://example.invalid/anthropic"
 
 
-def test_settings_backfill_langgraph_config_from_existing_anthropic_fields() -> None:
-    settings = Settings(
-        agent_backend="langgraph",
-        llm_provider="anthropic",
-        llm_model="agent-fallback-model",
-        llm_api_key="",
-        llm_base_url="",
-        anthropic_api_key="anthropic-key",
-        anthropic_base_url="https://anthropic-proxy.invalid",
-    )
-
-    assert settings.llm_model == "agent-fallback-model"
-    assert settings.llm_api_key == "anthropic-key"
-    assert settings.llm_base_url == "https://anthropic-proxy.invalid"
-
-
 def test_settings_default_llm_provider_is_anthropic() -> None:
     settings = Settings(agent_backend="langgraph")
 
@@ -79,39 +63,21 @@ def test_settings_support_openai_llm_provider() -> None:
     assert settings.llm_session_cache_enabled is True
 
 
-def test_settings_backfill_claude_sdk_fields_from_anthropic_llm_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("TRUMANWORLD_ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("TRUMANWORLD_ANTHROPIC_BASE_URL", raising=False)
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_sdk_receives_only_anthropic_credentials(provider):
+    from app.cognition.claude.sdk_options import build_sdk_env
 
     settings = Settings(
-        agent_backend="claude_sdk",
-        llm_provider="anthropic",
-        llm_model="claude-sonnet-test",
-        llm_api_key="anthropic-key",
-        llm_base_url="https://anthropic-proxy.invalid",
+        llm_provider=provider,
+        llm_api_key="provider-key",
+        llm_base_url="https://proxy.invalid",
+        claude_sdk_isolated_home_enabled=False,
     )
-
-    assert settings.llm_model == "claude-sonnet-test"
-    assert settings.anthropic_api_key == "anthropic-key"
-    assert settings.anthropic_base_url == "https://anthropic-proxy.invalid"
-
-
-def test_settings_do_not_backfill_claude_sdk_fields_from_openai_llm_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("TRUMANWORLD_ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("TRUMANWORLD_ANTHROPIC_BASE_URL", raising=False)
-
-    settings = Settings(
-        agent_backend="claude_sdk",
-        llm_provider="openai",
-        llm_model="gpt-4.1-mini",
-        llm_api_key="openai-key",
-        llm_base_url="https://example.invalid/v1",
-    )
-
-    assert settings.llm_model == "gpt-4.1-mini"
-    assert settings.anthropic_api_key is None
-    assert settings.anthropic_base_url is None
+    env = build_sdk_env(settings)
+    if provider == "anthropic":
+        assert env == {
+            "ANTHROPIC_API_KEY": "provider-key",
+            "ANTHROPIC_BASE_URL": "https://proxy.invalid",
+        }
+    else:
+        assert env == {}

@@ -16,7 +16,7 @@ from app.api.presenters.world import (
 from app.api.errors import api_error
 from app.api.services.world_snapshot_loader import load_world_snapshot_data
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
-from app.api.routes.runs import build_run_payload, get_required_run
+from app.api.routes.runs import build_run_payload, get_required_run, validate_run_configuration
 from app.api.schemas.simulation import (
     COMMON_RESPONSES,
     AgentSummaryResponse,
@@ -581,6 +581,7 @@ async def get_world_snapshot(
     if run is None:
         return await _load_world_snapshot(session, run_id)
     key = f"{world_snapshot_key(str(run_id))}:{run.current_tick}:{run.status}"
+    validate_run_configuration(run)
     with frozen_run(run):
         return await WORLD_READ_CACHE.get_or_load(
             key, lambda: _load_world_snapshot(session, run_id)

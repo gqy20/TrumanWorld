@@ -17,7 +17,7 @@ SPRITE_SOURCE ?=
 SPRITE_OUTPUT ?=
 LOGS_DIR := logs
 BACKEND_MYPY_TARGETS := app/api/errors.py app/api/auth.py app/infra/settings.py app/store
-BACKEND_TEST_ENV := TRUMANWORLD_ANTHROPIC_API_KEY=test-key
+BACKEND_TEST_ENV := TRUMANWORLD_LLM_API_KEY=test-key
 PRE_COMMIT := uv run --project $(BACKEND_DIR) pre-commit
 
 # 生成带时间戳的日志文件名

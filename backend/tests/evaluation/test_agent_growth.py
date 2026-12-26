@@ -205,6 +205,7 @@ def test_growth_migration_roundtrip():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("isolated", [False, True])
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_reactor_receives_only_own_growth_and_records_source_ids(
     db_session, monkeypatch, isolated
 ):

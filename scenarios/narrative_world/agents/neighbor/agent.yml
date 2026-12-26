@@ -9,11 +9,6 @@ home: bachelor_apt
 personality:
   agreeableness: 0.58
   openness: 0.66
-capabilities:
-  reflection: true
-  dialogue: true
-  mcp: false
-  subagents: false
 model:
   max_turns: 8
   max_budget_usd: 1.0

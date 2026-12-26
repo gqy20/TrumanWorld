@@ -80,16 +80,6 @@ class ContextBuilder:
             "scene_guidance": self._build_scene_guidance(agent.world_role, filtered_world),
         }
 
-    def build_planner_context(
-        self,
-        agent: AgentConfig,
-        world: dict[str, Any] | None = None,
-        memory: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        context = self.build_base_context(agent=agent, world=world, memory=memory)
-        context["task"] = "planner"
-        return context
-
     def build_reactor_context(
         self,
         agent: AgentConfig,
@@ -108,18 +98,6 @@ class ContextBuilder:
         context["task"] = "reactor"
         context["event"] = event or {}
         context["recent_events"] = recent_events or []
-        return context
-
-    def build_reflector_context(
-        self,
-        agent: AgentConfig,
-        world: dict[str, Any] | None = None,
-        memory: dict[str, Any] | None = None,
-        daily_summary: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        context = self.build_base_context(agent=agent, world=world, memory=memory)
-        context["task"] = "reflector"
-        context["daily_summary"] = daily_summary or {}
         return context
 
     def _filter_world_for_role(

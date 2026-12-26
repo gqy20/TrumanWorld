@@ -27,8 +27,6 @@ async def test_langgraph_backend_raises_when_model_is_unavailable() -> None:
             llm_model=None,
             llm_api_key=None,
             llm_base_url=None,
-            anthropic_api_key=None,
-            anthropic_base_url=None,
         )
     )
     invocation = AgentActionInvocation(
@@ -635,10 +633,8 @@ def test_langgraph_backend_builds_default_model_from_shared_env_fields() -> None
         agent_backend="langgraph",
         llm_provider="anthropic",
         llm_model="shared-agent-model",
-        llm_api_key="",
-        llm_base_url="",
-        anthropic_api_key="shared-anthropic-key",
-        anthropic_base_url="https://shared.invalid/anthropic",
+        llm_api_key="shared-anthropic-key",
+        llm_base_url="https://shared.invalid/anthropic",
     )
     captured: dict = {}
 

@@ -80,6 +80,7 @@ def test_skill_authorization_rechecked_on_call(changes):
     )
 
 
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_seeded_alice_has_skill_at_mapped_workplace(db_session):
     from app.scenario.run_snapshot import frozen_run
     from app.sim.service import SimulationService
@@ -181,3 +182,41 @@ def test_no_mcp_server_without_granted_tools():
     invocation = Mock(run_id="r", agent_id="alice", max_budget_usd=1, max_turns=4, session_id="s")
     options = provider._build_sdk_options(invocation, RuntimeContext(memory_cache=MemoryCache()))
     assert not options.mcp_servers
+
+
+def test_work_skill_is_driven_by_scenario_and_agent_config(tmp_path, monkeypatch):
+    bundle = tmp_path / "scenarios" / "library"
+    root = bundle / "agents" / "lin"
+    directory = root / "skills" / "catalogue"
+    directory.mkdir(parents=True)
+    (bundle / "scenario.yml").write_text(
+        "id: library\nname: Library\nversion: 1\nadapter: bundle_world\ndefault: true\n",
+        encoding="utf-8",
+    )
+    (bundle / "world.yml").write_text(
+        "occupation_names: {librarian: Archivist}\nlocation_id_map: {desk: counter}\n",
+        encoding="utf-8",
+    )
+    (root / "agent.yml").write_text(
+        "id: lin\nname: Lin\nhome: desk\noccupation: librarian\nworkplace: desk\nskills: [catalogue]\nskill_references: [shelf]\n",
+        encoding="utf-8",
+    )
+    (directory / "SKILL.md").write_text("Find a book", encoding="utf-8")
+    (directory / "shelf.md").write_text("Fiction", encoding="utf-8")
+    monkeypatch.setattr(get_settings(), "project_root", tmp_path)
+    tools = DecisionTools(
+        MemoryCache(),
+        run_id="r",
+        agent_id="r-lin",
+        scenario_id="library",
+        location_id="r-counter",
+        occupation="Archivist",
+        task="work",
+    )
+    assert tools.skills() == [{"id": "catalogue", "description": "librarian"}]
+    assert tools.call("load_skill", {"skill_id": "barista"}) == "error:denied"
+    assert tools.call("load_skill", {"skill_id": "catalogue"}) == "Find a book"
+    assert (
+        tools.call("read_reference", {"skill_id": "catalogue", "reference_id": "shelf"})
+        == "Fiction"
+    )

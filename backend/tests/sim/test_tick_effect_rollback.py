@@ -21,6 +21,7 @@ class FailingScenario(FakeScenario):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_persist_rolls_back_events_when_followup_persistence_fails(db_session, monkeypatch):
     run = SimulationRun(
         id="run-writer-atomic",
@@ -86,6 +87,7 @@ async def test_persist_rolls_back_events_when_followup_persistence_fails(db_sess
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_persist_rolls_back_event_memory_and_relationship_when_scenario_update_fails(
     db_session,
     monkeypatch,

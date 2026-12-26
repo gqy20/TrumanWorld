@@ -12,19 +12,6 @@ from app.cognition.types import (
 )
 
 
-class _InvocationAdapter:
-    def __init__(self, invocation: AgentActionInvocation, run_id: str | None) -> None:
-        self.agent_id = invocation.agent_id
-        self.prompt = invocation.prompt
-        self.context = invocation.context
-        self.max_turns = invocation.max_turns
-        self.max_budget_usd = invocation.max_budget_usd
-        self.allowed_actions = invocation.allowed_actions
-        self.run_id = run_id
-        self.session_id = None
-        self.task = "reactor"
-
-
 class HeuristicAgentBackend:
     def __init__(self, provider: HeuristicDecisionProvider | None = None) -> None:
         self._provider = provider or HeuristicDecisionProvider()
@@ -38,8 +25,7 @@ class HeuristicAgentBackend:
         invocation: AgentActionInvocation,
         runtime_ctx: BackendExecutionContext | None = None,
     ) -> AgentDecisionResult:
-        adapted = _InvocationAdapter(invocation, runtime_ctx.run_id if runtime_ctx else None)
-        decision = await self._provider.decide(adapted, runtime_ctx=runtime_ctx)
+        decision = await self._provider.decide(invocation, runtime_ctx=runtime_ctx)
         return AgentDecisionResult(
             action_type=decision.action_type,
             target_location_id=decision.target_location_id,

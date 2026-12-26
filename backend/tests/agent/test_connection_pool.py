@@ -60,8 +60,8 @@ def fake_client_factory(monkeypatch: pytest.MonkeyPatch):
 def pool() -> AgentConnectionPool:
     settings = Settings(
         project_root="/tmp/trumanworld-test",
-        anthropic_api_key="test-key",
-        anthropic_base_url="https://example.invalid",
+        llm_api_key="test-key",
+        llm_base_url="https://example.invalid",
         llm_model="fake-model",
         agent_budget_usd=2.5,
     )

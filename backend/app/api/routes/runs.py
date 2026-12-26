@@ -82,7 +82,7 @@ def validate_run_configuration(run: SimulationRun) -> None:
     if snapshot_summary(run)["status"] == "invalid":
         raise api_error(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Restore the original run configuration or migrate it explicitly.",
+            detail="Missing or invalid run snapshot. Create a new run or restore its original snapshot.",
             code="RUN_CONFIGURATION_INVALID",
             context={"run_id": run.id},
         )
