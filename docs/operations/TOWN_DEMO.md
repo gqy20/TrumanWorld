@@ -218,6 +218,8 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 本机 P3.1 / P3.2 复验记录：编辑器 960 × 540 使用 `20261226T163325-033008Z`，1600 × 900 使用 `p3-desk02`。Win64 Development 1920 × 1080 导演截图为 `1a9d8473c06146c0bb49f75ea5d6c1b8`。这些是本地运行 ID，截图不入库。自动化调用 UMG 事件处理器，实体鼠标、触控和不同系统缩放比例仍需单独验收。
 
+跨工作树 Live 验收使用 UE `2667ce7` 和后端 `fc5903d`，本机运行 ID 为 `77f8aa13bf8440f4b7668672e5549d14`。执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --backend-root ../TrumanWorld-Agent/backend --duration 26 --verify-reconnect`。六名居民、七处地点正常加载，模拟两次 503 后从断线恢复，确认重发快照，自动镜头从日常活动切到对话，结束于 tick 3，无路线阻塞。此检查使用临时 SQLite 和启发式后端，不覆盖跨日转述的完整画面。
+
 ## 本机性能对照
 
 ### P2 多档负载与联调
