@@ -152,7 +152,11 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --studio-cast 
 
 桥接读取 `GET /api/runs/{id}/world`。控制台在世界信息面板的「导演干预」中操作，写保护启用时需先解锁。可选广场活动并邀请 Alice 和邻居，观察两人当前位置。也可以分别向咖啡馆发起 2 个时间步的关店或停电，核对事件和动作拒绝原因。
 
-`queued` 表示后端收到请求。是否到场、是否执行和结果是否成功要看后续世界状态及干预明细。邀请不保证两人交谈，停电规则不会自动关闭 UE 灯光。Live 的位置和动作由 Python 仿真决定，不能与编排同时运行。
+`queued` 表示后端收到请求。是否到场、是否执行和结果是否成功要看后续世界状态及干预明细。邀请不保证两人交谈。Live 的位置和动作由 Python 仿真决定，不能与编排同时运行。
+
+Live 加 `--director` 默认自动选镜。咖啡馆停电或关店优先切到店外，其次跟随对话和居民活动，无活动时回到全岛。按 1–7 或 Tab 手动接管，按 8 恢复自动跟踪。查看 `TW_AUTO_SHOT` 可核对时步、镜头和选镜原因。当前跟踪最新快照，轮询间隔内开始又结束的事件可能不会入镜。
+
+咖啡馆停电会熄灭店内和附近的局部灯，复电后按当前时段恢复。环境光仍然保留。用 `--view Cafe` 固定机位观察，检查 `TW_CAFE_POWER` 和 `TW_INTERIOR_POWER`。其他地点尚未接入分区照明。
 
 ### 7. 打包并验收
 
@@ -170,32 +174,35 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 Invoke-TownTool tools/unreal/package_demo.py launch --story
 Invoke-TownTool tools/unreal/package_demo.py launch --director --hour 18
 Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --director
+Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --view Cafe --duration 32
 Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 20
 ```
 
 `--story` 默认播放 600 秒并自动退出，接受 1 至 3600 秒。加速仅用于检查流程，无法代表正常节奏和动作质量。`--verify-story` 离屏运行，检查 `TW_DEMO_DONE`。`--capture` 与 `--duration` 分别输出快照和 Live 截图。自定义 `--scene` 要传经投影的 `scene.json`，原始 API 世界响应应交给 `ue.py snapshot --fixture` 处理。
 
-固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe 和 Office。固定镜头不与导演、脚本或 Live 混用。Live 面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
+固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe 和 Office。固定镜头可以与 Live 配合，和导演、脚本互斥。Live 导演面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
 
 ## 本机性能对照
 
-使用 RTX 4060 Laptop GPU、D3D12 SM5，在 UE 编辑器的独立游戏进程中运行 `uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island`。同一日间机位、1920 × 1080、六人、360 个采样帧。两次运行均通过海面颜色检查。数据覆盖整批场景和光照变化，无法单独归因到某个资产。
+使用 RTX 4060 Laptop GPU、D3D12 SM5，在 UE 编辑器的独立游戏进程中运行 `uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island`。同一日间机位、1920 × 1080、六人、360 个采样帧。表中三次采样均通过海面颜色检查。重编水面材质后若首轮仍显示灰色，等待着色器编译完成后复测，保留失败截图。数据覆盖整批场景和光照变化，无法单独归因到某个资产。
 
-| 指标 | 升级前 | 60 件模型导入后 |
-|---|---:|---:|
-| 帧时间中位数 / P95 | 7.02 / 8.44 ms | 7.51 / 8.94 ms |
-| GPU 中位数 / P95 | 6.61 / 7.74 ms | 7.11 / 8.25 ms |
-| 每帧绘制调用中位数 | 595 | 806 |
-| 图元中位数 | 1,343,426 | 2,176,694 |
-| 纹理内存中位数 | 338.39 MiB | 373.75 MiB |
+| 指标 | 升级前 | 60 件模型导入后 | 角色、室内与光照调整后 |
+|---|---:|---:|---:|
+| 帧时间中位数 / P95 | 7.02 / 8.44 ms | 7.51 / 8.94 ms | 7.65 / 10.22 ms |
+| GPU 中位数 / P95 | 6.61 / 7.74 ms | 7.11 / 8.25 ms | 7.22 / 8.47 ms |
+| 每帧绘制调用中位数 | 595 | 806 | 806 |
+| 图元中位数 | 1,343,426 | 2,176,694 | 2,176,694 |
+| 纹理内存中位数 | 338.39 MiB | 373.75 MiB | 373.75 MiB |
 
-原始记录位于本机 `Saved/Automation/runs` 下的 `20261226T073014-606340Z` 与 `20261226T085535-230000Z`。每个目录均含 `town.json`、`baseline.csv` 和 `baseline.png`。这些数字不能外推到更多居民、其他机器或打包版的所有机位。
+原始记录位于本机 `Saved/Automation/runs` 下的 `20261226T073014-606340Z`、`20261226T085535-230000Z` 和 `20261226T091950-818147Z`。每个目录均含 `town.json`、`baseline.csv` 和 `baseline.png`。这些数字不能外推到更多居民、其他机器或打包版的所有机位。
 
 ## Win64 测试包验收
 
 - 2026-12-26，最终包的离线场景和 Live 清单均核对过 60 件新模型，另复用 5 件咖啡馆道具。打包进程的 23 幕加速播放完整结束，输出 900 帧，预览为 1280 × 720、30 fps、30 秒、无声。未按默认 600 秒全程计时验收。
-- 打包版固定镜头覆盖正午全岛、夜间全岛、海岸和后街。隔离 SQLite 和 heuristic 后端的 24 秒 Live 测试，从 tick 32 接收到 43，六位居民保持在线。Live 取最新状态，启动期间跨过了 33、34 两个时步。
-- 本机打包版证据位于 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs` 下。脚本目录为 `20261226T085819-519092Z`，Live 目录为 `2519cfe525c64ba99cd2daa2fef79c20`。未在其他机器进行冷启动安装测试。
+- 本机打包版证据位于 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs`。脚本目录为 `20261226T092234-336637Z`，六名居民均识别到 30 个手指关节和头部骨骼。握姿由动作驱动，口型按说话状态变化，尚无逐指碰撞或音素同步。未在其他机器进行冷启动安装测试。
+- 隔离 SQLite 和 heuristic 后端下，Live 导演测试 `36cf7fae96bb4e9794b6f131a075d5c5` 在 tick 45 选中咖啡馆停电，tick 51 复电后切换到 Bob 的对话。测试结束后暂停请求遭遇 SQLite 写锁。对临时库做完整性检查并启用 WAL 后，固定机位测试 `0fbf8a8f97c245afb2c95536344ca3c4` 在 tick 60 关闭店内三盏灯，tick 66 恢复。项目默认数据库配置不变。
+
+- 打包版对照正午、傍晚和夜间全岛以及早上海岸。夜间远海高光仍有重复波纹。按固定机位比较时注意区分局部照明和环境光。
 
 ## 排查顺序
 

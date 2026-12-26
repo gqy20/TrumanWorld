@@ -58,6 +58,6 @@ $intent = if ($event -eq 'shutdown') {
 }
 ```
 
-每次 actions 都推进一个 tick，无需另调用 tick。前两次关店拦截 Truman 前往咖啡馆，返回 location_closed。停电拦截店内 Alice 工作，返回 power_outage_restriction，并在 world.recent_events 公开 director_power_outage 消息。第三次动作恢复。此处验证模拟规则与消息，未联动 UE 灯光。
+每次 actions 都推进一个 tick，无需另调用 tick。前两次关店拦截 Truman 前往咖啡馆，返回 location_closed。停电拦截店内 Alice 工作，返回 power_outage_restriction，并在 world.recent_events 公开 director_power_outage 消息。第三次动作恢复。世界快照在效果生效期间公开地点的 power_outage 和 closed_by_director 标记。[UE Live](TOWN_DEMO.md) 据此切换咖啡馆镜头和局部照明，关店本身不触发断电。
 
 在 backend 目录可用 `uv run --no-sync pytest tests/api/test_demo_interventions.py -q` 复查。
