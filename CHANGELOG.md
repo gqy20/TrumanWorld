@@ -86,6 +86,7 @@
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
+- 合并前后端依赖和 CI 更新。前端同步升级 React Three Fiber 以支持 React 19.3，Three.js 与类型包对齐至 0.185 系列。后端与前端分别使用 uv 和 pnpm 冻结安装。
 - **不兼容变更**　缺少冻结快照的旧世界需要恢复原快照或重建。将本地 `TRUMANWORLD_ANTHROPIC_*` 配置按 [.env.example](.env.example) 迁至 `TRUMANWORLD_LLM_*`，不要提交密钥。旧记忆工具统一为 `recall`。
 - 默认使用 LangGraph，Claude Agent SDK 改为可选依赖。开发环境 PostgreSQL 版本声明对齐 18.7。
 - 合并 run 列表计数查询，减少前端重复加载。世界快照和 pulse 合并并发请求，pulse 并行读取。日计划调度可配置。
@@ -115,6 +116,7 @@
 - 移除未完成的自由动作 consequence / state delta 链：运行时动作收敛为 `move` / `talk` / `work` / `rest`，后续业务动作以确定性用例重新设计
 
 ### Fixed
+- FastAPI 升级后，HTTP 日志和指标保留完整路由模板（如 `/api/runs/{run_id}`）。导演审核收到无效决策时，回退日志保留提案与耗时。
 - 修复 UE 5.9 无渲染器导入时海面材质编译失败，以及路边花带在打包后回退到默认材质的风险。导入器会识别旧花带缓存并单独升级。自动化日志不再把命令行的零警告汇总计为警告。
 - UE Live 日志现在按请求和居民关联寻路、StateTree 与道具交互。阻塞记录包含失败路段、起终点和可识别的障碍边界。打包版补齐启动失败与退出摘要，单独保留引擎断言和调用栈，便于区分进程退出、路线恢复和仍在等待的居民。
 - 修复 Windows 后端启动和 Git Bash 改写前端 API 地址的问题，手动推进 tick 后正确显示暂停状态。
