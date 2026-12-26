@@ -17,7 +17,7 @@ elif "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
 
 maps = ue.EditorLoadingAndSavingUtils
 views = (
-    ("StudioResidents", "StudioPortraitA", "StudioPortraitB")
+    ("StudioResidents", "StudioPortraitA", "StudioPortraitB", "StudioStreet", "HarborStreet")
     if studio
     else ("HarborStreet", "Residents")
 )
@@ -25,7 +25,26 @@ for view in views:
     world = maps.new_blank_map(False)
     box(0, 0, -6, 3000, 3200, 12, "Sand")
     box(550, 0, 500, 12, 3200, 1200, "Sky")
-    if view != "HarborStreet":
+    if view == "StudioStreet":
+        box(-313, 0, 1, 180, 3200, 2, "Asphalt")
+        for y in range(-1400, 1401, 100):
+            box(-313, y, 2, 5, 48, 1, "Brass")
+        for y in range(-1000, 1001, 80):
+            box(-149, y, 3, 148, 79, 6, "Paper")
+        for y, key in [(-455, "home.row"), (0, "cafe.corner"), (524, "mall.harbor")]:
+            prop(ue.load_asset(models[key]), 175, y, 0, 320, 90)
+        for y in (-221, 222):
+            prop(ue.load_asset(models["garden.lantern"]), -95, y, 6, 186, 90)
+            prop(ue.load_asset(models["park.old-oak"]), 240, y, 0, 366, 60)
+        for name, y, yaw, action in [("alice", -66, 47, "talk"), ("truman", 67, 135, "idle")]:
+            actor = spawn(ue.SkeletalMeshActor, -159, y, 6, yaw)
+            component = actor.get_component_by_class(ue.SkeletalMeshComponent)
+            component.set_skeletal_mesh_asset(ue.load_asset(cast[name]["mesh"]))
+            clip = ue.load_asset(cast[name]["clips"][action])
+            component.override_animation_data(clip, True, True, clip.get_play_length() * 0.55, 0)
+        cam = spawn(ue.CameraActor, -954, -182, 345, 11, -13)
+        fov = 54
+    elif view != "HarborStreet":
         box(195, 0, 330, 14, 2400, 680, "Pine")
         names = ("bob", "neighbor", "alice", "friend", "spouse", "truman")
         close = view.startswith("StudioPortrait")

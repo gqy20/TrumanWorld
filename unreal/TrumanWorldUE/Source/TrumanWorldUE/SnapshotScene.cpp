@@ -9,6 +9,7 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -258,6 +259,70 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         return Actor;
     };
+    FString GardenPath;
+    const bool Town = Data->TryGetStringField(TEXT("garden_mesh"), GardenPath);
+    auto Paint = [](const TCHAR *Name) {
+        return GeneratedAsset<UMaterialInterface>(
+            FString::Printf(TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Name, Name),
+            TEXT("Previews/"));
+    };
+    auto *Sand = Town ? Paint(TEXT("Sand")) : Ground;
+    auto *Paper = Town ? Paint(TEXT("Paper")) : Road;
+    auto *Gold = Town ? Paint(TEXT("Brass")) : Road;
+    auto *Disc = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    // Batch identical pavers and markings. They never participate in resident navigation.
+    AActor *Streets = Town ? World->SpawnActor<AActor>() : nullptr;
+    TMap<TPair<UStaticMesh *, UMaterialInterface *>, UInstancedStaticMeshComponent *> Batches;
+    auto Detail = [&](UStaticMesh *Mesh, UMaterialInterface *Mat, FVector Pos, FVector Size, float Yaw = 0) {
+        auto *&Batch = Batches.FindOrAdd({Mesh, Mat});
+        if (!Batch)
+        {
+            Batch = NewObject<UInstancedStaticMeshComponent>(Streets);
+            Batch->SetStaticMesh(Mesh);
+            if (Mat)
+                Batch->SetMaterial(0, Mat);
+            Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Batch->RegisterComponent();
+        }
+        Batch->AddInstance(FTransform(FRotator(0, Yaw, 0), Pos, Size / 100.), true);
+    };
+    if (Town)
+    {
+        Ground = Paint(TEXT("Meadow"));
+        Road = Paint(TEXT("Asphalt"));
+        auto *Water = Paint(TEXT("Lagoon"));
+        auto *Wood = Paint(TEXT("Oak"));
+        auto *Garden = GeneratedAsset<UStaticMesh>(GardenPath, TEXT("Models/"));
+        if (!Sand || !Paper || !Gold || !Ground || !Road || !Water || !Wood || !Garden || !Disc)
+            return false;
+        Detail(Cube, Water, {0, 0, -108}, {30000, 30000, 10});
+        Detail(Cube, Wood, {300, 0, -63}, {3310, 4610, 86});
+        Detail(Cube, Sand, {300, 0, -24}, {3330, 4630, 16});
+        for (int Side : {-1, 1})
+        {
+            Detail(Cube, Sand, {300, Side * 2100., 0}, {3150, 125, 2});
+            for (int I = 0; I < 12; I++)
+            {
+                Detail(Cube, Paper, {-1240. + I * 280, Side * 2240., 32}, {15, 15, 64});
+                if (I < 11)
+                    Detail(Cube, Paper, {-1100. + I * 280, Side * 2240., 47}, {280, 8, 9});
+            }
+            for (auto P : {FVector(-145, 315, 0), FVector(-837, 617, 0), FVector(1380, 326, 0),
+                           FVector(-1045, 1210, 0), FVector(48, 904, 0)})
+                Detail(Garden, nullptr, {P.X, P.Y * Side, 0}, {82, 82, 82}, 90);
+            for (int I = 0; I < 23; I++)
+                Detail(Cube, Paper, {-1730. + I * 192, Side * (2430. + (I * 137) % 570), -103},
+                       {48. + I % 4 * 34, 12, 3});
+        }
+        for (int Side : {-1, 1})
+        {
+            Detail(Cube, Sand, {-890, Side * 1590., 0}, {98, 990, 1});
+            Detail(Cube, Sand, {-688, Side * 1130., 0}, {420, 94, 1});
+        }
+        Detail(Disc, Sand, {0, 0, 0}, {510, 510, 1.8});
+        Detail(Disc, Gold, {0, 0, 0}, {469, 469, 2});
+        Detail(Disc, Paper, {0, 0, 0}, {452, 452, 2.2});
+    }
     auto *Floor = SpawnMesh(Cube, FVector(300, 0, -10), 0);
     Floor->SetActorScale3D(FVector(33, 46, 0.2));
     Floor->GetStaticMeshComponent()->SetMaterial(0, Ground);
@@ -280,6 +345,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 Tree->SetActorScale3D(FVector(Scale));
             }
     }
+    TSet<FVector> Junctions;
     for (const auto &Value : *Roads)
     {
         auto Row = Value->AsObject();
@@ -288,6 +354,33 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             return false;
         const FVector Mid = (A + B) * 0.5;
         const float Heading = (B - A).Rotation().Yaw;
+        if (Town)
+        {
+            const double Length = (B - A).Size();
+            Detail(Cube, Sand, Mid, {Length, 224, 1.2}, Heading);
+            Detail(Cube, Paper, Mid, {Length, 176, 1.6}, Heading);
+            Detail(Cube, Road, Mid, {Length, 159, 2}, Heading);
+            for (const FVector &End : {A, B})
+            {
+                if (Junctions.Contains(End))
+                    continue;
+                Junctions.Add(End);
+                Detail(Disc, Sand, End, {224, 224, 1.2});
+                Detail(Disc, Paper, End, {176, 176, 1.6});
+                Detail(Disc, Road, End, {159, 159, 2});
+            }
+            const FVector Along = (B - A).GetSafeNormal();
+            const FVector Across(-Along.Y, Along.X, 0);
+            const int Count = FMath::Clamp(FMath::FloorToInt((Length - 200) / 84), 0, 64);
+            for (int I = 0; I < Count; I++)
+                Detail(Cube, Gold, Mid + Along * ((I - (Count - 1) * 0.5) * 84) + FVector(0, 0, 1.4),
+                       {44, 6, 0.5}, Heading);
+            if (Length > 580)
+                for (int I = -2; I <= 2; I++)
+                    Detail(Cube, Paper, A + Along * 136 + Across * (I * 28) + FVector(0, 0, 1.5),
+                           {54, 15, 0.5}, Heading);
+            continue;
+        }
         auto *Paving = SpawnMesh(Cube, Mid, Heading);
         Paving->SetActorScale3D(FVector((B - A).Size() / 100 + 1.9, 2.05, 0.006));
         auto *Strip = SpawnMesh(Cube, Mid, Heading);
@@ -328,6 +421,12 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             if (Box.GetSize().Z <= 0)
                 return false;
             const double Scale = 320.0 / Box.GetSize().Z;
+            if (Town && Row->GetStringField(TEXT("asset")) != TEXT("civic.clock"))
+            {
+                Detail(Cube, Sand, Pos + FVector(60, 0, 0), {320, 268, 0.9});
+                for (int I = 0; I < 6; ++I)
+                    Detail(Cube, Paper, Pos + FVector(-77 + I * 45, 0, 0), {42, 144, 1.1});
+            }
             // 剖面展示：建筑向入口背面退让，避免遮挡初始在室内的居民。
             Pos.X += 215;
             Pos -= FRotator(0, 90, 0).RotateVector(
@@ -384,8 +483,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
 #endif
     auto *Sun = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 1800), FRotator(-55, 25, 0));
     Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-    Sun->GetLightComponent()->SetCastShadows(false);
-    Sun->GetLightComponent()->SetIntensity(4.f);
+    Sun->GetLightComponent()->SetCastShadows(Town);
+    Sun->GetLightComponent()->SetIntensity(Town ? 3.2f : 4.f);
     auto *Camera = World->SpawnActor<ACameraActor>(FVector(-1900, 0, 2450), FRotator(-45, 0, 0));
     Camera->Tags.Add(TEXT("sandbox_camera"));
     if (!CafeDefinition)

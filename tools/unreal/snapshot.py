@@ -216,6 +216,8 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
     )
     if cafe_models is None and "park.old-oak" in models:
         scene["oak_mesh"] = models["park.old-oak"]
+        if "garden.lantern" in models:
+            scene["garden_mesh"] = models["garden.lantern"]
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)
     return scene

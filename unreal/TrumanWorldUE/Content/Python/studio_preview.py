@@ -6,6 +6,9 @@ V = ue.Vector
 R = ue.Rotator
 BASE = "/Game/Generated/Automation/Previews/"
 COLORS = {
+    "Lagoon": (0.045, 0.36, 0.42),
+    "Meadow": (0.29, 0.52, 0.16),
+    "Asphalt": (0.12, 0.17, 0.205),
     "Sand": (0.72, 0.59, 0.43),
     "Paper": (0.87, 0.83, 0.73),
     "Slate": (0.12, 0.18, 0.20),

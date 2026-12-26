@@ -29,6 +29,13 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(len({(r["position"], r["offset"]) for r in residents}), 6)
         self.assertEqual(len({r["position"] for r in residents}), 3)
 
+    def test_gardens_are_optional_scenery(self):
+        self.assertNotIn("garden_mesh", self.plan())
+        models = {v: v for v in (*VISUALS.values(), "park.old-oak", "garden.lantern")}
+        scene = project(self.source, self.map, models, self.characters)
+        self.assertEqual(scene["garden_mesh"], "garden.lantern")
+        self.assertEqual(scene["roads"], self.plan()["roads"])
+
     def test_motion_overrides_activity_and_pause(self):
         a = self.source["agents"][0]
         a["activity"] = {"visual_state": "talk"}

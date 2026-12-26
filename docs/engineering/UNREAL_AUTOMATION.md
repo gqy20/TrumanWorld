@@ -72,6 +72,8 @@ uv run --project backend --no-sync python tools/unreal/ue.py snapshot --fixture 
 
 运行 UE Python Commandlet 脚本 `Content/Python/town_review.py` 生成 `/Game/Generated/Automation/Previews/Residents` 和 `HarborStreet`。传入 `-TWAliceSample` 可在居民对照中使用精细 Alice。街景按展示顺序并排摆放七处外观，实际位置以 snapshot 为准。
 
+在仓库根目录用 `node frontend/scripts/generate-world-assets.mjs` 重建七处建筑、橡树和灯柱花坛。依次运行 `ue.py import`、`ue.py build` 和 `ue.py snapshot --studio-cast` 查看实际路网及六名居民。旧清单缺少 garden.lantern 时仍使用简易道路。花坛与滨水围栏按当前叙事地图摆放，修改地图时需复核入口。在已有精制角色清单的环境中给 town_review.py 传入 `-TWStudioCast` 可生成 StudioStreet，专门对照 Alice、Truman 和店铺的比例。
+
 先查 `snapshot.plan` 的 simulation_run、tick、实体数，再按同一 ID 对照 `TW_ENTITY`（输入坐标和资产）、`TW_PRESENT`（显示坐标）、`TW_POSE`（动作和播放状态）、`TW_MATERIAL`（建筑材质）。`TW_SNAPSHOT_READY` 的角色、地点、道路计数必须与输入一致。加载失败时检查最后一个实体、生成资源和地图版本。原始用户快照只在本地使用，不提交带人物资料或对话的快照。
 
 ## M2.1：多帧回放
