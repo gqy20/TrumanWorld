@@ -21,16 +21,16 @@ WORK = dict(
 )
 
 
-def test_recall_matches_legacy_and_intersects_filters():
+def test_recall_orders_and_intersects_filters():
     first = dict(tick_no=8, summary="Tea", location_id="r-cafe", related_agent_id="bob")
     second = dict(first, tick_no=5, importance=1)
     third = dict(first, tick_no=3, location_id="park", related_agent_id="eve")
     rows = [first, second, third]
-    cache = MemoryCache({"all": rows, "about_others": {"bob": rows[:2]}})
-    assert cache.recall() == cache.get_recent_memories()
-    assert cache.recall(query="TEA") == cache.search_memories("tea", category="all")
-    assert cache.recall(person_id="bob") == cache.get_memories_about_agent("bob")
-    assert cache.recall(location_id="park") == cache.get_memories_by_location("park")
+    cache = MemoryCache({"all": rows})
+    assert cache.recall() == rows
+    assert cache.recall(query="TEA") == [second, first, third]
+    assert cache.recall(person_id="bob") == [first, second]
+    assert cache.recall(location_id="park") == [third]
     assert cache.recall(
         person_id="bob", location_id="r-cafe", query="tea", since_tick=5, limit=1
     ) == [second]
@@ -148,35 +148,10 @@ def test_alice_can_read_only_declared_resources_after_loading():
     assert "拿铁" not in repr(tools.trace)
 
 
-async def test_legacy_mcp_still_supports_all_five_tools():
-    row = {"summary": "tea", "related_agent_id": "bob", "location_id": "cafe"}
-    cache = MemoryCache(
-        {
-            "all": [row],
-            "short_term": [row],
-            "long_term": [row],
-            "about_others": {"bob": [row]},
-        }
-    ).with_working_memory({"current_focus": "tea"})
-    server = create_memory_mcp_server_cached(cache)
-    for name, arguments in (
-        ("search_memories", {"query": "tea"}),
-        ("get_recent_memories", {}),
-        ("get_memories_about_agent", {"other_agent_id": "bob"}),
-        ("get_memories_by_location", {"location_id": "cafe"}),
-        ("get_working_memory", {}),
-    ):
-        request = CallToolRequest(params=CallToolRequestParams(name=name, arguments=arguments))
-        result = await server.request_handlers[CallToolRequest](request)
-        assert "tea" in result.root.content[0].text
-
-
 async def test_mcp_is_bound_to_current_cache_and_uses_local_budget():
     cache = MemoryCache({"all": [{"summary": "private"}]})
     tools = DecisionTools(cache, budget=1)
-    with pytest.raises(ValueError):
-        create_memory_mcp_server_cached(MemoryCache(), tools=tools)
-    server = create_memory_mcp_server_cached(cache, tools=tools)
+    server = create_memory_mcp_server_cached(tools)
     request = CallToolRequest(params=CallToolRequestParams(name="recall", arguments={}))
     result = await server.request_handlers[CallToolRequest](request)
     assert result.root.content[0].text == cache.format_for_display(cache.recall())
@@ -199,3 +174,10 @@ async def test_warmed_client_does_not_replace_current_memory_tools():
     assert options.strict_mcp_config
     assert options.tools == []
     assert options.allowed_tools == ["mcp__trumanworld-memory__recall"]
+
+
+def test_no_mcp_server_without_granted_tools():
+    provider = ClaudeSDKDecisionProvider(get_settings())
+    invocation = Mock(run_id="r", agent_id="alice", max_budget_usd=1, max_turns=4, session_id="s")
+    options = provider._build_sdk_options(invocation, RuntimeContext(memory_cache=MemoryCache()))
+    assert not options.mcp_servers

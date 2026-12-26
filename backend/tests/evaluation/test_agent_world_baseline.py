@@ -147,7 +147,7 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
     async def observe(invocation, runtime_ctx):
         if invocation.agent_id != "truman":
             return AgentDecisionResult(action_type="rest")
-        cached = bool(runtime_ctx.memory_cache.search_memories(PROMISE))
+        cached = bool(runtime_ctx.memory_cache.recall(query=PROMISE))
         assert cached
         result = await decide(invocation, runtime_ctx)
         decisions.append((runtime_ctx.run_id, runtime_ctx.tick_no, result.action_type))

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from app.agent.capabilities import DecisionTools
 from app.agent.memory_cache import MemoryCache
 from app.agent.runtime import RuntimeContext
-from app.agent.working_memory import build_reactor_working_memory
 from app.cognition.errors import UpstreamApiUnavailableError
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
 from app.infra.logging import get_logger
@@ -454,12 +453,10 @@ class TickOrchestrator:
         inject_profile_fields_into_context(world_ctx, profile)
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
             if getattr(self.scenario, "scenario_id", None) == "narrative_world":
-                world_ctx["recent_memories"] = runtime_ctx.memory_cache.get_recent_memories(limit=6)
+                world_ctx["recent_memories"] = runtime_ctx.memory_cache.recent(6)
             if runtime_ctx.memory_cache.growth:
                 world_ctx["growth"] = runtime_ctx.memory_cache.growth
-            runtime_ctx.memory_cache = runtime_ctx.memory_cache.with_working_memory(
-                build_reactor_working_memory(world_ctx, {"recent": []})
-            )
+            runtime_ctx.memory_cache.decision_tools = None
             if runtime_ctx.enable_memory_tools and get_settings().decision_tools_enabled:
                 state = get_agent(world, agent_id)
                 tools = DecisionTools(

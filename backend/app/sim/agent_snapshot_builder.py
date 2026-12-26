@@ -19,12 +19,7 @@ if TYPE_CHECKING:
 
 from app.sim.world import AgentState, LocationState
 
-SHORT_TERM_LIMIT = 8
-MEDIUM_TERM_LIMIT = 10
-LONG_TERM_LIMIT = 12
 ALL_MEMORY_LIMIT = 24
-ABOUT_OTHER_AGENT_LIMIT = 4
-ABOUT_OTHER_MEMORY_LIMIT = 3
 MEMORY_CONTENT_PREVIEW_LIMIT = 160
 
 
@@ -34,15 +29,7 @@ async def build_agent_memory_cache(
     run_id: str,
     agents: list[Agent],
 ) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """预加载所有 agent 的记忆数据到内存缓存。
-
-    避免在 anyio task group 中创建 AsyncSession（greenlet 冲突问题）。
-    每个 agent 的记忆缓存包含：
-    - short_term: 短期记忆
-    - medium_term: 中期记忆
-    - long_term: 长期记忆
-    - about_others: 关于其他 agent 的记忆
-    """
+    """Preload one bounded, newest-first memory list per agent before model calls."""
     from sqlalchemy import func, select
 
     from app.store.models import Memory
@@ -98,37 +85,7 @@ async def build_agent_memory_cache(
     growth = await latest_growth(session, run_id, agent_ids)
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for agent_id in agent_ids:
-        short_term: list[dict[str, Any]] = []
-        medium_term: list[dict[str, Any]] = []
-        long_term: list[dict[str, Any]] = []
-        all_memories: list[dict[str, Any]] = []
-        about_others: dict[str, list[dict[str, Any]]] = defaultdict(list)
-
-        for mem in memories_by_agent.get(agent_id, []):
-            mem_dict = _serialize_memory(mem)
-            all_memories.append(mem_dict)
-            if mem.memory_category == "short_term":
-                if len(short_term) < SHORT_TERM_LIMIT:
-                    short_term.append(mem_dict)
-            elif mem.memory_category == "medium_term":
-                if len(medium_term) < MEDIUM_TERM_LIMIT:
-                    medium_term.append(mem_dict)
-            elif len(long_term) < LONG_TERM_LIMIT:
-                long_term.append(mem_dict)
-            if mem.related_agent_id and (
-                len(about_others) < ABOUT_OTHER_AGENT_LIMIT or mem.related_agent_id in about_others
-            ):
-                if len(about_others[mem.related_agent_id]) >= ABOUT_OTHER_MEMORY_LIMIT:
-                    continue
-                about_others[mem.related_agent_id].append(mem_dict)
-
-        cache[agent_id] = {
-            "short_term": short_term,
-            "medium_term": medium_term,
-            "long_term": long_term,
-            "about_others": dict(about_others),
-            "all": all_memories,
-        }
+        cache[agent_id] = {"all": [_serialize_memory(m) for m in memories_by_agent[agent_id]]}
         if active := focus(growth.get(agent_id, [])):
             cache[agent_id]["growth"] = active
 

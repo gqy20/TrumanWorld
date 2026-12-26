@@ -50,7 +50,7 @@ def _make_agent(agent_id: str, run_id: str, loc_id: str, role: str = "cast") -> 
 
 
 @pytest.mark.asyncio
-async def test_memory_cache_returns_expected_categories(db_session):
+async def test_memory_cache_preserves_category_on_each_record(db_session):
     run_id = "perf-memory-cache-structure"
     run = _make_run(run_id)
     loc = _make_location(f"{run_id}-loc", run_id)
@@ -71,14 +71,10 @@ async def test_memory_cache_returns_expected_categories(db_session):
 
     result = await build_agent_memory_cache(session=db_session, run_id=run_id, agents=[agent])
 
-    assert set(result[agent.id]) == {
-        "short_term",
-        "medium_term",
-        "long_term",
-        "about_others",
-        "all",
-    }
-    assert result[agent.id]["long_term"][0]["content"] == "测试记忆内容"
+    assert set(result[agent.id]) == {"all"}
+    (record,) = result[agent.id]["all"]
+    assert record["memory_category"] == "long_term"
+    assert record["content"] == "测试记忆内容"
 
 
 @pytest.mark.asyncio

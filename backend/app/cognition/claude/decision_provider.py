@@ -27,6 +27,12 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _decision_tools(runtime_ctx):
+    if runtime_ctx and runtime_ctx.enable_memory_tools and runtime_ctx.memory_cache is not None:
+        return runtime_ctx.memory_cache.decision_tools
+    return None
+
+
 class AgentDecisionProvider(ABC):
     @abstractmethod
     async def decide(
@@ -150,25 +156,21 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
             resume=session_id,
         )
 
-        if runtime_ctx and runtime_ctx.enable_memory_tools and runtime_ctx.memory_cache is not None:
+        if tools := _decision_tools(runtime_ctx):
             from app.agent.memory_mcp_server_cached import create_memory_mcp_server_cached
 
-            cache = runtime_ctx.memory_cache
-            tools = cache.decision_tools
-            memory_server = create_memory_mcp_server_cached(cache, tools=tools)
-            if tools is not None:
-                options.tools = []
-                options.strict_mcp_config = True
-                options.allowed_tools = [
-                    f"mcp__trumanworld-memory__{tool.name}" for tool in tools.definitions()
-                ]
+            options.tools = []
+            options.strict_mcp_config = True
+            options.allowed_tools = [
+                f"mcp__trumanworld-memory__{tool.name}" for tool in tools.definitions()
+            ]
             from claude_agent_sdk.types import McpSdkServerConfig
 
             options.mcp_servers = {
                 "trumanworld-memory": McpSdkServerConfig(
                     type="sdk",
                     name="trumanworld-memory",
-                    instance=memory_server,
+                    instance=create_memory_mcp_server_cached(tools),
                 )
             }
 
@@ -181,10 +183,7 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
     ) -> RuntimeDecision:
         pool_key = self._get_pool_key(invocation)
         # A warmed client cannot replace its MCP server with this decision's snapshot.
-        needs_mcp = (
-            runtime_ctx and runtime_ctx.enable_memory_tools and runtime_ctx.memory_cache is not None
-        )
-        if not needs_mcp and self._pool and self._pool.is_warmed_up(pool_key):
+        if not _decision_tools(runtime_ctx) and self._pool and self._pool.is_warmed_up(pool_key):
             logger.debug(f"Using POOLED connection for pool_key: {pool_key}")
             return await self._decide_with_pool(invocation, runtime_ctx=runtime_ctx)
 
