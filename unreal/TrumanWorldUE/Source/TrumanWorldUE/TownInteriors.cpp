@@ -1,0 +1,393 @@
+#include "SandboxGameMode.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InputComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Json.h"
+#include "Materials/MaterialInterface.h"
+#include "TimerManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogTownInteriors, Log, All);
+
+// Keep one cutaway resident. The actor owns all furniture, query colliders and lights.
+struct FTownInteriors
+{
+    TWeakObjectPtr<ACameraActor> Camera;
+    FTransform Outside;
+    float Fov = 0;
+    TMap<FString, FVector> Centers;
+    TMap<FString, FString> Paths;
+    TSet<FString> Closed;
+    TWeakObjectPtr<AActor> Room;
+    TWeakObjectPtr<USceneComponent> Hinge;
+    TArray<TWeakObjectPtr<AActor>> Hidden;
+    TMap<FString, FTransform> Slots;
+    TArray<FBox> OutsideBarriers;
+    int32 OutsideSeats = 0;
+    FString Active;
+};
+
+bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACameraActor *Camera)
+{
+    Interiors = MakeShared<FTownInteriors>();
+    auto &State = *Interiors;
+    State.Camera = Camera;
+    const TMap<FString, FString> Views = {{TEXT("home.row"), TEXT("Home")},
+        {TEXT("home.central"), TEXT("Flat")}, {TEXT("cafe.corner"), TEXT("Cafe")},
+        {TEXT("office.midrise"), TEXT("Office")}};
+    for (const auto &Value : Scene->GetArrayField(TEXT("items")))
+    {
+        auto Item = Value->AsObject();
+        if (Item->GetStringField(TEXT("kind")) != TEXT("place"))
+            continue;
+        const auto *View = Views.Find(Item->GetStringField(TEXT("asset")));
+        if (!View)
+            continue;
+        // BuildWorld has already validated both vectors. Clear the exterior garden borders.
+        FVector Center(290, 0, 68);
+        for (const TCHAR *Key : {TEXT("position"), TEXT("display_offset")})
+        {
+            const TArray<TSharedPtr<FJsonValue>> *XYZ;
+            if (Item->TryGetArrayField(Key, XYZ) && XYZ->Num() == 3)
+                Center += FVector((*XYZ)[0]->AsNumber(), (*XYZ)[1]->AsNumber(), (*XYZ)[2]->AsNumber());
+        }
+        State.Centers.Add(*View, Center);
+    }
+    const TSharedPtr<FJsonObject> *Models;
+    if (Scene->TryGetObjectField(TEXT("demo_assets"), Models))
+        for (const auto &Pair : (*Models)->Values)
+        {
+            FString Path;
+            if (!Pair.Value->TryGetString(Path) ||
+                !Path.StartsWith(TEXT("/Game/Generated/Automation/LOD/Classic_")) || Path.Contains(TEXT("..")))
+                return false;
+            State.Paths.Add(FString(Pair.Key), Path);
+        }
+    auto *Player = GetWorld()->GetFirstPlayerController();
+    if (Player)
+    {
+        EnableInput(Player);
+        auto Bind = [&](FKey Key, auto Callback) {
+            FInputKeyBinding Binding(FInputChord(Key, false, true, false, false), IE_Pressed);
+            Binding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, Callback);
+            InputComponent->KeyBindings.Add(MoveTemp(Binding));
+        };
+        Bind(EKeys::Zero, [this] { ShowInterior(TEXT("")); });
+        Bind(EKeys::One, [this] { ShowInterior(TEXT("Home")); });
+        Bind(EKeys::Two, [this] { ShowInterior(TEXT("Flat")); });
+        Bind(EKeys::Three, [this] { ShowInterior(TEXT("Cafe")); });
+        Bind(EKeys::Four, [this] { ShowInterior(TEXT("Office")); });
+        Bind(EKeys::E, [this] { SetInteriorDoor(Interiors->Closed.Contains(Interiors->Active)); });
+    }
+    FString View;
+    FParse::Value(FCommandLine::Get(), TEXT("TWTownView="), View);
+    return !Views.FindKey(View) || ShowInterior(View);
+}
+
+FString ASandboxGameMode::ActiveInterior() const
+{
+    return Interiors ? Interiors->Active : FString();
+}
+
+bool ASandboxGameMode::InteriorSlot(const FString &Slot, FVector &Position, float &Yaw) const
+{
+    const auto *Placement = Interiors ? Interiors->Slots.Find(Slot) : nullptr;
+    if (!Placement)
+        return false;
+    Position = Placement->GetLocation();
+    Yaw = Placement->Rotator().Yaw;
+    return true;
+}
+
+void ASandboxGameMode::SetInteriorDoor(bool Open)
+{
+    if (!Interiors || !Interiors->Hinge.IsValid())
+        return;
+    auto &S = *Interiors;
+    const bool WasClosed = S.Closed.Contains(S.Active);
+    if (Open != WasClosed)
+        return;
+    // The doorway is the last obstacle, independent of the animated leaf's angle.
+    if (Open)
+    {
+        S.Closed.Remove(S.Active);
+        Footprints.Pop();
+    }
+    else
+    {
+        S.Closed.Add(S.Active);
+        const FVector P = S.Hinge->GetComponentLocation() + FVector(0, 64, 0);
+        Footprints.Add(FBox::BuildAABB({P.X, P.Y, 0}, {36, 96, 1}));
+    }
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_DOOR view=%s open=%d"), *S.Active, Open);
+}
+
+bool ASandboxGameMode::ShowInterior(const FString &View)
+{
+    if (!Interiors || !Interiors->Camera.IsValid())
+        return false;
+    auto &S = *Interiors;
+    if (S.Active == View)
+        return true;
+    if (!View.IsEmpty() && !S.Centers.Contains(View))
+        return false;
+    auto *Camera = S.Camera.Get();
+    if (S.Room.IsValid())
+    {
+        S.Room->Destroy();
+        S.Slots.Reset();
+        for (const auto &Actor : S.Hidden)
+            if (Actor.IsValid())
+                Actor->SetActorHiddenInGame(false);
+        S.Hidden.Reset();
+        Footprints = MoveTemp(S.OutsideBarriers);
+        Chairs.SetNum(S.OutsideSeats);
+        Camera->SetActorTransform(S.Outside);
+        Camera->GetCameraComponent()->SetFieldOfView(S.Fov);
+    }
+    S.Active = View;
+    if (View.IsEmpty())
+        return true;
+    S.Outside = Camera->GetActorTransform();
+    S.Fov = Camera->GetCameraComponent()->FieldOfView;
+    S.OutsideBarriers = Footprints;
+    S.OutsideSeats = Chairs.Num();
+    const FVector Center = S.Centers.FindChecked(View);
+    const FBox Floor = FBox::BuildAABB(Center, FVector(285, 440, 20));
+    Footprints.RemoveAll([&](const FBox &B) { return B.IntersectXY(Floor); });
+    const FBox Sight(Center - FVector(700, 465, 10), Center + FVector(310, 465, 650));
+    for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+        if (!It->IsHidden() && It->GetComponentsBoundingBox(true).Intersect(Sight))
+        {
+            S.Hidden.Add(*It);
+            It->SetActorHiddenInGame(true);
+        }
+
+    auto *Room = GetWorld()->SpawnActor<AActor>();
+    S.Room = Room;
+    Room->Tags.Add(FName(*View));
+    auto *Root = NewObject<USceneComponent>(Room);
+    Room->SetRootComponent(Root);
+    Root->RegisterComponent();
+    Room->SetActorLocation(Center);
+    auto *Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    auto *Round = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    bool Valid = Cube && Round;
+    int32 Loaded = 0;
+    auto Shape = [&](FVector P, FVector Size, const TCHAR *Color, bool Block = false,
+                     const TCHAR *Key = nullptr, float Yaw = 180.f, bool Disc = false) {
+        auto *Mesh = Disc ? Round : Cube;
+        bool Textured = false;
+        if (const auto *Path = Key ? S.Paths.Find(Key) : nullptr)
+        {
+            Mesh = LoadObject<UStaticMesh>(nullptr, **Path);
+            Textured = true;
+            ++Loaded;
+        }
+        if (!Mesh || Mesh->GetBoundingBox().GetSize().GetMin() <= 0)
+        {
+            Valid = false;
+            return static_cast<UStaticMeshComponent *>(nullptr);
+        }
+        auto *Part = NewObject<UStaticMeshComponent>(Room);
+        Part->SetupAttachment(Root);
+        Part->SetStaticMesh(Mesh);
+        Part->SetCollisionEnabled(Block ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+        if (!Textured)
+        {
+            auto *Mat = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(
+                TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Color, Color));
+            if (Mat)
+                Part->SetMaterial(0, Mat);
+            else
+                Valid = false;
+        }
+        const FBox Bounds = Mesh->GetBoundingBox();
+        const FRotator Facing(0, Yaw, 0);
+        const FVector Scale = Size / Bounds.GetSize();
+        Part->SetRelativeTransform(FTransform(Facing, P - Facing.RotateVector(Bounds.GetCenter() * Scale), Scale));
+        Part->RegisterComponent();
+        if (Block)
+        {
+            const FVector Half = Facing.RotateVector(Size / 2).GetAbs();
+            Footprints.Add(FBox::BuildAABB({Center.X + P.X, Center.Y + P.Y, 0},
+                                          {Half.X + 32, Half.Y + 32, 1}));
+        }
+        return Part;
+    };
+    auto Slot = [&](const TCHAR *Name, double X, double Y, float Yaw, bool Seat = false) {
+        const FVector Position = Center + FVector(X, Y, 0);
+        S.Slots.Add(Name, FTransform(FRotator(0, Yaw, 0), Position));
+        if (Seat)
+            Chairs.Add(Position);
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_SLOT view=%s id=%s pos=%s"),
+               *View, Name, *Position.ToString());
+    };
+    const bool Cafe = View == TEXT("Cafe"), Office = View == TEXT("Office"), Flat = View == TEXT("Flat");
+    const TCHAR *Trim = Cafe ? TEXT("Pine") : Office ? TEXT("Slate") : Flat ? TEXT("Clay") : TEXT("Lagoon");
+    // The camera faces the open side of a shallow, roofless dollhouse.
+    Shape({0,0,-8}, {580,890,14}, TEXT("Bean"));
+    for (int I = 0; I < 20; ++I)
+        Shape({-275.5+I*29,0,-1}, {28,886,2}, I % 3 == 0 ? TEXT("Paver") : TEXT("Sand"));
+    Shape({285,0,137}, {12,890,274}, TEXT("Paper"), true);
+    Shape({276,0,52}, {8,878,104}, Trim);
+    for (double Z : {8., 105., 273.})
+        Shape({270,0,Z}, {12,886,8}, TEXT("Oak"));
+    for (double Side : {-1., 1.})
+    {
+        Shape({0,439*Side,49}, {570,12,98}, Trim, true);
+        Shape({0,439*Side,99}, {578,16,6}, TEXT("Oak"));
+        Shape({-285,252*Side,22}, {10,376,44}, Trim, true);
+        Shape({-285,252*Side,46}, {15,376,6}, TEXT("Oak"));
+        Shape({-285,69*Side,108}, {15,10,216}, TEXT("Oak"));
+        const double Y = Side * 258;
+        Shape({275,Y,190}, {6,162,122}, TEXT("Oak"));
+        Shape({271,Y,190}, {4,150,110}, TEXT("Sky"));
+        Shape({266,Y,190}, {6,5,110}, TEXT("Paper"));
+        Shape({266,Y,190}, {6,150,5}, TEXT("Paper"));
+        Shape({263,Y,130}, {22,178,6}, TEXT("Paper"));
+        auto *Light = NewObject<UPointLightComponent>(Room);
+        Light->SetupAttachment(Root);
+        Light->SetRelativeLocation({30,Y,235});
+        Light->SetUseInverseSquaredFalloff(false);
+        Light->SetAttenuationRadius(430);
+        Light->SetIntensity(1.7f);
+        Light->SetLightColor(FLinearColor(1.f,.73f,.45f));
+        Light->SetCastShadows(false);
+        Light->RegisterComponent();
+    }
+    for (int I = 0; I < 4; ++I)
+        Shape({-296.-I*24.,0,-9.-I*17.}, {24,128,17}, TEXT("Oak"));
+    Slot(TEXT("entry"), -205, 0, 0);
+    auto Chair = [&](double X, double Y, const TCHAR *Key, const TCHAR *Name, float Yaw) {
+        if (S.Paths.Contains(Key))
+            Shape({X,Y,46}, {58,55,92}, Trim, false, Key, Yaw);
+        else
+        {
+            Shape({X,Y,21}, {48,48,42}, TEXT("Oak"));
+            Shape({X,Y,44}, {54,54,8}, Trim);
+            Shape({X - 23 * FMath::Cos(FMath::DegreesToRadians(Yaw)),Y,68}, {7,50,48}, Trim);
+        }
+        Slot(Name, X, Y, Yaw, true);
+    };
+    auto Table = [&](double X, double Y, double Width, const TCHAR *Key) {
+        if (S.Paths.Contains(Key))
+            Shape({X,Y,38}, {74,Width,76}, TEXT("Oak"), true, Key);
+        else
+        {
+            Shape({X,Y,73}, {74,Width,6}, TEXT("Oak"), true);
+            for (double Side : {-1.,1.})
+                Shape({X,Y+Side*(Width/2-10),35}, {48,8,70}, Trim);
+        }
+    };
+    if (Cafe)
+    {
+        Shape({90,198,50}, {82,356,100}, Trim, true, TEXT("E01"));
+        Shape({90,198,103}, {88,362,6}, TEXT("Sand"));
+        Shape({90,308,132}, {60,78,52}, TEXT("Slate"), false, TEXT("coffee_machine"));
+        Shape({90,238,127}, {32,33,42}, TEXT("Bean"), false, TEXT("E04"));
+        Shape({90,142,139}, {62,122,66}, TEXT("Sky"), false, TEXT("E02"));
+        Shape({90,142,181}, {41,104,18}, TEXT("Clay"), false, TEXT("E08"));
+        Shape({90,48,121}, {42,36,30}, TEXT("Slate"), false, TEXT("E03"));
+        Shape({257,0,190}, {9,140,97}, Trim, false, TEXT("E06"));
+        Shape({242,160,71}, {60,113,142}, TEXT("Oak"), true);
+        Shape({242,160,161}, {48,95,38}, TEXT("Brass"), false, TEXT("E05"));
+        Shape({213,-224,46}, {93,320,92}, Trim, true, TEXT("E09"));
+        for (int I = 0; I < 2; ++I)
+        {
+            const double Y = I ? -126 : -314;
+            Table(79, Y, 102, TEXT("D12"));
+            Chair(0,Y,TEXT("chair"),I ? TEXT("chair") : TEXT("window"),0);
+            Shape({68,Y,82}, {12,12,12}, TEXT("Paper"), false, TEXT("cup"), 180, true);
+            Shape({135,Y,252}, {39,39,50}, TEXT("Brass"), false, TEXT("E07"), 180, true);
+        }
+        Slot(TEXT("service"), 174, 289, 180);
+        Slot(TEXT("queue"), -23, 51, 0);
+        Slot(TEXT("queue2"), -126, 52, 0);
+    }
+    else if (Office)
+    {
+        for (int I = 0; I < 2; ++I)
+        {
+            const double Y = I ? 220 : -220;
+            Shape({50,Y,1}, {312,278,2}, Trim);
+            Table(65,Y,178,TEXT("F01"));
+            Chair(-18,Y,TEXT("F02"),I ? TEXT("chair") : TEXT("desk"),0);
+            Shape({77,Y,104}, {35,79,56}, TEXT("Slate"), false, TEXT("F03"));
+            Shape({68,Y+65,87}, {28,32,22}, TEXT("Bean"), false, TEXT("F05"));
+            Shape({222,Y,77}, {78,156,154}, TEXT("Oak"), true, TEXT("F04"));
+        }
+        Shape({228,0,42}, {76,130,84}, TEXT("Oak"), true);
+        Shape({228,0,108}, {55,89,48}, TEXT("Paper"), false, TEXT("F06"));
+        Slot(TEXT("phone"), -25, -138, 0);
+        Slot(TEXT("printer"), 128, 0, 0);
+    }
+    else
+    {
+        Shape({0,-135,1}, {240,222,2}, Trim);
+        Shape({186,-302,39}, {170,220,78}, TEXT("Paper"), true, TEXT("D06"));
+        Shape({180,-153,32}, {62,62,64}, TEXT("Oak"), true, TEXT("D07"));
+        Shape({230,-45,95}, {75,124,190}, TEXT("Clay"), true, TEXT("D08"));
+        Shape({-22,-371,76}, {72,98,152}, TEXT("Sky"), true, TEXT("D14"));
+        Shape({-68,-149,43}, {92,184,86}, Trim, false, TEXT("D01"), 0);
+        Shape({32,-138,22}, {62,104,44}, TEXT("Oak"), true, TEXT("D02"));
+        Shape({233,93,83}, {79,74,166}, TEXT("Paper"), true, TEXT("D09"));
+        Shape({232,208,50}, {80,148,100}, Trim, true, TEXT("D10"));
+        Shape({232,355,50}, {80,138,100}, TEXT("Oak"), true, TEXT("D11"));
+        Shape({-208,-347,70}, {50,50,140}, TEXT("Brass"), false, TEXT("D05"), 180, true);
+        Shape({-212,-199,47}, {62,167,94}, TEXT("Oak"), true, TEXT("D03"), 0);
+        Shape({-211,326,89}, {62,163,178}, TEXT("Oak"), true, TEXT("D04"), 0);
+        Table(42,233,155,Flat ? TEXT("F01") : TEXT("D12"));
+        Chair(-42,233,Flat ? TEXT("F02") : TEXT("D13"),Flat ? TEXT("desk") : TEXT("table"),0);
+        Shape({43,233,Flat ? 100. : 86.}, {42,95,Flat ? 48. : 20.}, TEXT("Paper"),
+              false, Flat ? TEXT("F03") : TEXT("D15"));
+        Slot(TEXT("sofa"), -68, -147, 0, true);
+        Slot(TEXT("kitchen"), 135, 345, 0);
+        Slot(TEXT("bed"), 39, -285, 0);
+        if (Flat)
+            Slot(TEXT("table"), -42, 233, 0);
+    }
+    Shape({-164,147,43}, {64,64,86}, TEXT("Pine"), false, TEXT("plant"), 180, true);
+    for (const auto &Mark : S.Slots)
+        if (Footprints.ContainsByPredicate([&](const FBox &B) { return B.IsInsideXY(Mark.Value.GetLocation()); }))
+        {
+            UE_LOG(LogTownInteriors, Error, TEXT("TW_SLOT_BLOCKED view=%s slot=%s"), *View, *Mark.Key);
+            Valid = false;
+        }
+    const FVector Pivot(-285,-64,0);
+    auto *Hinge = NewObject<USceneComponent>(Room);
+    S.Hinge = Hinge;
+    Hinge->SetupAttachment(Root);
+    Hinge->SetRelativeLocation(Pivot);
+    Hinge->RegisterComponent();
+    auto *Door = Shape(Pivot+FVector(0,64,99), {7,125,198}, Trim);
+    if (!Door || !Valid)
+    {
+        ShowInterior(TEXT(""));
+        return false;
+    }
+    Door->AttachToComponent(Hinge, FAttachmentTransformRules::KeepWorldTransform);
+    Door->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Hinge->SetRelativeRotation(FRotator(0, S.Closed.Contains(View) ? 0 : 90, 0));
+    if (S.Closed.Remove(View))
+        SetInteriorDoor(false);
+    FTimerHandle Handle;
+    GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Hinge, [this,Hinge] {
+        const double Target = Interiors->Closed.Contains(Interiors->Active) ? 0 : 90;
+        const double Angle = FMath::FixedTurn(Hinge->GetRelativeRotation().Yaw, Target, 6.);
+        Hinge->SetRelativeRotation(FRotator(0, Angle, 0));
+    }), 1.f/30.f, true);
+    const FVector Eye = Center + FVector(-890,-98,745);
+    Camera->SetActorLocationAndRotation(Eye, (Center + FVector(0,0,63) - Eye).Rotation());
+    Camera->GetCameraComponent()->SetFieldOfView(64.f);
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_READY view=%s slots=%d props=%d"),
+           *View, S.Slots.Num(), Loaded);
+    return true;
+}
