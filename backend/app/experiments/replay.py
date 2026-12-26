@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.director.service import DirectorEventService
 from app.experiments.checkpoint import fork, translate
-from app.experiments.metrics import metrics
+from app.experiments.metrics import disclosure_audit, metrics
 from app.infra.settings import get_settings
 from app.sim.action_resolver import ActionIntent, PlanUpdate
 from app.sim.runner import intent_recording
 from app.sim.service import SimulationService
-from app.store.models import Agent, AgentGrowth, Event, Relationship, SimulationRun
+from app.store.models import Agent, AgentGrowth, Event, Memory, Relationship, SimulationRun
 
 
 @dataclass
@@ -127,18 +127,18 @@ async def run_trial(
                 )
             )
         events = list(
-            await db.scalars(
-                select(Event)
-                .where(Event.run_id == key, Event.tick_no > initial)
-                .order_by(Event.tick_no)
-            )
+            await db.scalars(select(Event).where(Event.run_id == key).order_by(Event.tick_no))
         )
         growth = list(
             await db.scalars(
                 select(AgentGrowth).where(AgentGrowth.run_id == key, AgentGrowth.tick_no > initial)
             )
         )
-        trial.scores = metrics(events, growth, branch.ids.get(subject, subject))
+        trial.scores = metrics(
+            [e for e in events if e.tick_no > initial], growth, branch.ids.get(subject, subject)
+        )
+        memories = await db.scalars(select(Memory).where(Memory.run_id == key))
+        trial.scores.update(disclosure_audit(events, memories, initial))
     trial.seconds = round(perf_counter() - start, 3)
     return trial
 

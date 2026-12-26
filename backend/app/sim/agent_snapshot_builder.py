@@ -93,7 +93,9 @@ async def build_agent_memory_cache(
         }
 
     from app.sim.growth import focus, latest_growth
+    from app.sim.knowledge import accounts
 
+    work = await accounts(session, run_id, [m for rows in memories_by_agent.values() for m in rows])
     growth = await latest_growth(session, run_id, agent_ids)
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for agent_id in agent_ids:
@@ -104,6 +106,8 @@ async def build_agent_memory_cache(
                     {key: row[key] for key in ("tick_no", "related_agent_id", "location_id", "due")}
                 ]
                 break
+        if agent_id in work:
+            cache[agent_id]["work_evidence"] = work[agent_id]
         if active := focus(growth.get(agent_id, [])):
             cache[agent_id]["growth"] = active
 

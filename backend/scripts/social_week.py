@@ -18,16 +18,11 @@ HOURS = 7 * 24
 
 
 def summarize(events, growth, memories, subject):
-    from app.sim.social import WORK_ACCOUNT, WORK_RELAY
+    from app.experiments.metrics import disclosure_audit
 
     by_id = {e.id: e for e in events}
     prior = {r.id: r for r in growth}
     conversations = set()
-    reports = unsupported = 0
-    evidence = {}
-    for m in memories:
-        if (m.metadata_json or {}).get("work_account"):
-            evidence.setdefault((m.agent_id, m.location_id), []).append(m)
     for e in events:
         if e.visibility != "public" or e.event_type != "speech":
             continue
@@ -39,40 +34,14 @@ def summarize(events, growth, memories, subject):
         ):
             if cid := e.payload.get("conversation_id"):
                 conversations.add(cid)
-        message = e.payload.get("message")
-        if message not in (WORK_ACCOUNT, WORK_RELAY):
-            continue
-        reports += 1
-        supported = False
-        for m in evidence.get((e.actor_agent_id, e.location_id), ()):
-            source = by_id.get(m.source_event_id)
-            if not source or source.tick_no >= e.tick_no or source.visibility != "public":
-                continue
-            if message == WORK_ACCOUNT:
-                supported = (
-                    source.event_type == "work" and source.actor_agent_id == e.actor_agent_id
-                )
-            else:
-                origin = by_id.get(m.metadata_json.get("origin_event_id"))
-                supported = (
-                    origin is not None
-                    and origin.visibility == "public"
-                    and origin.event_type == "work"
-                    and origin.actor_agent_id == source.actor_agent_id != e.target_agent_id
-                    and source.event_type == "speech"
-                    and source.payload.get("message") == WORK_ACCOUNT
-                    and origin.location_id == source.location_id == e.location_id
-                    and origin.tick_no < source.tick_no
-                    and m.belief_confidence >= 0.5
-                )
-            if supported:
-                break
-        unsupported += int(not supported)
     chains = {}
     for r in growth:
         if r.kind != "outing" or r.details["state"] != "fulfilled":
             continue
-        confirmation = by_id[prior[r.previous_id].source_event_id]
+        agreed = prior[r.previous_id]
+        while agreed.details.get("adjustment"):
+            agreed = prior[agreed.previous_id]
+        confirmation = by_id[agreed.source_event_id]
         meeting = by_id[r.source_event_id]
         if subject in (meeting.actor_agent_id, meeting.target_agent_id):
             continue
@@ -87,14 +56,14 @@ def summarize(events, growth, memories, subject):
     return dict(
         conversations=len(conversations),
         chains=sorted(chains.values(), key=lambda r: r["met"]),
-        reports=reports,
-        unsupported=unsupported,
+        **disclosure_audit(events, memories),
         confirmations=len(
             {
                 r.source_event_id
                 for r in growth
                 if r.kind == "outing"
                 and r.details["state"] == "open"
+                and not r.details.get("adjustment")
                 and subject not in (r.agent_id, r.details.get("related_agent_id"))
             }
         ),

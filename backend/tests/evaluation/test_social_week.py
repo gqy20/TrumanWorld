@@ -84,6 +84,23 @@ def test_week_audit_counts_pairs_once_and_flags_unsupported_speech():
     assert result["conversations"] == 2
     assert result["reports"] == result["unsupported"] == 1
     assert result["chains"] == [dict(confirmed=2, met=25, actors=["a", "b"], location="cafe")]
+    events.append(speech("revised", "a", "b", 24, "change"))
+    for owner in ("a", "b"):
+        revised_id = f"{owner}-relocated"
+        growth.append(
+            SimpleNamespace(
+                id=revised_id,
+                agent_id=owner,
+                kind="outing",
+                source_event_id="revised",
+                details={"state": "open", "adjustment": "relocated"},
+                previous_id=f"{owner}-open",
+            )
+        )
+        next(r for r in growth if r.id == f"{owner}-fulfilled").previous_id = revised_id
+    revised = summarize(events, growth, [], "subject")
+    assert revised["chains"] == result["chains"]
+    assert revised["confirmations"] == 1
     events.insert(0, speech("intro", "b", "subject", 24, WORK_ACCOUNT))
     events.insert(
         0,

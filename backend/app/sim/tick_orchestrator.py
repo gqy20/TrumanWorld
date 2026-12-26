@@ -456,6 +456,10 @@ class TickOrchestrator:
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
             if recent := runtime_ctx.memory_cache.recent(6):
                 world_ctx["recent_memories"] = recent
+            if nearby_agent_id and (
+                tip := runtime_ctx.memory_cache.work_tip(current_location_id, nearby_agent_id)
+            ):
+                world_ctx["work_tip"] = tip
             if last_outing := runtime_ctx.memory_cache.last_outing:
                 world_ctx["last_outing"] = last_outing
             if runtime_ctx.memory_cache.growth:
@@ -501,6 +505,13 @@ class TickOrchestrator:
                 "belief_confidence",
                 "perspective",
                 "work_account",
+                "work_tip",
+                "work_sent",
+                "event_path",
+                "work_evidence",
+                "source_path",
+                "shared_with",
+                "hop_count",
             }
             message = intent.payload.get("message")
             if private_fields.intersection(intent.payload) or (

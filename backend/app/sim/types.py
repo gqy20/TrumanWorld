@@ -29,6 +29,7 @@ class NearbyAgentContext(TypedDict):
 
 
 class RuntimeWorldContext(ScenarioGuidance, total=False):
+    work_tip: str
     self_id: str
     last_outing: dict[str, Any]
     world_rules_summary: dict[str, Any]

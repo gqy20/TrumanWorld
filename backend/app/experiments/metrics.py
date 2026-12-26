@@ -80,3 +80,37 @@ def metrics(events, growth, subject):
         if result[total]:
             result[name] = result[success] / result[total]
     return result
+
+
+def disclosure_audit(events, memories, after=-1):
+    from app.sim.knowledge import public_tip, validate_account
+    from app.sim.social import WORK_ACCOUNT, WORK_RELAY
+
+    by_id = {e.id: e for e in events}
+    reports = unsupported = max_hops = 0
+    evidence = {}
+    for m in memories:
+        if (m.metadata_json or {}).get("work_account"):
+            evidence.setdefault((m.agent_id, m.location_id), []).append(m)
+    for e in events:
+        if e.tick_no <= after or e.visibility != "public" or e.event_type != "speech":
+            continue
+        message = e.payload.get("message")
+        if message not in (WORK_ACCOUNT, WORK_RELAY):
+            continue
+        reports += 1
+        supported = False
+        for m in evidence.get((e.actor_agent_id, e.location_id), ()):
+            proof = validate_account(m, by_id)
+            if (
+                proof
+                and proof["run_id"] == e.run_id
+                and proof["tick"] < e.tick_no
+                and public_tip(proof) == message
+                and e.target_agent_id not in proof["speakers"]
+            ):
+                supported = True
+                max_hops = max(max_hops, len(proof["path"]))
+                break
+        unsupported += int(not supported)
+    return dict(reports=reports, max_hops=max_hops, unsupported=unsupported)
