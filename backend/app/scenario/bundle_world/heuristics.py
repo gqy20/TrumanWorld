@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.agent.goals import rank_goals
+from app.agent.social_policy import cooling_down, trace
 from app.agent.replanning import replan
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
@@ -156,18 +157,16 @@ def build_bundle_world_decision(
     plan = outing(world.get("growth", []))
     today = world.get("current_time", "")[:10]
     pending = plan and plan["state"] == "open" and today <= plan["due"]
+    if autonomous:
+        trace("autonomous")
+        trace("nearby" if nearby_agent_id else "alone")
     if autonomous and (choice := replan(world, nearby_agent_id)):
         return choice
     if autonomous and nearby_agent_id:
         if conversation.get("last_message_summary") == DECLINE:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
-        if not conversation and any(
-            m.get("related_agent_id") == nearby_agent_id
-            and m.get("location_id") == current_location_id
-            and 0 <= world.get("current_tick", 0) - m.get("tick_no", -10) < 4
-            and m.get("event_type") in ("speech", "talk")
-            for m in world.get("recent_memories", [])
-        ):
+        if not conversation and cooling_down(world, nearby_agent_id):
+            trace("cooldown")
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         skill = invite_skill(world.get("growth", []))
         if (
