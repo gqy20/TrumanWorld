@@ -49,11 +49,13 @@ Use the lightweight `docs/` hierarchy instead of the old flat layout. New featur
 
 ## Simulation and Unreal Engine
 
-- Before parallel work, verify `git rev-parse --show-toplevel` and `git status -sb`. Keep UE and tools/unreal on main, backend, agents and scenarios in the separate feat/agent-world worktree. Never switch the other window's branch or stage its edits.
+- Before parallel work, verify `git rev-parse --show-toplevel` and `git status -sb`. Main owns UE, tools/unreal, frontend, CI and integration. Use the separate feat/agent-world worktree for backend, agents, scenarios and migrations. Never switch the other window's branch or stage its edits.
+- Start each backend iteration from the integrated baseline with `git merge --ff-only main` in a clean backend worktree. If branches diverge, preserve both histories and coordinate integration. Never reset shared work. Use uv for Python and the frontend's pinned pnpm for Node.
+- Replace internal interfaces and all their callers, tests and fixtures together. Remove obsolete implementations. For public contracts, agree on rollout and acceptance tests first. Protect persisted data, private information, run isolation and transaction boundaries.
 - Follow [collaboration rules](docs/engineering/COLLABORATION.md) and [shared contracts](contracts/README.md). Coordinate public fields, map semantics, actions, logs and shared files in the integration backlog before changing them. Main maintains the shared roadmap and changelog.
 - After response model changes run `make contracts-export`. Run `make contracts-check` before integration and again after merging. Report commit IDs, tests and migration impact. Keep private model inputs and memory out of UE and logs.
 
-- Keep Python authoritative for simulation state. Limit Claude SDK calls to planning, event reactions, and reflection. Routine movement and work/rest execution stay deterministic. Model responses never write world state directly.
+- Keep Python authoritative for simulation state. Limit model calls to planning, decisions, event reactions and reflection. Routine movement and work/rest execution stay deterministic. Model responses never write world state directly.
 - Add rollback tests before changing transaction boundaries. Reuse repository no-commit helpers, keep scenario updates separate from persistence, and test seed rollback independently. Day-boundary telemetry remains best-effort.
 - From the repository root after backend setup, run `uv run --project backend --no-sync python tools/unreal/ue.py check`. UE only presents world state. Do not hand-edit `unreal/TrumanWorldUE/Content/Generated/`. Use stable IDs in `TW_` diagnostics and inspect `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl` on failure.
 - See the [UE workflow](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md) and [automation guide](docs/engineering/UNREAL_AUTOMATION.md). Default to dry runs for paid services and confirm before uploading project assets.

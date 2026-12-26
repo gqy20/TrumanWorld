@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 合入智能体 A–D 阶段。按运行冻结场景和种子，隔离记忆可见性，统一手动与调度推进的事务边界。新增决策诊断、技能授权、信念修订和跨天承诺记录。升级前备份数据库，执行 Alembic 迁移至 `20261226_000002`，详见[智能体架构](docs/engineering/AGENT_WORLD_ARCHITECTURE.md)。
 - UE P2 根据现有道路、地块和入口推导后街建筑、人行道与路边花带。六种室内按用途调整通道宽度，同步生成家具、避障区和可达候位点，切镜时注销或恢复非交互装饰组件。
 - 居民共享已加载的模型和动作资源。按镜头距离调整骨骼 LOD、姿态更新频率与密集场景远景投影，保留行为和寻路更新。新增 6、48、120 人渲染基线及运行内存采样，操作见[演示手册](docs/operations/TOWN_DEMO.md#p2-多档负载与联调)。
 - Win64 Development 包新增图形启动器和当前用户安装入口，支持离线演示、自由导演和 Live 连接。联调脚本可用独立工作树的后端和隔离的临时数据库复测重连。
@@ -85,6 +86,7 @@
 - 本地 Jev 决策端点选型与实测（laya，`/v1/systemone` 兼容）：部署 runbook `docs/operations/JEV_LOCAL_DEPLOYMENT.md` 与基准复现脚本 `scripts/jev-local/`
 
 ### Changed
+- **不兼容变更**　缺少冻结快照的旧世界需要恢复原快照或重建。将本地 `TRUMANWORLD_ANTHROPIC_*` 配置按 [.env.example](.env.example) 迁至 `TRUMANWORLD_LLM_*`，不要提交密钥。旧记忆工具统一为 `recall`。
 - 默认使用 LangGraph，Claude Agent SDK 改为可选依赖。开发环境 PostgreSQL 版本声明对齐 18.7。
 - 合并 run 列表计数查询，减少前端重复加载。世界快照和 pulse 合并并发请求，pulse 并行读取。日计划调度可配置。
 - 导演控制台优化地图、抽屉、事件卡片、筛选、长列表和无障碍交互，降低体素舞台渲染分辨率。
