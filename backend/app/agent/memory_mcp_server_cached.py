@@ -16,16 +16,14 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Any
 
 from mcp.server import Server
 from mcp.types import TextContent, Tool
 
 if TYPE_CHECKING:
+    from app.agent.capabilities import DecisionTools
     from app.agent.memory_cache import MemoryCache
-
-logger = logging.getLogger(__name__)
 
 # Tool definitions (same as original memory_mcp_server)
 MEMORY_TOOLS_DEFS = [
@@ -139,7 +137,11 @@ MEMORY_TOOLS_DEFS = [
 ]
 
 
-def create_memory_mcp_server_cached(cache: MemoryCache) -> Server:
+def create_memory_mcp_server_cached(
+    cache: MemoryCache,
+    *,
+    tools: DecisionTools | None = None,
+) -> Server:
     """Create an MCP server with memory tools using pre-loaded cache.
 
     This version uses MemoryCache instead of creating database sessions,
@@ -151,16 +153,20 @@ def create_memory_mcp_server_cached(cache: MemoryCache) -> Server:
     Returns:
         Configured MCP Server instance
     """
+    if tools is not None and tools.cache is not cache:
+        raise ValueError("Decision tools must use the bound memory cache")
     server = Server("trumanworld-memory-cached")
 
     @server.list_tools()
     async def list_tools() -> list[Tool]:
         """Return available memory tools."""
-        return MEMORY_TOOLS_DEFS
+        return tools.definitions() if tools is not None else MEMORY_TOOLS_DEFS
 
-    @server.call_tool()
+    @server.call_tool(validate_input=tools is None)
     async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         """Execute a memory tool call using cached data."""
+        if tools is not None:
+            return [TextContent(type="text", text=tools.call(name, arguments))]
         try:
             if name == "search_memories":
                 memories = cache.search_memories(
@@ -201,10 +207,9 @@ def create_memory_mcp_server_cached(cache: MemoryCache) -> Server:
                 ]
 
             else:
-                return [TextContent(type="text", text=f"未知工具: {name}")]
+                return [TextContent(type="text", text="未知工具")]
 
-        except Exception as e:
-            logger.error(f"Error executing memory tool {name}: {e}")
-            return [TextContent(type="text", text=f"查询记忆时出错: {e}")]
+        except (TypeError, ValueError, KeyError):
+            return [TextContent(type="text", text="查询记忆时出错")]
 
     return server

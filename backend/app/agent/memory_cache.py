@@ -7,7 +7,24 @@ greenlet conflicts with anyio task groups.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:
+    from app.agent.capabilities import DecisionTools
+
+
+Filter = Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class Recall(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    person_id: Filter | None = None
+    query: Filter | None = None
+    location_id: Filter | None = None
+    since_tick: int | None = Field(None, ge=0)
+    limit: int = Field(5, ge=1, le=10)
 
 
 class MemoryCache:
@@ -32,6 +49,7 @@ class MemoryCache:
                 }
         """
         self._cache = cache_data or {}
+        self.decision_tools: DecisionTools | None = None
 
     def with_working_memory(self, working_memory: dict[str, Any] | None) -> MemoryCache:
         merged_cache = dict(self._cache)
@@ -46,6 +64,34 @@ class MemoryCache:
             float(memory.get("self_relevance") or 0.0),
             int(memory.get("tick_no") or 0),
         )
+
+    def recall(
+        self,
+        *,
+        person_id: str | None = None,
+        query: str | None = None,
+        location_id: str | None = None,
+        since_tick: int | None = None,
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Filter this resident's snapshot. A person is a subject, never the reader."""
+        filters = Recall(
+            person_id=person_id,
+            query=query,
+            location_id=location_id,
+            since_tick=since_tick,
+            limit=limit,
+        )
+        memories = [
+            m
+            for m in self._cache.get("all", [])
+            if (filters.person_id is None or m.get("related_agent_id") == filters.person_id)
+            and (filters.location_id is None or m.get("location_id") == filters.location_id)
+            and (filters.since_tick is None or (m.get("tick_no") or 0) >= filters.since_tick)
+        ]
+        if filters.query:
+            memories = self._search(memories, filters.query)
+        return memories[: filters.limit]
 
     def search_memories(
         self,
@@ -63,13 +109,10 @@ class MemoryCache:
         Returns:
             List of matching memory records, sorted by importance (descending)
         """
-        query_lower = query.lower()
+        return self._search(self._cache.get(category, []), query)[:limit]
 
-        # Determine which memories to search
-        if category == "all":
-            memories = self._cache.get("all", [])
-        else:
-            memories = self._cache.get(category, [])
+    def _search(self, memories: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+        query_lower = query.lower()
 
         # Collect matching memories with their importance scores
         matching = []
@@ -82,7 +125,7 @@ class MemoryCache:
         # Sort by importance (descending), then by tick_no (most recent first)
         matching.sort(key=lambda m: self._memory_score(m), reverse=True)
 
-        return matching[:limit]
+        return matching
 
     def get_recent_memories(
         self,

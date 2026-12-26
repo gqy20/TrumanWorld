@@ -153,7 +153,15 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         if runtime_ctx and runtime_ctx.enable_memory_tools and runtime_ctx.memory_cache is not None:
             from app.agent.memory_mcp_server_cached import create_memory_mcp_server_cached
 
-            memory_server = create_memory_mcp_server_cached(runtime_ctx.memory_cache)
+            cache = runtime_ctx.memory_cache
+            tools = cache.decision_tools
+            memory_server = create_memory_mcp_server_cached(cache, tools=tools)
+            if tools is not None:
+                options.tools = []
+                options.strict_mcp_config = True
+                options.allowed_tools = [
+                    f"mcp__trumanworld-memory__{tool.name}" for tool in tools.definitions()
+                ]
             from claude_agent_sdk.types import McpSdkServerConfig
 
             options.mcp_servers = {
@@ -172,7 +180,11 @@ class ClaudeSDKDecisionProvider(AgentDecisionProvider):
         runtime_ctx: RuntimeContext | None = None,
     ) -> RuntimeDecision:
         pool_key = self._get_pool_key(invocation)
-        if self._pool and self._pool.is_warmed_up(pool_key):
+        # A warmed client cannot replace its MCP server with this decision's snapshot.
+        needs_mcp = (
+            runtime_ctx and runtime_ctx.enable_memory_tools and runtime_ctx.memory_cache is not None
+        )
+        if not needs_mcp and self._pool and self._pool.is_warmed_up(pool_key):
             logger.debug(f"Using POOLED connection for pool_key: {pool_key}")
             return await self._decide_with_pool(invocation, runtime_ctx=runtime_ctx)
 

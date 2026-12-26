@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -97,9 +98,16 @@ class AgentConfig(BaseModel):
     work_description: str | None = None  # inline work description (replaces WORK_DESCRIPTIONS dict)
     home: str
     personality: dict = Field(default_factory=dict)
+    skills: list[Literal["barista"]] = Field(default_factory=list, max_length=1)
     capabilities: AgentCapabilities = Field(default_factory=AgentCapabilities)
     model: AgentModelConfig = Field(default_factory=AgentModelConfig)
     root_dir: Path | None = None
+
+    @model_validator(mode="after")
+    def validate_skills(self) -> AgentConfig:
+        if self.skills and (self.occupation != "barista" or self.workplace != "corner_cafe"):
+            raise ValueError("barista requires a barista at corner_cafe")
+        return self
 
     @property
     def prompt_path(self) -> Path:
@@ -131,6 +139,12 @@ class AgentConfigLoader:
             raw = yaml.safe_load(file) or {}
 
         config = AgentConfig.model_validate(raw)
+        if "barista" in config.skills:
+            directory = path.parent / "skills/barista"
+            for name in ("SKILL.md", "menu.md"):
+                resource = directory / name
+                if not resource.is_file() or resource.resolve() != resource.absolute():
+                    raise ValueError(f"Invalid barista resource: {name}")
         config.root_dir = path.parent
         return config
 
