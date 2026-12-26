@@ -1,7 +1,6 @@
 """Exercise six concurrent rooms in the packaged demo without a simulation server."""
 
 import json
-import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -84,7 +83,7 @@ class RoomRun:
 
 def main():
     package = demo.ARCHIVE / "Windows"
-    user = Path(os.environ["LOCALAPPDATA"]) / "TrumanWorldUE"
+    user = demo.user_dir()
     folder = user / "Saved/Automation/runs" / uuid4().hex
     folder.mkdir(parents=True)
     ue.RUN, ue.CURRENT = folder, "rooms"

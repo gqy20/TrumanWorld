@@ -16,6 +16,14 @@ ARCHIVE = ue.ROOT.parents[1] / "dist/UE-Demo"
 ENTRY = "/Engine/Maps/Entry"
 
 
+def user_dir():
+    override = os.environ.get("TRUMANWORLD_UE_USER_DIR")
+    if override:
+        return Path(override).resolve()
+    build = ue.workspace_build()
+    return (build / "automation" if build else Path(os.environ["LOCALAPPDATA"])) / "TrumanWorldUE"
+
+
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -49,6 +57,7 @@ def build():
             "-utf8output",
         ],
         check=True,
+        env=ue.process_env(),
     )
     root = ARCHIVE / "Windows"
     if not (root / "TrumanWorldUE.exe").is_file():
@@ -73,7 +82,7 @@ def launch(opts):
     exe = root / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
     if not exe.is_file():
         raise FileNotFoundError(exe)
-    user = Path(os.environ["LOCALAPPDATA"]) / "TrumanWorldUE"
+    user = user_dir()
     run = user / "Saved/Automation/runs" / uuid4().hex
     run.mkdir(parents=True)
     ue.RUN, ue.CURRENT = run, "packaged"

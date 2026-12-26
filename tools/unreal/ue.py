@@ -21,6 +21,29 @@ import snapshot
 
 ROOT = Path(__file__).resolve().parents[2] / "unreal/TrumanWorldUE"
 PROJECT = ROOT / "TrumanWorldUE.uproject"
+
+
+def workspace_build():
+    """Recognize the checkout and its dist/UE-Demo/Windows/Client copy only."""
+    base = Path(__file__).resolve().parents[2]
+    if base.parts[-4:] == ("dist", "UE-Demo", "Windows", "Client"):
+        base = base.parents[3]
+    if (base / "unreal/TrumanWorldUE/TrumanWorldUE.uproject").is_file():
+        return base / "build"
+    return None
+
+
+def process_env():
+    build = workspace_build()
+    if build is None:
+        return None
+    temp = build / "temp"
+    temp.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
+    env.setdefault("UE-ZenDataPath", str(build / "zen"))
+    return env
+
+
 OUT = ROOT / "Saved/Automation"
 MAP = "/Game/Generated/Automation/Sandbox"
 WORLD = OUT / "world.json"
@@ -202,7 +225,7 @@ def execute(
     try:
         with log.open("wb") as stream, log.open("rb") as reader:
             process = subprocess.Popen(
-                args, cwd=cwd or ROOT, stdout=stream, stderr=subprocess.STDOUT
+                args, cwd=cwd or ROOT, stdout=stream, stderr=subprocess.STDOUT, env=process_env()
             )
             while True:
                 try:

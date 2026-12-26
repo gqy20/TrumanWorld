@@ -145,7 +145,7 @@ def window(check=False):
         app.after(300, finish, pool.submit(demo.launch, opts))
 
     def evidence():
-        path = Path(os.environ["LOCALAPPDATA"]) / "TrumanWorldUE/Saved/Automation/runs"
+        path = demo.user_dir() / "Saved/Automation/runs"
         if path.is_dir():
             os.startfile(path)
         else:

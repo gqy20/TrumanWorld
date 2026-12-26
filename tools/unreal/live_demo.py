@@ -156,5 +156,7 @@ if __name__ == "__main__":
         parser.error("--verify-reconnect needs --duration of at least 10 seconds")
     if args.duration < 0:
         parser.error("duration cannot be negative")
-    with TemporaryDirectory(prefix="TrumanWorld-") as tmp:
+    temp = ROOT / "build/temp"
+    temp.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="TrumanWorld-", dir=temp) as tmp:
         asyncio.run(run(Path(tmp).resolve(), args.duration, args.verify_reconnect, args.backend_root))

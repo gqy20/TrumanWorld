@@ -22,10 +22,27 @@ class DemoTest(unittest.TestCase):
         self.enterContext(patch.object(ue, "RUN", None))
         self.enterContext(patch.object(ue, "CURRENT", ""))
         self.enterContext(
-            patch.dict(os.environ, LOCALAPPDATA=str(self.root / "user data"))
+            patch.dict(os.environ, LOCALAPPDATA=str(self.root / "user data"),
+                       TRUMANWORLD_UE_USER_DIR="")
         )
+        self.enterContext(patch.object(ue, "__file__", str(self.root / "tools/unreal/ue.py")))
         self.execute = self.enterContext(patch.object(ue, "execute"))
         self.execute.return_value = {"warnings": 0, "routes_ok": True}
+
+    def test_development_and_installed_paths(self):
+        self.assertEqual(demo.user_dir(), self.root / "user data/TrumanWorldUE")
+        self.assertIsNone(ue.process_env())
+        project = self.root / "unreal/TrumanWorldUE/TrumanWorldUE.uproject"
+        project.parent.mkdir(parents=True)
+        project.touch()
+        expected = self.root / "build/automation/TrumanWorldUE"
+        self.assertEqual(demo.user_dir(), expected)
+        self.assertEqual(Path(ue.process_env()["TEMP"]), self.root / "build/temp")
+        packaged = self.root / "dist/UE-Demo/Windows/Client/tools/unreal/ue.py"
+        with patch.object(ue, "__file__", str(packaged)):
+            self.assertEqual(demo.user_dir(), expected)
+        with patch.dict(os.environ, TRUMANWORLD_UE_USER_DIR=str(self.root / "override")):
+            self.assertEqual(demo.user_dir(), self.root / "override")
 
     def run_cli(self, *args):
         with patch.object(sys, "argv", ["package_demo.py", *args]):

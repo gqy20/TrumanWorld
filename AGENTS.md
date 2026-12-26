@@ -49,6 +49,9 @@ Use the lightweight `docs/` hierarchy instead of the old flat layout. New featur
 
 ## Simulation and Unreal Engine
 
+- On Windows, dot-source `. ./scripts/dev-env.ps1` in the project shell before development, recordings, model downloads or install verification. It scopes temp files, UE automation and Zen to this checkout's ignored `build/`. Use `build/downloads/` for model staging. Keep browser profiles, secrets and installed user data outside the checkout. Never redirect system-wide AppData.
+- Use a temporary directory under `build/temp/` for install tests, clean it up after the test, and keep final releases in `dist/`. Preserve raw frames until the corresponding video has been verified and any needed source footage archived. See the [demo storage guide](docs/operations/TOWN_DEMO.md#开发缓存与录制归档).
+
 - Before parallel work, verify `git rev-parse --show-toplevel` and `git status -sb`. Main owns UE, tools/unreal, frontend, CI and integration. Use the separate feat/agent-world worktree for backend, agents, scenarios and migrations. Never switch the other window's branch or stage its edits.
 - Start each backend iteration from the integrated baseline with `git merge --ff-only main` in a clean backend worktree. If branches diverge, preserve both histories and coordinate integration. Never reset shared work. Use uv for Python and the frontend's pinned pnpm for Node.
 - Replace internal interfaces and all their callers, tests and fixtures together. Remove obsolete implementations. For public contracts, agree on rollout and acceptance tests first. Protect persisted data, private information, run isolation and transaction boundaries.

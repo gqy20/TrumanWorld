@@ -1,6 +1,15 @@
 @echo off
 setlocal
 set "user=%LOCALAPPDATA%\TrumanWorldUE"
+for %%I in ("%~dp0..\..\..") do set "repo=%%~fI"
+if exist "%repo%\unreal\TrumanWorldUE\TrumanWorldUE.uproject" (
+    set "user=%repo%\build\automation\TrumanWorldUE"
+    if not defined UE-ZenDataPath set "UE-ZenDataPath=%repo%\build\zen"
+    if not exist "%repo%\build\temp" mkdir "%repo%\build\temp"
+    set "TEMP=%repo%\build\temp"
+    set "TMP=%repo%\build\temp"
+)
+if defined TRUMANWORLD_UE_USER_DIR set "user=%TRUMANWORLD_UE_USER_DIR%"
 set "id=demo-%RANDOM%-%RANDOM%"
 set "run=%user%\Saved\Automation\runs\%id%"
 mkdir "%run%" || exit /b 1

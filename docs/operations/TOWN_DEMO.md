@@ -266,7 +266,7 @@ RTX 4060 Laptop GPU，D3D12 SM5，UE 5.9 独立游戏进程，Island 日间固�
 ## Win64 测试包验收
 
 - 2026-12-26，最终包的离线场景和 Live 清单均核对过 60 件新模型，另复用 5 件咖啡馆道具。打包进程的 23 幕加速播放完整结束，输出 900 帧，预览为 1280 × 720、30 fps、30 秒、无声。默认时长另用 1920 × 1080 离屏验收。UE 日志显示从 TW_DIRECTOR_READY 到 TW_DEMO_DONE 共 600.204 秒，23 幕全部执行。
-- 本机打包版证据位于 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs`。脚本目录为 `20261226T094356-144816Z`，正常速度记录在 realtime-1f5b7eb96ccf46a2b6bd6957d628b56b/engine.log。六名居民分别拟合握杯和持手机姿势，按道具骨骼的缩放混合手指旋转。口型加入停顿，尚无逐指碰撞或音素同步。未在其他机器进行冷启动安装测试。
+- 本机打包版证据已归档到 `build/automation/TrumanWorldUE/Saved/Automation/runs`。脚本目录为 `20261226T094356-144816Z`，正常速度记录在 realtime-1f5b7eb96ccf46a2b6bd6957d628b56b/engine.log。六名居民分别拟合握杯和持手机姿势，按道具骨骼的缩放混合手指旋转。口型加入停顿，尚无逐指碰撞或音素同步。未在其他机器进行冷启动安装测试。
 - 隔离 SQLite 和 heuristic 后端下，Live 导演测试 `36cf7fae96bb4e9794b6f131a075d5c5` 在 tick 45 选中咖啡馆停电，tick 51 复电后切换到 Bob 的对话。测试结束后暂停请求遭遇 SQLite 写锁。对临时库做完整性检查并启用 WAL 后，固定机位测试 `0fbf8a8f97c245afb2c95536344ca3c4` 在 tick 60 关闭店内三盏灯，tick 66 恢复。项目默认数据库配置不变。
 
 - 打包版对照正午、傍晚和夜间全岛以及早上海岸。夜间同机位对比左上方远海，亮度标准差从 12.68 降至 6.51，仍可见部分周期性波纹。按固定机位比较时注意区分局部照明和环境光。
@@ -288,7 +288,7 @@ uv run --project backend --no-sync python tools/unreal/verify_rooms.py
 
 第一项只在隔离演示服务器的第二、三次世界查询返回 503，要求客户端显示断线、恢复并确认同一份重发快照。第二项在打包程序中使用固定输入，同时占用六处室内工位，中断窗边互动，再让该居民从咖啡馆走到办公室。它验证客户端行为，不测后端决策。
 
-本机回归记录可在 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs` 下按运行 ID 查找。
+本机回归记录按运行 ID 查找，开发目录见下文。
 
 | 运行 ID | 模式 | 实际结果 |
 |---|---|---|
@@ -302,10 +302,26 @@ Win64 本地启发式运行 `b5c9da0dca0b46dab21e9b1bb46cf8aa` 持续 155 秒，
 
 自主模式下，narrative_world 的本地启发式策略会根据两人所在位置、上一句发言和当前对方选择回应。家中散步邀请得到明确回应后，双方可提交移动意图，出发和到达按同一 movement_id 核对。此例使用有限的对白规则，导演提示优先。其他居民和事件仍会影响结果。用 `cd backend` 后执行 `uv run pytest tests/api/test_live_story.py`，可单独验证无需手动指定动作的对话和出行。
 
+## 开发缓存与录制归档
+
+在仓库根目录打开 PowerShell，先执行 `. ./scripts/dev-env.ps1`。环境变量只在当前进程及其子进程生效。要直接启动编辑器，请从这个终端运行 UnrealEditor。通过资源管理器或 Epic Launcher 启动的编辑器不会继承这里的设置。
+
+| 目录 | 用途 |
+|---|---|
+| `build/automation/TrumanWorldUE/Saved/Automation/runs/<ID>` | 源码脚本和仓库内 Win64 演示包的截图、逐帧录制、场景和日志 |
+| `build/temp/` | TEMP、TMP、TMPDIR 和 Live 临时世界。安装验收用独立临时子目录，结束后回收 |
+| `build/zen/` | UE 本地 Zen 数据。不要拆删 cas、索引或正在使用的缓存 |
+| `build/downloads/` | 手动下载或导入模型的中转目录。付费源文件先归档到持久存储 |
+| `dist/` | 发布包、已验收视频 |
+
+源码启动器与仓库内 `dist/UE-Demo/Windows` 默认使用项目路径。可用绝对路径 `TRUMANWORLD_UE_USER_DIR` 指定其他用户目录。独立发行包在普通用户环境中沿用 `%LOCALAPPDATA%\TrumanWorldUE`。编辑器自动化证据仍在 `unreal/TrumanWorldUE/Saved/Automation`。已有共享 Zen 库不自动删除。若本机有显式 Zen 覆盖设置，以启动日志为准。
+
+录制时记录运行 ID。合成后检查视频能否解码、时长及首尾画面，确认不需要重剪或已归档后，只回收该次的 `Frame*.png`、`Motion*.png`。保留关键截图、JSON 和日志。未归档的原始帧不能随整个 build 目录清空。
+
 ## 排查顺序
 
 使用 Python 启动器时，先看末行的 `routes_ok` 和 `unresolved_routes`。若有阻塞，按 `line` 回查原始日志，`leg` 标记室内外路段，`start`、`goal` 和障碍边界使用 UE 世界坐标，单位为厘米。可按[自动化日志说明](../engineering/UNREAL_AUTOMATION.md)关联后端请求。双击离线脚本不会生成这份摘要。
 
-1. 开发命令查看 `$out/runs/<运行 ID>/events.jsonl`。打包后的 Python 启动器会打印 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs\<运行 ID>`，查看其中的 `events.jsonl` 和 `packaged.log`。双击脚本绕过 Python 日志采集。
+1. 开发命令查看 `$out/runs/<运行 ID>/events.jsonl`。打包后的 Python 启动器会打印实际运行目录，查看其中的 `events.jsonl` 和 `packaged.log`。双击 StartDemo.cmd 绕过 Python 日志采集。
 2. 导入中断时先查 `demo-<批次>.log` 的首个错误。若为内存不足，关闭其他 UE 实例，确认系统提交空间充足，再执行 `import --demo-only`。重复失败时用 `--names` 只选择一个 ID。
 3. 室内异常查看 `TW_INTERIOR_READY`、`TW_SLOT_BLOCKED`。编排中断定位最后一条 `TW_DEMO_CUE` 与 `TW_DEMO_FAILED`，核对该角色动作、地点和槽位。Live 连接先确认运行 UUID、地图版本和后端时间步是否变化，再查看 `TW_LIVE_APPLIED`。
