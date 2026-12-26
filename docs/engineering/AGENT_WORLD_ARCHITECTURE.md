@@ -21,7 +21,7 @@
 | 范围 | 已有实现 | 待验证或补齐 |
 |---|---|---|
 | 内容与实例 | [创建与恢复](../../backend/app/api/routes/runs.py) 分配 Run 或沿用旧记录。[场景初始化](../../backend/app/scenario/bundle_world/seed.py) 在启用 seed 时创建独立人物、地点、关系和初始资产 | [人物注册表](../../backend/app/agent/registry.py) 仍按配置路径加载提示词。旧 Run 能否跨版本恢复要单独验证 |
-| 时间与随机性 | [数据模型](../../backend/app/store/models.py) 有可空的 world_seed。[相遇逻辑](../../backend/app/sim/perception.py) 用种子和双方 ID 计算候选时机 | [创建请求](../../backend/app/api/schemas/simulation.py) 尚无完整种子入口。实例 ID 参与相遇时机计算，已复现跨 Run 漂移 |
+| 时间与随机性 | [数据模型](../../backend/app/store/models.py) 有可空的 world_seed。[相遇逻辑](../../backend/app/sim/perception.py) 用种子和双方 ID 计算候选时机 | [创建请求](../../backend/app/api/schemas/simulation.py) 尚无完整种子入口。B2 已修复相遇时机和活动步骤时长的跨 Run 漂移 |
 | 认知 | [认知接口](../../backend/app/cognition/interfaces.py) 分开居民和导演。居民有规划、反应、反思，支持 LangGraph、Claude SDK 和启发式路径 | 后端间可获得的信息和权限需要同一组契约测试。启发式结果单独标记 |
 | 记忆 | [快照构建](../../backend/app/sim/agent_snapshot_builder.py) 预加载个人记忆。[调度器](../../backend/app/sim/tick_orchestrator.py) 在 narrative_world 将缓存最近六条注入 world.recent_memories。[Claude 适配器](../../backend/app/cognition/claude/decision_provider.py) 可挂载记忆 MCP | [LangGraph 适配器](../../backend/app/cognition/langgraph/agent_backend.py) 与 Claude 在该场景均收到窗口内约定。窗口外的按需读取能力仍有差异 |
 | 感知 | B1 统一近期事件的接收者检查，旁观者只获得事发时的听觉或视觉记忆 | 暂未模拟墙体遮挡和朝向，旧事件不补算旁观者 |
@@ -289,6 +289,15 @@ Web 控制请求经后端验证，UE 只消费位置、动作、表情和必要�
 - [近期事件查询](../../backend/app/store/repository_modules/agents.py) 在排序限额之前按发起者、接收者或会话参与名单筛选。当前地点不再授权读取历史原文。导演系统消息按场景支援角色筛选，有具体目标时再取交集。人物详情默认不开放导演系统消息。
 - 公开发言按当时听距、移动到达按到达时视距判断，要求同一区域。旁观者只生成一条带来源事件的 observation 记忆，不加入会话、不能读取完整事件。位置使用现有地图入口、活动或在途坐标。未提供空间配置的世界不推测旁观者。旧记录不补发，不清除旧会话已经接收的内容。
 - [接收者与会话测试](../../backend/tests/sim/test_event_audience.py) 和[感知测试](../../backend/tests/sim/test_perception.py) 覆盖定向消息、中途加入、私聊、距离与到达。两条推进路径复用事件构造和旁观记忆写入，沿用上层事务，无表结构变更。
+
+### 10.6 B2 稳定身份与环境种子
+
+手动和隔离加载器使用[相同的身份规则](../../backend/app/scenario/types.py)。优先采用场景的 agent_config_id。旧记录缺少配置身份时只移除完整的 run_id 加连字符前缀，保留本地 ID 中的连字符。没有稳定本地身份的自定义人物仍使用原 ID，此时跨 Run 对照需先补齐配置身份。作为独立人物的模板应有各自的稳定键。
+
+- 相遇候选用排序后的双方稳定键和 world_seed 计算冷却相位。相同条件下，两次运行的候选 Tick 应一致。不同种子可能落入同一相位。
+- 活动时长使用同一人物稳定键、种子、活动类型、步骤与起始世界时间。回归测试对比两局、两条加载路径的咖啡活动各步骤时长，避免仅对比总时间。
+- 实例 ID 仍用于数据库、行动目标、会话、所有权和相遇关联号。跨局比较时按稳定身份与游戏时间归一化，不能要求关联号相同。已创建的活动和历史事件不重写，旧世界今后新计算的候选和步骤时长可能与旧版本不同。
+- 本次沿用已有 world_seed 字段与空值回退 0 的约定，未改变公开创建请求。对照测试在初始化前设置种子。用户可配置的种子入口、配置冻结和模型采样复现不在本次改动内。
 
 ## 11. 设计依据与关联文档
 

@@ -16,7 +16,7 @@ from app.scenario.embodiment_config import (
 )
 from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
 from app.scenario.runtime_config import ScenarioRuntimeConfig
-from app.scenario.types import ScenarioGuidance, get_world_role
+from app.scenario.types import ScenarioGuidance, get_world_role, scenario_agent_key
 from app.sim.event_utils import format_event_for_context
 from app.sim.movement import AgentMovementState
 from app.sim.activity import ActivityInstance
@@ -107,6 +107,7 @@ class ContextBuilder:
             activity = ActivityInstance.from_dict(agent.activity)
             agent_states[agent.id] = AgentState(
                 id=agent.id,
+                scenario_agent_id=scenario_agent_key(profile, agent.id, run_id),
                 name=agent.name,
                 location_id=location_id,
                 status=agent.status or {},

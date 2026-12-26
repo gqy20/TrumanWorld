@@ -64,6 +64,12 @@ class AgentState:
     workplace_id: str | None = None
     movement: AgentMovementState | None = None
     activity: ActivityInstance | None = None
+    scenario_agent_id: str | None = None
+
+    @property
+    def seed_key(self) -> str:
+        """Use a stable identity only for simulation draws, not ownership or authorization."""
+        return self.scenario_agent_id or self.id
 
 
 @dataclass(frozen=True)
@@ -780,7 +786,7 @@ class WorldState:
             duration_seconds = self.embodiment_catalog.resolve_duration(
                 step.duration_seconds,
                 world_seed=self.world_seed,
-                agent_id=agent_id,
+                agent_id=self.agents[agent_id].seed_key,
                 activity_type=activity_type,
                 step_id=step.id,
                 started_at_iso=started_at.isoformat(),

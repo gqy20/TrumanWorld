@@ -13,7 +13,10 @@ from app.cognition.langgraph.agent_backend import LangGraphAgentBackend
 from app.cognition.types import AgentDecisionResult
 from app.infra.settings import get_settings
 from app.scenario.bundle_registry import resolve_agents_root_for_scenario
+from app.scenario.factory import create_scenario
+from app.scenario.types import scenario_agent_key
 from app.sim.context import ContextBuilder
+from app.sim.world_loader import load_tick_data
 from app.sim.perception import build_encounter_candidates
 from app.sim.service import SimulationService
 from app.sim.tick_orchestrator import TickOrchestrator
@@ -236,24 +239,46 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
     assert lookups == ([True] * 4 if provider == "claude_sdk" else [])
 
 
-async def test_encounter_seed_baseline(db_session, offline_settings):
+async def test_seeded_encounters_and_activities_are_run_independent(db_session, offline_settings):
     schedules = []
+    durations = []
     for prefix in ("baseline-a", "baseline-b"):
         run = make_run(prefix, scenario_type="narrative_world", tick_minutes=5)
         run.world_seed = 42
         db_session.add(run)
         await db_session.commit()
-        service = SimulationService(db_session)
-        await service.seed_demo_run(prefix)
-        world = await ContextBuilder(db_session).load_world(prefix, run, run.tick_minutes)
-        assert world.world_seed == 42
-        world.agents = {key: world.agents[key] for key in (f"{prefix}-alice", f"{prefix}-truman")}
-        world.agents[f"{prefix}-truman"].location_id = world.agents[f"{prefix}-alice"].location_id
-        ticks = []
-        for tick in range(12):
-            world.current_tick = tick
-            if build_encounter_candidates(world, world.social_spatial_config):
-                ticks.append(tick)
-        schedules.append(ticks)
-    # Known drift: instance IDs currently participate in the encounter phase.
-    assert schedules == [[0, 6], [4, 10]]
+        await SimulationService(db_session).seed_demo_run(prefix)
+        manual = await ContextBuilder(db_session).load_world(prefix, run, run.tick_minutes)
+        scheduled = await load_tick_data(
+            session=db_session,
+            run_id=prefix,
+            scenario=create_scenario(run.scenario_type, db_session),
+        )
+        for world in (manual, scheduled.world):
+            assert world.world_seed == 42
+            alice, truman = f"{prefix}-alice", f"{prefix}-truman"
+            world.agents = {key: world.agents[key] for key in (alice, truman)}
+            world.agents[truman].location_id = world.agents[alice].location_id
+            ticks = []
+            for tick in range(12):
+                world.current_tick = tick
+                for pair in build_encounter_candidates(world, world.social_spatial_config):
+                    assert {pair.agent_id, pair.target_agent_id} == {alice, truman}
+                    ticks.append(tick)
+            schedules.append(ticks)
+            activity = world.start_agent_activity(alice, "drink_coffee")
+            assert activity.agent_id == alice
+            durations.append([step.duration_seconds for step in activity.steps])
+    assert durations[0] and all(d == durations[0] for d in durations), durations
+    assert schedules[0] and all(s == schedules[0] for s in schedules), schedules
+
+
+def test_scenario_agent_key_preserves_hyphens_and_prioritizes_declared_identity():
+    assert (
+        scenario_agent_key({"agent_config_id": "coffee-owner"}, "run-a-123", "run-a")
+        == "coffee-owner"
+    )
+    assert scenario_agent_key({}, "run-a-coffee-owner", "run-a") == "coffee-owner"
+    assert (
+        scenario_agent_key(None, "other-run-a-coffee-owner", "run-a") == "other-run-a-coffee-owner"
+    )

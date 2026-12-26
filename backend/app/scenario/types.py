@@ -60,6 +60,11 @@ def get_world_role(profile: Mapping[str, Any] | None) -> str | None:
     return role if isinstance(role, str) and role else None
 
 
+def scenario_agent_key(profile: Mapping[str, Any] | None, agent_id: str, run_id: str) -> str:
+    """Legacy rows may carry only the exact run-prefixed instance ID."""
+    return get_agent_config_id(profile) or agent_id.removeprefix(f"{run_id}-")
+
+
 def get_agent_config_id(profile: Mapping[str, Any] | None) -> str | None:
     """Return the agent_config_id field from an agent profile, or None."""
     if not profile:

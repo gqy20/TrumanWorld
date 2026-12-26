@@ -145,3 +145,28 @@ def test_arrival_is_visible_at_destination_without_disclosing_route():
     (arrival,) = [item for item in result.accepted if item.action_type == "move_arrived"]
     assert arrival.observer_memories == {"bob": "Saw Alice arrive."}
     assert "observer_memories" not in arrival.event_payload
+
+
+def test_encounter_phase_uses_unordered_scenario_keys_but_keeps_instance_ids():
+    world = _world()
+    config = _config(cooldown_minutes=30)
+
+    def schedule():
+        ticks = []
+        for tick in range(12):
+            world.current_tick = tick
+            for pair in build_encounter_candidates(world, config):
+                assert (pair.agent_id, pair.target_agent_id) == ("alice", "bob")
+                ticks.append(tick)
+        return ticks
+
+    baseline = schedule()
+    world.agents["alice"].scenario_agent_id = "bob"
+    world.agents["bob"].scenario_agent_id = "alice"
+    assert baseline and schedule() == baseline
+    # Different seeds may collide in the same six-tick cooldown bucket.
+    phases = set()
+    for seed in range(12):
+        world.world_seed = seed
+        phases.add(tuple(schedule()))
+    assert len(phases) > 1

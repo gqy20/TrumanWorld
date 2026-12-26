@@ -9,6 +9,7 @@ from app.scenario.embodiment_config import (
     load_social_spatial_config_for_scenario,
 )
 from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
+from app.scenario.types import scenario_agent_key
 from app.sim.agent_snapshot_builder import build_agent_relationship_contexts, build_agent_snapshots
 from app.sim.context import get_run_world_effects, get_run_world_time, load_active_conversations
 from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
@@ -89,6 +90,7 @@ async def load_tick_data(
         activity = ActivityInstance.from_dict(agent.activity)
         agent_states[agent.id] = AgentState(
             id=agent.id,
+            scenario_agent_id=scenario_agent_key(profile, agent.id, run_id),
             name=agent.name,
             location_id=location_id,
             status=agent.status or {},

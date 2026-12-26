@@ -218,7 +218,8 @@ def build_encounter_candidates(
 
 
 def _is_candidate_tick(world: WorldState, left_id: str, right_id: str, cooldown: int) -> bool:
-    material = f"{world.world_seed}:{left_id}:{right_id}".encode()
+    left, right = sorted((world.agents[left_id].seed_key, world.agents[right_id].seed_key))
+    material = f"{world.world_seed}:{left}:{right}".encode()
     phase = int.from_bytes(hashlib.sha256(material).digest()[:4], "big") % cooldown
     return world.current_tick % cooldown == phase
 
