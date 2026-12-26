@@ -21,6 +21,7 @@ class UResidentMotion : public UAnimInstance
     virtual FAnimInstanceProxy *CreateAnimInstanceProxy() override;
     virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy *Proxy) override;
     virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+    virtual void NativePostEvaluateAnimation() override;
     void Express(float Delta, bool Moving);
     bool Scripted = false;
     float Joy = 0, EyesClosed = 0, Mouth = 0;
@@ -28,6 +29,9 @@ class UResidentMotion : public UAnimInstance
   public:
     static bool PlayScript(USkeletalMeshComponent *Mesh, UAnimSequence *Clip, const TCHAR *ActionName);
     float RightGrip = 0, LeftGrip = 0, Nod = 0;
+    TWeakObjectPtr<class UStaticMeshComponent> CafeCup;
+    FTransform CupRest;
+    float CupLift = 0;
     UPROPERTY()
     TObjectPtr<UAnimSequence> Current;
     UPROPERTY()

@@ -29,11 +29,16 @@ class ATownDirector : public AHUD
     bool Script = false, Paused = false;
     FVector RoomEye = FVector::ZeroVector, RoomAim = FVector::ZeroVector;
     float RoomFov = 0;
+    bool InPassage = false;
+    void WalkThroughDoor(int32 Beat, float Progress);
+    void BlendPorchView(float Weight);
     int32 FilmFrame = -1;
     TArray<FVector> Route;
     FString Caption;
     FString LiveClock, LiveStatus;
     FString LiveBeat, Peer;
+    TArray<FString> StoryLines;
+    FString LastEvent;
     int32 LiveLens = 1;
     ASkeletalMeshActor *ActorAt(int32 Index) const;
     void SelectMode(int32 Next);

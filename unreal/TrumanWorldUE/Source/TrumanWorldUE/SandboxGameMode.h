@@ -104,6 +104,7 @@ class ASandboxGameMode : public AGameModeBase
     FString ActiveInterior() const;
     bool InteriorSlot(const FString &Slot, FVector &Position, float &Yaw) const;
     void SetInteriorDoor(bool Open);
+    void UpdateCafeCup(class USkeletalMeshComponent *Mesh, float Progress);
     ASandboxGameMode();
     virtual void StartPlay() override;
 };

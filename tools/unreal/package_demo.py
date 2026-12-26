@@ -131,6 +131,18 @@ def launch(opts):
             markers.append("TW_CAPTURE_PROCESSED")
     if opts.story:
         markers.append("TW_DEMO_DONE source=script cues=23")
+    if opts.verify_story:
+        markers.extend(
+            [
+                "TW_DOOR_WALK room=Home entering=0",
+                "TW_DOOR_WALK room=Cafe entering=1",
+                "TW_DOOR_WALK room=Cafe entering=0",
+                "TW_CUP state=reach",
+                "TW_CUP state=lift",
+                "TW_CUP state=placed",
+                "TW_CUP state=returned",
+            ]
+        )
     smoke = opts.capture or opts.duration or opts.verify_story
     if smoke:
         args.extend(["-RenderOffscreen", "-unattended", "-nosound"])

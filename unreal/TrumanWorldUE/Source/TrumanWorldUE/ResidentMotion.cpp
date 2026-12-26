@@ -6,11 +6,70 @@
 #include "Animation/AnimSequence.h"
 #include "AnimationRuntime.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
 
 namespace
 {
+// retarget_alice.py accessory frame, in UE centimetres, relative to the exported hand.
+FTransform CupInHand(const FReferenceSkeleton &Ref, int32 Wrist)
+{
+    const FQuat Rest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, Wrist).GetRotation();
+    const FQuat Grip = Rest.Inverse() * FQuat(FVector::RightVector, .56 + HALF_PI)
+        * FQuat(FVector::ForwardVector, -HALF_PI);
+    return FTransform(Grip, Grip.RotateVector(FVector(10.1, -4.7, .2) * 1.06));
+}
+
+// Preserve both arm lengths and wrist orientation while reaching the cup on the table.
+void ReachCup(FCompactPose &Pose, FCompactPoseBoneIndex Hand, FVector Target, float Weight)
+{
+    const auto &Bones = Pose.GetBoneContainer();
+    const auto Elbow = Bones.GetParentBoneIndex(Hand);
+    if (!Elbow.IsValid())
+        return;
+    const auto Shoulder = Bones.GetParentBoneIndex(Elbow);
+    if (!Shoulder.IsValid())
+        return;
+    auto ParentSpace = [&](FCompactPoseBoneIndex Bone) {
+        FTransform Result = FTransform::Identity;
+        for (auto I = Bones.GetParentBoneIndex(Bone); I.IsValid(); I = Bones.GetParentBoneIndex(I))
+            Result *= Pose[I];
+        return Result;
+    };
+    const FTransform Original = Pose[Hand] * ParentSpace(Hand);
+    const int32 SpineIndex = Bones.GetReferenceSkeleton().FindBoneIndex(TEXT("spine_01"));
+    if (SpineIndex != INDEX_NONE)
+    {
+        const auto Spine = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(SpineIndex));
+        if (Spine.IsValid())
+        {
+            const FQuat Basis = ParentSpace(Spine).GetRotation();
+            const FQuat Lean = Basis.Inverse() * FQuat(FVector::ForwardVector, -.43 * Weight) * Basis;
+            Pose[Spine].SetRotation((Lean * Pose[Spine].GetRotation()).GetNormalized());
+        }
+    }
+    const FTransform Parent = ParentSpace(Shoulder);
+    const FTransform Upper = Pose[Shoulder] * Parent, Lower = Pose[Elbow] * Upper;
+    const FTransform Wrist = Pose[Hand] * Lower;
+    const FVector A = Upper.GetLocation(), B = Lower.GetLocation(), C = Wrist.GetLocation();
+    const double L = (B - A).Size(), R = (C - B).Size();
+    const FVector Delta = FMath::Lerp(Original.GetLocation(), Target, double(Weight)) - A;
+    const FVector Axis = Delta.GetSafeNormal();
+    const FVector Bend = FVector::VectorPlaneProject(B - A, Axis).GetSafeNormal();
+    if (L < .1 || R < .1 || Axis.IsNearlyZero() || Bend.IsNearlyZero())
+        return;
+    const double Distance = FMath::Clamp(Delta.Size(), FMath::Abs(L - R) + .01, L + R - .01);
+    const double Along = (L * L - R * R + Distance * Distance) / (2 * Distance);
+    const FVector Mid = A + Axis * Along + Bend * FMath::Sqrt(FMath::Max(0., L * L - Along * Along));
+    const FQuat U = FQuat::FindBetweenVectors(B - A, Mid - A) * Upper.GetRotation();
+    const FQuat V = FQuat::FindBetweenVectors(C - B, A + Axis * Distance - Mid) * Lower.GetRotation();
+    Pose[Shoulder].SetRotation((Parent.GetRotation().Inverse() * U).GetNormalized());
+    Pose[Elbow].SetRotation((U.Inverse() * V).GetNormalized());
+    Pose[Hand].SetRotation((V.Inverse() * Original.GetRotation()).GetNormalized());
+}
+
 struct FResidentProxy : FAnimInstanceProxy
 {
     using FAnimInstanceProxy::FAnimInstanceProxy;
@@ -26,6 +85,9 @@ struct FResidentProxy : FAnimInstanceProxy
         float Cup, Phone;
     };
     int32 CupIndex = INDEX_NONE, PhoneIndex = INDEX_NONE;
+    bool ExternalCup = false;
+    float Reach = 0;
+    FVector WristTarget = FVector::ZeroVector;
     TArray<FJoint> Fingers;
     TWeakObjectPtr<USkeletalMesh> Rig;
     int32 HeadIndex = INDEX_NONE;
@@ -92,6 +154,15 @@ struct FResidentProxy : FAnimInstanceProxy
         auto *Mesh = Motion->GetOwningComponent()->GetSkeletalMeshAsset();
         if (Mesh && Rig.Get() != Mesh)
             BindJoints(Mesh);
+        ExternalCup = Motion->CafeCup.IsValid();
+        Reach = ExternalCup ? Motion->UpperWeight * (1.f - Motion->CupLift) : 0.f;
+        if (Reach > 0)
+        {
+            auto *Cup = Motion->CafeCup.Get();
+            const FVector Table = Motion->CupRest.TransformPosition(Cup->GetStaticMesh()->GetBoundingBox().GetCenter());
+            WristTarget = Motion->GetOwningComponent()->GetComponentTransform().InverseTransformPosition(Table)
+                - FVector(10.1, -4.7, .2) * 1.06;
+        }
         GripR = Motion->RightGrip;
         GripL = Motion->LeftGrip;
         HeadNod = Motion->Nod;
@@ -161,6 +232,19 @@ struct FResidentProxy : FAnimInstanceProxy
             return Bone.IsValid() ? FMath::SmoothStep(.001f, .98f, float(Output.Pose[Bone].GetScale3D().X)) : 0.f;
         };
         const float Cup = Visibility(CupIndex), Phone = Visibility(PhoneIndex);
+        if (ExternalCup && CupIndex != INDEX_NONE)
+        {
+            const auto Prop = Container.MakeCompactPoseIndex(FMeshPoseBoneIndex(CupIndex));
+            if (Prop.IsValid())
+                Output.Pose[Prop].SetScale3D(FVector(.0001));
+            const int32 Wrist = Container.GetReferenceSkeleton().FindBoneIndex(TEXT("hand_r"));
+            if (Reach > 0 && Wrist != INDEX_NONE)
+            {
+                const auto Hand = Container.MakeCompactPoseIndex(FMeshPoseBoneIndex(Wrist));
+                if (Hand.IsValid())
+                    ReachCup(Output.Pose, Hand, WristTarget, Reach);
+            }
+        }
         for (const auto &Joint : Fingers)
             Rotate(Joint.Index, Joint.Axis, Joint.Weight * (Joint.Right ? GripR : GripL)
                 + Joint.Cup * Cup + Joint.Phone * Phone);
@@ -205,6 +289,34 @@ void UResidentMotion::NativeUpdateAnimation(float DeltaSeconds)
     const float Length = Current->GetPlayLength();
     Pose(Current.Get(), Seated ? Length : FMath::Fmod(Time + DeltaSeconds, Length), DeltaSeconds);
     Express(DeltaSeconds, Action == TEXT("walk") || Action == TEXT("jog"));
+}
+
+void UResidentMotion::NativePostEvaluateAnimation()
+{
+    Super::NativePostEvaluateAnimation();
+    auto *Cup = CafeCup.Get();
+    if (!Cup)
+        return;
+    if (CupLift <= 0)
+    {
+        Cup->SetWorldTransform(CupRest);
+        return;
+    }
+    auto *Mesh = GetOwningComponent();
+    const int32 Wrist = Mesh->GetBoneIndex(TEXT("hand_r"));
+    // Post-evaluation runs before the read/edit buffers swap. Use this frame's hand.
+    const auto &Transforms = Mesh->GetEditableComponentSpaceTransforms();
+    if (!Transforms.IsValidIndex(Wrist))
+        return;
+    const FTransform Held = CupInHand(Mesh->GetSkeletalMeshAsset()->GetRefSkeleton(), Wrist)
+        * Transforms[Wrist] * Mesh->GetComponentTransform();
+    const FVector Center = Cup->GetStaticMesh()->GetBoundingBox().GetCenter();
+    const FVector Rest = CupRest.TransformPosition(Center);
+    const float Contact = FMath::SmoothStep(0.f, .25f, CupLift);
+    const FQuat Rotation = FQuat::Slerp(CupRest.GetRotation(), Held.GetRotation(), Contact);
+    FVector Location = FMath::Lerp(Rest, Held.GetLocation(), double(Contact));
+    Location.Z = FMath::Max(Rest.Z, Location.Z);
+    Cup->SetWorldLocationAndRotation(Location - Rotation.RotateVector(Center * CupRest.GetScale3D()), Rotation);
 }
 
 void UResidentMotion::Pose(UAnimSequence *Clip, float Seconds, float Delta)

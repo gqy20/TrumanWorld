@@ -1,4 +1,6 @@
 #include "SandboxGameMode.h"
+#include "ResidentMotion.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
@@ -28,6 +30,9 @@ struct FTownInteriors
     TSet<FString> Closed;
     TWeakObjectPtr<AActor> Room;
     TWeakObjectPtr<USceneComponent> Hinge;
+    TWeakObjectPtr<UStaticMeshComponent> WindowCup;
+    FTransform CupRest;
+    TWeakObjectPtr<UResidentMotion> Drinker;
     TArray<TWeakObjectPtr<AActor>> Hidden;
     TMap<FString, FTransform> Slots;
     TArray<FBox> OutsideBarriers;
@@ -145,6 +150,43 @@ void ASandboxGameMode::SetInteriorDoor(bool Open)
     UE_LOG(LogTownInteriors, Display, TEXT("TW_DOOR view=%s open=%d"), *S.Active, Open);
 }
 
+void ASandboxGameMode::UpdateCafeCup(USkeletalMeshComponent *Mesh, float Progress)
+{
+    if (!Interiors)
+        return;
+    auto &Room = *Interiors;
+    auto *Cup = Room.WindowCup.Get();
+    auto *Motion = Mesh ? Cast<UResidentMotion>(Mesh->GetAnimInstance()) : nullptr;
+    if (!Cup || !Motion || !Motion->Upper || !(Progress >= 0 && Progress < 1))
+    {
+        if (Room.Drinker.IsValid())
+        {
+            Room.Drinker->CafeCup.Reset();
+            if (Cup)
+                Cup->SetWorldTransform(Room.CupRest);
+            Room.Drinker.Reset();
+            UE_LOG(LogTownInteriors, Display, TEXT("TW_CUP state=returned"));
+        }
+        return;
+    }
+    if (!Room.Drinker.IsValid())
+    {
+        Room.Drinker = Motion;
+        Motion->CafeCup = Cup;
+        Motion->CupRest = Room.CupRest;
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_CUP state=reach"));
+    }
+    const float Edge = FMath::Min(Progress, 1.f - Progress);
+    Motion->UpperWeight = FMath::SmoothStep(0.f, .07f, Edge);
+    const bool Held = Motion->CupLift > 0;
+    Motion->CupLift = FMath::SmoothStep(.08f, .16f, Edge);
+    if (Held != (Motion->CupLift > 0))
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_CUP state=%s"),
+               Motion->CupLift > 0 ? TEXT("lift") : TEXT("placed"));
+    const float Sips = FMath::Clamp((Progress - .16f) / .68f, 0.f, 1.f) * 3.f;
+    Motion->UpperTime = FMath::Frac(Sips) * Motion->Upper->GetPlayLength();
+}
+
 bool ASandboxGameMode::ShowInterior(const FString &View)
 {
     if (!Interiors || !Interiors->Camera.IsValid())
@@ -157,6 +199,8 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     auto *Camera = S.Camera.Get();
     if (S.Room.IsValid())
     {
+        UpdateCafeCup(nullptr, 1.f);
+        S.WindowCup.Reset();
         S.Room->Destroy();
         S.Slots.Reset();
         for (const auto &Actor : S.Hidden)
@@ -343,8 +387,15 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         {
             const double Y = I ? -126 : -314;
             Table(79, Y, 102, TEXT("D12"));
-            Chair(0,Y,TEXT("chair"),I ? TEXT("chair") : TEXT("window"),0);
-            Shape({68,Y,82}, {12,12,12}, TEXT("Paper"), false, TEXT("cup"), 180, true);
+            Chair(I ? 0 : 7,Y,TEXT("chair"),I ? TEXT("chair") : TEXT("window"),0);
+            auto *Cup = Shape({I ? 68. : 48., Y + (I ? 0. : 14.), 82}, {9,9,12},
+                              TEXT("Paper"), false, TEXT("cup"), 180, true);
+            if (I == 0 && Cup)
+            {
+                Cup->SetMobility(EComponentMobility::Movable);
+                S.WindowCup = Cup;
+                S.CupRest = Cup->GetComponentTransform();
+            }
             Shape({85,Y+25,84}, {28,35,16}, TEXT("Clay"), false, TEXT("E08"));
             Shape({204,Y,279}, {147,5,5}, TEXT("Oak"));
             Shape({135,Y,252}, {39,39,50}, TEXT("Brass"), false, TEXT("E07"), 180, true);

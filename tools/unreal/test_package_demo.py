@@ -30,6 +30,18 @@ class DemoTest(unittest.TestCase):
         with patch.object(sys, "argv", ["package_demo.py", *args]):
             demo.main()
 
+    def test_verified_story_checks_interactions(self):
+        (self.package / "scene.json").write_text(json.dumps(dict(items=[{}], roads=[])))
+        self.run_cli(
+            "launch", "--package", str(self.package), "--story", "60", "--verify-story"
+        )
+        markers = self.execute.call_args.args[2]
+        self.assertEqual(sum(m.startswith("TW_DOOR_WALK") for m in markers), 3)
+        self.assertEqual(
+            [m.split("=")[-1] for m in markers if m.startswith("TW_CUP")],
+            ["reach", "lift", "placed", "returned"],
+        )
+
     def test_story_rejects_live_and_early_capture(self):
         for extra in (
             ["--run-id", "demo"],

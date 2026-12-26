@@ -41,7 +41,7 @@ constexpr FDemoCue Story[] = {
     {126,3,TEXT("Across town"),TEXT(""),TEXT("walk"),TEXT("home")},
     {150,6,TEXT("The corner cafe"),TEXT("Cafe"),TEXT("queue"),TEXT("queue"),TEXT("alice"),TEXT("use_object"),TEXT("service")},
     {179,6,TEXT("The usual"),TEXT("Cafe"),TEXT("talk"),TEXT("queue"),TEXT("alice"),TEXT("carry"),TEXT("service")},
-    {202,6,TEXT("A coffee break"),TEXT("Cafe"),TEXT("drink"),TEXT("queue2"),TEXT("alice"),TEXT("wave"),TEXT("service")},
+    {202,6,TEXT("A coffee break"),TEXT("Cafe"),TEXT("drink"),TEXT("window"),TEXT("alice"),TEXT("wave"),TEXT("service")},
     {221,6,TEXT("A seat by the window"),TEXT("Cafe"),TEXT("sit"),TEXT("window"),TEXT("bob"),TEXT("sit"),TEXT("chair")},
     {240,3,TEXT("To the harbor office"),TEXT(""),TEXT("walk"),TEXT("cafe")},
     {260,6,TEXT("Desk duty"),TEXT("Office"),TEXT("sit"),TEXT("desk"),TEXT("bob"),TEXT("sit"),TEXT("chair")},
@@ -75,6 +75,8 @@ bool StoryCut(int32 Index)
         return false;
     const auto &Before = Story[Index-1];
     const auto &After = Story[Index];
+    if (After.Start == 100 || After.Start == 150 || After.Start == 240)
+        return false;
     return Before.Shot != After.Shot || FCString::Strcmp(Before.Room, After.Room) != 0 ||
            FCString::Strcmp(Before.Mark, After.Mark) != 0 ||
            FCString::Strcmp(Before.SecondMark ? Before.SecondMark : TEXT(""),
@@ -222,9 +224,64 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
         Next.Add(FResident{Id, Row->GetStringField(TEXT("asset")), Action, nullptr, FTransform::Identity});
     }
     CastList = MoveTemp(Next);
+    StoryLines.Reset();
+    const TArray<TSharedPtr<FJsonValue>> *Events = nullptr;
+    FString Lead, Listener, Latest;
+    int32 LatestTick = -1;
+    if (Scene->TryGetArrayField(TEXT("story"), Events))
+    {
+        for (int32 I = FMath::Max(0, Events->Num()-4); I < Events->Num(); ++I)
+        {
+            const TSharedPtr<FJsonObject> *Event = nullptr;
+            if (!(*Events)[I]->TryGetObject(Event))
+                continue;
+            int32 Tick;
+            FString Actor, Kind, Id;
+            if (!(*Event)->TryGetNumberField(TEXT("tick"), Tick) || Tick < 0 || Tick > Town->LiveTick ||
+                !(*Event)->TryGetStringField(TEXT("actor_id"), Actor) ||
+                !(*Event)->TryGetStringField(TEXT("event_type"), Kind) ||
+                !(*Event)->TryGetStringField(TEXT("id"), Id))
+                continue;
+            auto *Resident = CastList.FindByPredicate([&](const FResident &R) { return R.Id == Actor; });
+            if (!Resident)
+                continue;
+            FString Name, Target, Location, Words;
+            (*Event)->TryGetStringField(TEXT("actor_name"), Name);
+            (*Event)->TryGetStringField(TEXT("target_name"), Target);
+            (*Event)->TryGetStringField(TEXT("location_name"), Location);
+            (*Event)->TryGetStringField(TEXT("text"), Words);
+            if (Name.IsEmpty())
+                Name = Resident->Name;
+            FString Detail = Kind.Replace(TEXT("_"), TEXT(" "));
+            if (Kind == TEXT("speech") && !Words.IsEmpty())
+                Detail = Words;
+            else if (!Target.IsEmpty() && Target != Name)
+                Detail += TEXT("  /  ") + Target;
+            else if (!Location.IsEmpty())
+                Detail += TEXT("  /  ") + Location;
+            StoryLines.Add(FString::Printf(TEXT("%d    %s     %s"), Tick, *Name, *Detail));
+            Lead = Actor;
+            Listener.Reset();
+            (*Event)->TryGetStringField(TEXT("target_id"), Listener);
+            Latest = Id;
+            LatestTick = Tick;
+        }
+    }
     bool Closed = false;
     Scene->TryGetBoolField(TEXT("cafe_closed"), Closed);
     const bool Incident = Town->CafeBlackout || Closed;
+    if (!Incident && Mode == 8 && LatestTick >= 0 && Town->LiveTick - LatestTick <= 1)
+    {
+        const auto &LeadActor = *CastList.FindByPredicate([&](const FResident &R) { return R.Id == Lead; });
+        Candidate = Lead;
+        Partner = Listener;
+        Priority = LeadActor.Action == TEXT("walk") ? 2 :
+            Partner != Lead && CastList.ContainsByPredicate([&](const FResident &R) { return R.Id == Partner; }) ? 4 : 3;
+        if (Latest != LastEvent)
+            UE_LOG(LogTownDirector, Display, TEXT("TW_LIVE_STORY tick=%d event=%s size=%d focus=%s"),
+                   LatestTick, *Latest, StoryLines.Num(), *Lead);
+        LastEvent = Latest;
+    }
     const int32 Lens = Incident ? 7 : Priority == 4 ? 5 : Priority == 2 ? 3 : Priority ? 8 : 1;
     const FString Beat = Town->CafeBlackout ? TEXT("Cafe power outage") :
         Closed ? TEXT("Cafe closed") : Priority == 4 ? TEXT("Conversation") :
@@ -283,8 +340,9 @@ bool ATownDirector::Play(int32 I, const TCHAR *Action, bool SeatedRead)
 bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark)
 {
     const int32 I = CastList.IndexOfByPredicate([&](const FResident &R) { return R.Name == CastName; });
-    const bool SeatedRead = FCString::Strcmp(Action, TEXT("read")) == 0 &&
-        (FCString::Strcmp(Mark, TEXT("sofa")) == 0 || FCString::Strcmp(Mark, TEXT("table")) == 0);
+    const bool SeatedRead = (FCString::Strcmp(Action, TEXT("read")) == 0 &&
+        (FCString::Strcmp(Mark, TEXT("sofa")) == 0 || FCString::Strcmp(Mark, TEXT("table")) == 0)) ||
+        (FCString::Strcmp(Action, TEXT("drink")) == 0 && FCString::Strcmp(Mark, TEXT("window")) == 0);
     if (!Play(I, Action, SeatedRead))
         return false;
     FVector Point;
@@ -299,11 +357,11 @@ bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR
     {
         const FString Key(Mark);
         if (Key == TEXT("home") || Key == TEXT("garden"))
-            Point = Places.FindRef(TEXT("home.row")) + FVector(-30, Key == TEXT("home") ? -57 : 77, 3);
+            Point = Places.FindRef(TEXT("home.row")) + FVector(-174, Key == TEXT("home") ? -57 : 77, 3);
         else if (Key == TEXT("plaza") || Key == TEXT("east"))
             Point = Places.FindRef(TEXT("civic.clock")) + FVector(-244, Key == TEXT("plaza") ? -58 : 76, 3);
         else if (Key == TEXT("cafe"))
-            Point = Places.FindRef(TEXT("cafe.corner")) + FVector(-55, 0, 3);
+            Point = Places.FindRef(TEXT("cafe.corner")) + FVector(-174, 0, 3);
         else if (Key == TEXT("shore") || Key == TEXT("bench"))
             Point = FVector(Key == TEXT("shore") ? -335 : -201, 2100, 3);
         else if (Key == TEXT("pier"))
@@ -322,6 +380,7 @@ bool ATownDirector::Stage(int32 Index)
     Cue = Index;
     const auto &Beat = Story[Cue];
     Caption = Beat.Label;
+    InPassage = false;
     Route.Reset();
     Selected = HeroIndex;
     if (!Town->ShowInterior(Beat.Room) ||
@@ -331,7 +390,8 @@ bool ATownDirector::Stage(int32 Index)
     Mode = Beat.Shot;
     if (Mode == 6)
     {
-        Town->SetInteriorDoor(FCString::Strcmp(Beat.Mark, TEXT("entry")) == 0 || Beat.Start == 150);
+        Town->SetInteriorDoor(FCString::Strcmp(Beat.Mark, TEXT("entry")) == 0 ||
+                              Beat.Start == 150 || Beat.Start == 221);
         RoomEye = Camera->GetActorLocation();
         RoomAim = ActorAt(HeroIndex)->GetActorLocation() + FVector(0,0,90);
         RoomFov = Camera->GetCameraComponent()->FieldOfView;
@@ -368,7 +428,7 @@ bool ATownDirector::Stage(int32 Index)
     if (FCString::Strcmp(Beat.Action, TEXT("walk")) == 0)
     {
         const FVector End = Beat.Start == 126
-            ? Places.FindRef(TEXT("cafe.corner")) + FVector(-55,0,3)
+            ? Places.FindRef(TEXT("cafe.corner")) + FVector(-174,0,3)
             : Places.FindRef(TEXT("office.midrise")) + FVector(-180,-420,3);
         if (!ResidentRoute(ActorAt(Selected)->GetActorLocation(), End, Town->Footprints, Route))
             return false;
@@ -376,6 +436,90 @@ bool ATownDirector::Stage(int32 Index)
     UE_LOG(LogTownDirector, Display, TEXT("TW_DEMO_CUE source=script index=%d time=%d location=%s action=%s"),
            Cue, Beat.Start, Beat.Room, Beat.Action);
     return true;
+}
+
+void ATownDirector::WalkThroughDoor(int32 Beat, float Progress)
+{
+    auto *Hero = ActorAt(HeroIndex);
+    FVector Entry, SeatOrQueue;
+    float Facing = 0;
+    const bool LeavingHome = Beat == 80;
+    const bool Entering = Beat == 150;
+    if (!Hero || Town->ActiveInterior() != Story[Cue].Room ||
+        !Town->InteriorSlot(TEXT("entry"), Entry, Facing) ||
+        (!LeavingHome && !Town->InteriorSlot(Entering ? TEXT("queue") : TEXT("window"), SeatOrQueue, Facing)))
+        return;
+    if (!InPassage)
+    {
+        Town->SetInteriorDoor(true);
+        InPassage = true;
+        UE_LOG(LogTownDirector, Display, TEXT("TW_DOOR_WALK room=%s entering=%d"), Story[Cue].Room, Entering);
+    }
+    // Build from the outside in. Each stair is 24 cm deep with a 17 cm rise.
+    TArray<FVector, TInlineAllocator<12>> Points;
+    if (LeavingHome)
+        Points.Add(Entry + FVector(-259,-57,-65));
+    Points.Add(Entry + FVector(-259,0,-65));
+    Points.Add(Entry + FVector(-187,0,-65));
+    for (int32 I = 3; I >= 0; --I)
+        Points.Add(Entry + FVector(-91 - I*24,0,-17*I));
+    Points.Add(Entry + FVector(-80,0,0));
+    Points.Add(Entry);
+    if (Entering)
+    {
+        Points.Add(Entry + FVector(85,0,0));
+        Points.Add(SeatOrQueue);
+    }
+    else if (!LeavingHome)
+    {
+        // Step sideways past the chair back before joining the clear aisle.
+        Points.Add(Entry + FVector(90,0,0));
+        Points.Add(SeatOrQueue + FVector(-115,78,0));
+        Points.Add(SeatOrQueue + FVector(0,78,0));
+        Points.Add(SeatOrQueue);
+        if (Progress < .09f)
+        {
+            if (CastList[HeroIndex].Action != TEXT("idle"))
+                Play(HeroIndex, TEXT("idle"));
+            Hero->SetActorLocation(SeatOrQueue - FVector(0,0,32*(1-FMath::SmoothStep(0.f,.09f,Progress))));
+            return;
+        }
+        Progress = (Progress - .09f) / .91f;
+    }
+    double Length = 0;
+    for (int32 I = 1; I < Points.Num(); ++I)
+        Length += FVector::Dist(Points[I-1], Points[I]);
+    double Along = Length * (Entering ? Progress : 1.f-Progress);
+    for (int32 I = 1; I < Points.Num(); ++I)
+    {
+        const FVector Segment = Points[I] - Points[I-1];
+        const double Span = Segment.Size();
+        if (Along > Span && I+1 < Points.Num())
+        {
+            Along -= Span;
+            continue;
+        }
+        const float TargetYaw = Entering && Progress >= 1 ? Facing-90.f :
+            Segment.Rotation().Yaw + (Entering ? -90.f : 90.f);
+        const auto Turn = FMath::RInterpConstantTo(Hero->GetActorRotation(),
+            FRotator(0,TargetYaw,0), 20.f / Duration, 330.f);
+        Hero->SetActorLocationAndRotation(Points[I-1] + Segment * FMath::Clamp(Along/Span,0.,1.), Turn);
+        break;
+    }
+    const TCHAR *Action = Entering && Progress >= 1 ? TEXT("queue") : TEXT("walk");
+    if (CastList[HeroIndex].Action != Action && !Play(HeroIndex, Action))
+        UE_LOG(LogTownDirector, Error, TEXT("TW_DEMO_FAILED door index=%d"), Cue);
+}
+
+void ATownDirector::BlendPorchView(float Weight)
+{
+    // Look down at the pavement while the off-camera facade replaces the cutaway.
+    const FVector Focus = ActorAt(HeroIndex)->GetActorLocation() + FVector(0,0,84);
+    const FVector Eye = FMath::Lerp(Camera->GetActorLocation(), Focus + FVector(-32,0,372), Weight);
+    const FQuat Look = FQuat::Slerp(Camera->GetActorQuat(), (Focus-Eye).Rotation().Quaternion(), Weight);
+    Camera->SetActorLocationAndRotation(Eye, Look);
+    auto *Lens = Camera->GetCameraComponent();
+    Lens->SetFieldOfView(FMath::Lerp(Lens->FieldOfView, 45.f, Weight));
 }
 
 void ATownDirector::Advance()
@@ -409,6 +553,14 @@ void ATownDirector::Advance()
                 if (auto *Motion = Cast<UResidentMotion>(Actor->GetSkeletalMeshComponent()->GetAnimInstance());
                     Motion && Motion->Upper)
                     Motion->UpperTime = FMath::Fmod(Motion->UpperTime + 1.f/30, Motion->Upper->GetPlayLength());
+        Town->UpdateCafeCup(ActorAt(HeroIndex)->GetSkeletalMeshComponent(), (Seconds - 202.f) / 19.f);
+        const int32 Beat = Story[Cue].Start;
+        if (Beat == 80 && Seconds >= 94)
+            WalkThroughDoor(Beat, (Seconds-94)/6);
+        if (Beat == 150 && Seconds <= 158)
+            WalkThroughDoor(Beat, FMath::Min(1.f, (Seconds-150)/7));
+        if (Beat == 221 && Seconds >= 230)
+            WalkThroughDoor(Beat, (Seconds-230)/10);
         if (!Route.IsEmpty())
         {
             auto *Hero = ActorAt(HeroIndex);
@@ -426,7 +578,24 @@ void ATownDirector::Advance()
             }
         }
     }
-    Frame();
+    if (!(Script && Paused && InPassage))
+        Frame();
+    if (Script && !Paused && Cue >= 0 && ActorAt(HeroIndex))
+    {
+        const int32 Beat = Story[Cue].Start;
+        if (InPassage && Town->ActiveInterior() == Story[Cue].Room &&
+            (Beat != 150 || Seconds <= 157))
+        {
+            Camera->SetActorLocationAndRotation(RoomEye, (RoomAim-RoomEye).Rotation());
+            const float T = Beat == 80 ? (Seconds-94)/6 :
+                Beat == 150 ? (157-Seconds)/7 : (Seconds-230)/10;
+            BlendPorchView(FMath::SmoothStep(0.f,1.f,T));
+        }
+        else if ((Beat == 100 || Beat == 240) && Seconds < Beat+3)
+            BlendPorchView(1.f-FMath::SmoothStep(0.f,3.f,Seconds-Beat));
+        else if (Beat == 126 && Seconds > 147)
+            BlendPorchView(FMath::SmoothStep(147.f,150.f,Seconds));
+    }
     if (FilmFrame >= 0 && !FScreenshotRequest::IsScreenshotRequested())
         FScreenshotRequest::RequestScreenshot(
             Town->EvidenceDir() / FString::Printf(TEXT("Frame%04d.png"), FilmFrame++), false, false);
@@ -557,6 +726,32 @@ void ATownDirector::DrawHUD()
     const FString Label = FString::Printf(TEXT("%s     /     %s     /     %s   %s"),
         *Person.Name.ToUpper(), *Person.Action, Mode == 8 && Town->LiveTick >= 0 ? *LiveBeat : ShotNames[Mode], *Town->ActiveInterior());
     DrawText(Label,FLinearColor::White,32*Scale,51*Scale,GEngine->GetMediumFont(),Scale);
+    if (Town->LiveTick >= 0 && Mode == 8 && !StoryLines.IsEmpty())
+    {
+        const float Width = FMath::Min(Canvas->SizeX - 36*Scale, 740*Scale);
+        const float Height = (18 + 24*StoryLines.Num())*Scale;
+        const float Top = Canvas->SizeY - Height - 18*Scale;
+        DrawRect(Ink,18*Scale,Top,Width,Height);
+        auto *Font = GEngine->GetMediumFont();
+        for (int32 I = 0; I < StoryLines.Num(); ++I)
+        {
+            const bool Newest = I == StoryLines.Num()-1;
+            FString Line = StoryLines[I].Left(100);
+            float W, H;
+            GetTextSize(Line,W,H,Font,Scale);
+            while (W > Width-54*Scale && Line.Len() > 1)
+            {
+                Line.LeftChopInline(1);
+                GetTextSize(Line,W,H,Font,Scale);
+            }
+            if (Line.Len() < StoryLines[I].Len())
+                Line += TEXT("...");
+            const float Y = Top + (9 + I*24)*Scale;
+            if (Newest)
+                DrawRect(Gold,18*Scale,Y,3*Scale,18*Scale);
+            DrawText(Line,Newest ? Gold : FLinearColor::White,32*Scale,Y,Font,Scale);
+        }
+    }
     if (Script)
         DrawRect(Gold,18*Scale,80*Scale,458*Scale*Seconds/600,2*Scale);
 }
