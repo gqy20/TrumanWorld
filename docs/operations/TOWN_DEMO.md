@@ -7,7 +7,7 @@
 | 想看什么 | 入口 | 数据来源 |
 | --- | --- | --- |
 | 从清晨到夜晚的一天 | 双击 `StartDemo.cmd` | 本地快照和 23 幕编排，默认 600 秒。画面标注 `SCRIPTED DEMO` |
-| 自由查看街景、人物和室内 | 双击 `Director.cmd` | 同一份快照，画面标注 `DIRECTOR`。居民不会随仿真推进 |
+| 自由查看街景、人物和室内 | 双击 `Director.cmd` | 同一份快照，画面标注 `SNAPSHOT`。居民不会随仿真推进 |
 | 观察真实运行中的居民和干预结果 | 在仓库执行第 7 步的 `launch --run-id … --director` | Python 桥接程序读取后端世界状态。需要同版本的地图和 `bridge.json` |
 
 编排演示按时间表切换场景、人物位置和动作，展示 06:00 至 23:00。演示没有调用智能体推理或写入仿真。手动机位用于取景，导演控制台用于向后端发起干预。两者独立运行。
@@ -174,6 +174,28 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 ```
 
 `--story` 默认播放 600 秒并自动退出，接受 1 至 3600 秒。加速仅用于检查流程，无法代表正常节奏和动作质量。`--verify-story` 离屏运行，检查 `TW_DEMO_DONE`。`--capture` 与 `--duration` 分别输出快照和 Live 截图。自定义 `--scene` 要传经投影的 `scene.json`，原始 API 世界响应应交给 `ue.py snapshot --fixture` 处理。
+
+固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe 和 Office。固定镜头不与导演、脚本或 Live 混用。Live 面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
+
+## 本机性能对照
+
+使用 RTX 4060 Laptop GPU、D3D12 SM5，在 UE 编辑器的独立游戏进程中运行 `uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island`。同一日间机位、1920 × 1080、六人、360 个采样帧。两次运行均通过海面颜色检查。数据覆盖整批场景和光照变化，无法单独归因到某个资产。
+
+| 指标 | 升级前 | 60 件模型导入后 |
+|---|---:|---:|
+| 帧时间中位数 / P95 | 7.02 / 8.44 ms | 7.51 / 8.94 ms |
+| GPU 中位数 / P95 | 6.61 / 7.74 ms | 7.11 / 8.25 ms |
+| 每帧绘制调用中位数 | 595 | 806 |
+| 图元中位数 | 1,343,426 | 2,176,694 |
+| 纹理内存中位数 | 338.39 MiB | 373.75 MiB |
+
+原始记录位于本机 `Saved/Automation/runs` 下的 `20261226T073014-606340Z` 与 `20261226T085535-230000Z`。每个目录均含 `town.json`、`baseline.csv` 和 `baseline.png`。这些数字不能外推到更多居民、其他机器或打包版的所有机位。
+
+## Win64 测试包验收
+
+- 2026-12-26，最终包的离线场景和 Live 清单均核对过 60 件新模型，另复用 5 件咖啡馆道具。打包进程的 23 幕加速播放完整结束，输出 900 帧，预览为 1280 × 720、30 fps、30 秒、无声。未按默认 600 秒全程计时验收。
+- 打包版固定镜头覆盖正午全岛、夜间全岛、海岸和后街。隔离 SQLite 和 heuristic 后端的 24 秒 Live 测试，从 tick 32 接收到 43，六位居民保持在线。Live 取最新状态，启动期间跨过了 33、34 两个时步。
+- 本机打包版证据位于 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs` 下。脚本目录为 `20261226T085819-519092Z`，Live 目录为 `2519cfe525c64ba99cd2daa2fef79c20`。未在其他机器进行冷启动安装测试。
 
 ## 排查顺序
 
