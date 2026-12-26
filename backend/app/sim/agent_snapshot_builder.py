@@ -212,7 +212,10 @@ async def build_agent_recent_events(
                 order_by=(
                     event_priority,
                     Event.tick_no.desc(),
-                    Event.created_at.desc(),
+                    Event.event_type.asc(),
+                    Event.actor_agent_id.asc(),
+                    Event.target_agent_id.asc(),
+                    Event.location_id.asc(),
                     Event.id.asc(),
                 ),
             )

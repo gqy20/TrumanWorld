@@ -1,8 +1,12 @@
 """Rank voluntary goals using only this resident's visible evidence."""
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from app.sim.types import RuntimeWorldContext
+
+DEFAULT_REPEAT_HOURS = 24
+repeat_hours = ContextVar("repeat_hours", default=DEFAULT_REPEAT_HOURS)
 
 
 @dataclass(frozen=True)
@@ -54,7 +58,7 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
         elapsed = (world.get("current_tick", 0) - last.get("tick_no", 0)) * world.get(
             "tick_minutes", 5
         )
-        recent = last.get("related_agent_id") == peer and 0 <= elapsed < 24 * 60
+        recent = last.get("related_agent_id") == peer and 0 <= elapsed < repeat_hours.get() * 60
         trust = round(10 * (world.get("nearby_relationship") or {}).get("trust", 0))
         social = 12 if pressure == "belonging" else 0
         follow_up = any(

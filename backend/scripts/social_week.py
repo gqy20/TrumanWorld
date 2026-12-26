@@ -71,42 +71,53 @@ def summarize(events, growth, memories, subject):
     )
 
 
-async def trial(seed, arm):
-    from app.director.service import DirectorEventService
-    from app.infra.db import Base
+async def start_town(db, seed):
     from app.scenario.bundle_registry import get_scenario_bundle
     from app.scenario.run_snapshot import freeze_configuration
     from app.sim.service import SimulationService
-    from app.store.models import Agent, AgentGrowth, Event, Location, Memory, SimulationRun
+    from app.store.models import Agent, Location, SimulationRun
+
+    run = SimulationRun(
+        id=f"week-{seed}",
+        name="social week",
+        status="running",
+        scenario_type="narrative_world",
+        world_seed=seed,
+        current_tick=0,
+        tick_minutes=60,
+        metadata_json={"world_start_time": START},
+    )
+    freeze_configuration(run, get_scenario_bundle(run.scenario_type).root)
+    db.add(run)
+    await db.commit()
+    service = SimulationService(db)
+    await service.seed_demo_run(run.id)
+    places = {
+        p.location_type: p.id
+        for p in await db.scalars(select(Location).where(Location.run_id == run.id))
+    }
+    for a in await db.scalars(select(Agent).where(Agent.run_id == run.id)):
+        a.current_location_id = places[
+            "cafe" if a.id in (f"{run.id}-alice", f"{run.id}-neighbor") else "office"
+        ]
+        a.current_goal = "talk"
+    await db.commit()
+
+    return run, service, places
+
+
+async def trial(seed, arm):
+    from app.director.service import DirectorEventService
+    from app.infra.db import Base
+    from app.store.models import AgentGrowth, Event, Memory, SimulationRun
 
     engine = create_async_engine(DATABASE)
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         async with AsyncSession(engine, expire_on_commit=False) as db:
-            run = SimulationRun(
-                id=f"week-{seed}",
-                name="social week",
-                status="running",
-                scenario_type="narrative_world",
-                world_seed=seed,
-                current_tick=0,
-                tick_minutes=60,
-                metadata_json={"world_start_time": START},
-            )
-            freeze_configuration(run, get_scenario_bundle(run.scenario_type).root)
+            run, service, places = await start_town(db, seed)
             digest = run.metadata_json["run_snapshot"]["digest"]
-            db.add(run)
-            await db.commit()
-            service = SimulationService(db)
-            await service.seed_demo_run(run.id)
-            places = {p.location_type: p.id for p in await db.scalars(select(Location))}
-            for a in await db.scalars(select(Agent)):
-                a.current_location_id = places[
-                    "cafe" if a.id in (f"{run.id}-alice", f"{run.id}-neighbor") else "office"
-                ]
-                a.current_goal = "talk"
-            await db.commit()
             start = perf_counter()
             if arm != "none":
                 await DirectorEventService(db).inject_event(
@@ -147,7 +158,7 @@ async def trial(seed, arm):
         await engine.dispose()
 
 
-async def main():
+def offline_settings():
     os.environ.update(
         TRUMANWORLD_DATABASE_URL=DATABASE,
         TRUMANWORLD_AGENT_BACKEND="heuristic",
@@ -161,6 +172,10 @@ async def main():
         LANGSMITH_TRACING="false",
     )
     logging.disable(logging.WARNING)
+
+
+async def main():
+    offline_settings()
     root = Path(__file__).resolve().parents[1]
     source = hashlib.sha256()
     for path in [*sorted((root / "app").rglob("*.py")), Path(__file__)]:
