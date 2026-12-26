@@ -97,7 +97,12 @@ def offline_backend(offline_settings, monkeypatch, provider, requests, lookups):
 
         class OfflineModel:
             async def ainvoke(self, prompt):
-                capture(prompt)
+                if "tool_result" in str(prompt):
+                    lookups.append(PROMISE in str(prompt) and PRIVATE not in str(prompt))
+                else:
+                    capture(prompt)
+                    if len(requests) == 4 and offline_settings.decision_tools_enabled:
+                        return '{"action_type":"tool","payload":{"name":"recall","arguments":{"query":"MEET"}}}'
                 return REST
 
         backend = LangGraphAgentBackend(settings=offline_settings, decision_model=OfflineModel())
@@ -110,9 +115,7 @@ def offline_backend(offline_settings, monkeypatch, provider, requests, lookups):
             server = options.mcp_servers["trumanworld-memory"]["instance"]
             response = await server.request_handlers[CallToolRequest](
                 CallToolRequest(
-                    params=CallToolRequestParams(
-                        name="search_memories", arguments={"query": "MEET"}
-                    )
+                    params=CallToolRequestParams(name="recall", arguments={"query": "MEET"})
                 )
             )
             lookups.append(any(PROMISE in part.text for part in response.root.content))
@@ -202,7 +205,7 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
                 result = await SimulationService.create_for_scheduler(runtime).run_tick_isolated(
                     run.id, engine
                 )
-            call = (
+            calls = (
                 await session.scalars(
                     select(LlmCall).where(
                         LlmCall.run_id == run.id,
@@ -210,7 +213,8 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
                         LlmCall.tick_no == 340 + offset,
                     )
                 )
-            ).one()
+            ).all()
+            (call,) = [row for row in calls if row.node_name != "tool_request"]
             event = (
                 await session.scalars(
                     select(Event).where(
@@ -221,6 +225,19 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
                     )
                 )
             ).one()
+            from scripts.inspect_agent import inspect_agent
+
+            report = await inspect_agent(session, run.id, truman.id, 340 + offset)
+            assert {row["id"] for row in report["calls"]} == {c.id for c in calls}
+            if offset == 3:
+                assert "promise" not in call.decision_report["memory_ids"]
+                assert "promise" in call.decision_report["calls"][0]["matched_ids"]
+            assert {"id": event.id, "type": "rest"} in report["actor_events_next_tick"]
+            assert PRIVATE not in str(report) and RELAY not in str(report)
+            assert call.decision_report["proposed"] == call.decision_report["intent"] == "rest"
+            assert call.decision_report["outcome"] == "accepted"
+            assert call.decision_report["action"] == "rest"
+            assert PROMISE not in str(call.decision_report)
             assert call.status == "success"
             assert call.backend == provider
             assert call.task_type == "reactor"
@@ -236,7 +253,7 @@ async def test_reactor_baseline(db_session, cafe, offline_settings, monkeypatch,
         {RELAY, PROMISE},  # Only the retelling is observable.
         {RELAY},  # Promise still in the cache but outside the prompt window.
     ]
-    assert lookups == ([True] * 4 if provider == "claude_sdk" else [])
+    assert lookups == ([True] * 4 if provider == "claude_sdk" else [True])
 
 
 async def test_seeded_encounters_and_activities_are_run_independent(db_session, offline_settings):

@@ -34,6 +34,7 @@ class SimulationRunner:
         self.world = world
         self.resolver = resolver or ActionResolver()
         self.conversation_scheduler = ConversationScheduler()
+        self.resolutions: dict[str, ActionResult] = {}
         self.tick_no = 0
 
     def tick(self, intents: Iterable[ActionIntent]) -> TickResult:
@@ -107,12 +108,14 @@ class SimulationRunner:
                         )
                     )
         accepted.extend(self._build_conversation_structure_results(sessions, assignments))
+        self.resolutions.clear()
         for intent in intent_list:
             if intent.agent_id in orphaned_resumed_agent_ids | closed_resumed_agent_ids:
                 continue
             if self._should_skip_intent(intent, assignments):
                 continue
             result = self.resolver.resolve(self.world, intent)
+            self.resolutions[intent.agent_id] = result
             apply_governance_consequences(self.world, result, policy_values=policy_values)
             if result.accepted:
                 if result.action_type == "talk":

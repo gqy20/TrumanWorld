@@ -4,6 +4,7 @@ import asyncio
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+from app.agent.capabilities import DecisionTools
 from app.agent.memory_cache import MemoryCache
 from app.agent.runtime import RuntimeContext
 from app.agent.working_memory import build_reactor_working_memory
@@ -122,13 +123,16 @@ class TickOrchestrator:
                 for directive in (plan.directives if plan is not None else [])
                 if directive.target_agent_id == agent.id
             ]
+            report = {}
             runtime_ctx = RuntimeContext(
+                report=report,
                 db_engine=self.session.bind,
                 memory_cache=MemoryCache(memories.get(agent.id)),
                 run_id=run_id,
                 tick_no=world.current_tick,
                 enable_memory_tools=True,
                 on_llm_call=collector.build_callback(
+                    report=report,
                     run_id=run_id,
                     db_agent_id=agent.id,
                     tick_no=world.current_tick,
@@ -227,18 +231,16 @@ class TickOrchestrator:
             if run_id is not None:
                 db_agent_id = agent_snapshot.id
 
-                memory_cache = (
-                    MemoryCache(agent_snapshot.memory_cache)
-                    if agent_snapshot.memory_cache
-                    else None
-                )
-
+                memory_cache = MemoryCache(agent_snapshot.memory_cache)
+                report = {}
                 runtime_ctx = RuntimeContext(
+                    report=report,
                     db_engine=engine,
                     run_id=run_id,
                     tick_no=tick_no,
                     enable_memory_tools=True,
                     on_llm_call=collector.build_callback(
+                        report=report,
                         run_id=run_id,
                         db_agent_id=db_agent_id,
                         tick_no=tick_no,
@@ -357,6 +359,7 @@ class TickOrchestrator:
             len(collector.records),
             concurrency_limit,
         )
+        self.llm_records = collector.records
         return intents, collector.records
 
     def _build_fallback_intent(
@@ -455,6 +458,26 @@ class TickOrchestrator:
             runtime_ctx.memory_cache = runtime_ctx.memory_cache.with_working_memory(
                 build_reactor_working_memory(world_ctx, {"recent": []})
             )
+            if runtime_ctx.enable_memory_tools and get_settings().decision_tools_enabled:
+                state = get_agent(world, agent_id)
+                tools = DecisionTools(
+                    runtime_ctx.memory_cache,
+                    scenario_id=getattr(self.scenario, "scenario_id", ""),
+                    agent_id=agent_id,
+                    run_id=runtime_ctx.run_id or "",
+                    occupation=getattr(state, "occupation", ""),
+                    location_id=current_location_id or "",
+                    task=current_goal or "",
+                )
+                runtime_ctx.memory_cache.decision_tools = tools
+                if tools.skills():
+                    world_ctx["skills"] = tools.skills()
+                if runtime_ctx.report is not None:
+                    runtime_ctx.report.update(
+                        available=[t.name for t in tools.definitions()],
+                        skills=[s["id"] for s in tools.skills()],
+                        calls=tools.trace,
+                    )
         intent = await self.agent_runtime.react(
             runtime_agent_id,
             world=world_ctx,
@@ -466,7 +489,10 @@ class TickOrchestrator:
         intent.agent_id = agent_id
         intent = self._apply_encounter_judgment(intent=intent, world_ctx=world_ctx)
         intent = self._apply_pending_reply_bias(intent=intent, world_ctx=world_ctx)
-        return self._apply_conversation_state_guard(intent=intent, world_ctx=world_ctx)
+        intent = self._apply_conversation_state_guard(intent=intent, world_ctx=world_ctx)
+        if runtime_ctx and runtime_ctx.report is not None:
+            runtime_ctx.report["intent"] = intent.action_type
+        return intent
 
     def execute_tick(
         self,
@@ -489,6 +515,21 @@ class TickOrchestrator:
         )
         runner.tick_no = current_tick
         result = runner.tick(intents)
+        for record in self.llm_records:
+            if (
+                record.decision_report is None
+                or record.run_id != run_id
+                or record.tick_no != current_tick
+            ):
+                continue
+            resolved = runner.resolutions.get(record.agent_id)
+            record.decision_report.update(
+                outcome=("accepted" if resolved.accepted else "rejected")
+                if resolved
+                else "skipped",
+                action=resolved.action_type if resolved else None,
+                output_tick=result.tick_no,
+            )
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=execute_tick duration_ms=%s "
             "accepted_count=%s rejected_count=%s",

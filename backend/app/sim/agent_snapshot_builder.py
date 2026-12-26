@@ -56,7 +56,9 @@ async def build_agent_memory_cache(
         select(
             Memory.id.label("memory_id"),
             func.row_number()
-            .over(partition_by=Memory.agent_id, order_by=Memory.created_at.desc())
+            .over(
+                partition_by=Memory.agent_id, order_by=(Memory.created_at.desc(), Memory.id.asc())
+            )
             .label("row_num"),
         )
         .where(Memory.run_id == run_id, Memory.agent_id.in_(agent_ids))
@@ -66,7 +68,7 @@ async def build_agent_memory_cache(
         select(Memory)
         .join(ranked_memories, Memory.id == ranked_memories.c.memory_id)
         .where(ranked_memories.c.row_num <= ALL_MEMORY_LIMIT)
-        .order_by(Memory.agent_id.asc(), Memory.created_at.desc())
+        .order_by(Memory.agent_id.asc(), Memory.created_at.desc(), Memory.id.asc())
     )
     memories_by_agent: dict[str, list[Memory]] = {agent_id: [] for agent_id in agent_ids}
     for memory in result.scalars():
@@ -223,7 +225,12 @@ async def build_agent_recent_events(
             func.row_number()
             .over(
                 partition_by=agent_inputs.c.agent_id,
-                order_by=(event_priority, Event.tick_no.desc(), Event.created_at.desc()),
+                order_by=(
+                    event_priority,
+                    Event.tick_no.desc(),
+                    Event.created_at.desc(),
+                    Event.id.asc(),
+                ),
             )
             .label("row_num"),
         )
@@ -250,7 +257,10 @@ async def build_agent_recent_events(
     grouped_events: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for for_agent_id, event in result.all():
         grouped_events[for_agent_id].append(
-            context_builder.format_event_for_context(event, agent_states, location_states)
+            {
+                **context_builder.format_event_for_context(event, agent_states, location_states),
+                "event_id": event.id,
+            }
         )
 
     return {agent.id: grouped_events.get(agent.id, []) for agent in agents}

@@ -500,6 +500,7 @@ class LlmCall(Base):
     exception_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
     fallback_from: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    decision_report: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     tick_no: Mapped[int] = mapped_column(Integer, default=0)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)

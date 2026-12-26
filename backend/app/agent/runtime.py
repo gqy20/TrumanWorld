@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
+from app.agent.context_budget import pack_context
 from app.agent.config_loader import AgentConfig
 from app.agent.context_builder import ContextBuilder
 from app.agent.prompt_loader import PromptLoader
@@ -64,6 +65,7 @@ class RuntimeContext:
     on_llm_call: Callable[..., None] | None = field(default=None)
     # 预加载的记忆缓存，用于 in-process MCP 工具（避免 greenlet 冲突）
     memory_cache: MemoryCache | None = field(default=None)
+    report: dict | None = None
 
 
 class AgentRuntime:
@@ -140,6 +142,7 @@ class AgentRuntime:
         config = self._load_agent(agent_id)
         context = self.context_builder.build_planner_context(config, world=world, memory=memory)
         base_prompt = self.registry.get_prompt(agent_id)
+        context = pack_context(context, "planner")
         prompt = self.prompt_loader.render(base_prompt or "", context=context)
         return RuntimeInvocation(
             agent_id=agent_id,
@@ -157,6 +160,7 @@ class AgentRuntime:
         memory: dict[str, Any] | None = None,
         event: dict[str, Any] | None = None,
         recent_events: list[dict[str, Any]] | None = None,
+        report: dict | None = None,
     ) -> RuntimeInvocation:
         config = self._load_agent(agent_id)
         context = self.context_builder.build_reactor_context(
@@ -167,6 +171,7 @@ class AgentRuntime:
             recent_events=recent_events,
         )
         base_prompt = self.registry.get_prompt(agent_id)
+        context = pack_context(context, "reactor", report)
         allowed_actions = list(self._allowed_actions)
         prompt = self.prompt_loader.render_decision_prompt(
             base_prompt or "",
@@ -198,6 +203,7 @@ class AgentRuntime:
             daily_summary=daily_summary,
         )
         base_prompt = self.registry.get_prompt(agent_id)
+        context = pack_context(context, "reflector")
         prompt = self.prompt_loader.render(base_prompt or "", context=context)
         return RuntimeInvocation(
             agent_id=agent_id,
@@ -241,6 +247,12 @@ class AgentRuntime:
         decision = await self.backend.decide_action(
             backend_invocation, runtime_ctx=backend_runtime_ctx
         )
+        if runtime_ctx and runtime_ctx.report is not None:
+            runtime_ctx.report["proposed"] = (
+                decision.action_type
+                if decision.action_type in invocation.allowed_actions
+                else "invalid"
+            )
         payload = dict(decision.payload)
         if decision.message:
             payload["message"] = decision.message
@@ -288,7 +300,12 @@ class AgentRuntime:
         runtime_ctx: RuntimeContext | None = None,
     ) -> ActionIntent:
         invocation = self.prepare_reactor(
-            agent_id, world=world, memory=memory, event=event, recent_events=recent_events
+            agent_id,
+            world=world,
+            memory=memory,
+            event=event,
+            recent_events=recent_events,
+            report=runtime_ctx.report if runtime_ctx else None,
         )
         # Set run_id from runtime_ctx for connection pool isolation
         if runtime_ctx and runtime_ctx.run_id and not invocation.run_id:
@@ -310,6 +327,7 @@ class AgentRuntime:
         context: dict[str, Any] = {**world_context}
         if recent_memories:
             context["recent_memories"] = recent_memories
+        context = pack_context(context, "planner")
         prompt = self.prompt_loader.render_planner_prompt(
             agent_name=agent_name,
             context=context,
@@ -348,6 +366,9 @@ class AgentRuntime:
         Returns a dict with keys {reflection, mood, key_person, tomorrow_intention} or None on failure.
         """
         context: dict[str, Any] = {**world_context}
+        context["daily_events"] = daily_events or []
+        context = pack_context(context, "reflector")
+        daily_events = context.pop("daily_events", [])
         prompt = self.prompt_loader.render_reflector_prompt(
             agent_name=agent_name,
             context=context,

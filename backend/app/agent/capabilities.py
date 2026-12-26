@@ -113,7 +113,11 @@ class DecisionTools:
             return self._record(name, "invalid_arguments")
         try:
             if name == "recall":
-                result = self.cache.format_for_display(self.cache.recall(**arguments))
+                matches = self.cache.recall(**arguments)
+                result = self.cache.format_for_display(matches)
+                output = self._record(name, "ok", result[:2048])
+                self.trace[-1]["matched_ids"] = [m["id"] for m in matches if m.get("id")]
+                return output
             else:
                 if name == "load_skill":
                     LoadSkill.model_validate(arguments)

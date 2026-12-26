@@ -65,6 +65,7 @@ def _model_settings() -> dict:
     return get_settings().model_dump(
         include={
             "agent_backend",
+            "decision_tools_enabled",
             "agent_budget_usd",
             "llm_provider",
             "llm_model",
