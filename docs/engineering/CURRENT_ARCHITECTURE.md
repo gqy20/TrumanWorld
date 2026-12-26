@@ -85,20 +85,18 @@ SimulationService.run_tick
 ├── 读取 run / world
 ├── day boundary planner（tick 决策前，独立外围任务）
 ├── TickOrchestrator.execute_tick
-├── TickPersistenceCoordinator.persist
-│   ├── PersistenceManager.set_agent_locations
+├── PersistenceManager.persist_tick_results
+│   ├── 更新人物位置、活动与目标
 │   ├── RunRepository.set_tick
-│   └── TickEventWriter.persist
-│       ├── EventRepository.add_many
-│       ├── PersistenceManager.persist_tick_memories
-│       ├── PersistenceManager.persist_tick_relationships
-│       └── Scenario.update_state_from_events
+│   └── 写入事件、提案、治理、市场、经济、记忆和关系
+├── Scenario.update_state_from_events
+├── 持久化导演计划和指令结果
 └── day boundary reflector（tick 写入后，独立外围任务；反思 mood 对快层情绪对账）
 ```
 
 ### 5.1 Tick 写入事务
 
-tick 核心写入由 `TickPersistenceCoordinator` 持有事务边界。
+手动路径由 `SimulationService.run_tick` 管理提交与回滚，调度路径由 `IsolatedTickRunner` 管理写入事务。两条路径共用 `PersistenceManager.persist_tick_results`。
 
 同一事务内完成：
 
@@ -152,8 +150,6 @@ seed 是独立入口，可以在成功结束时 commit；当前已有测试覆�
 
 当前实现大体可用，但仍存在一些需要后续收敛的点：
 
-- `scenario` 抽象已基本收口，但仍保留少量兼容层与历史命名
-- 文档里宣称的 `Redis` / `pgvector` 能力目前更多是预留而非主链路依赖
 - API 和前端暴露了不少内部运行与观测细节
 - 测试主链路仍以 SQLite 为主，和生产 PostgreSQL 有差距
 - 心智模型情感层（Phase 1.1）已落地；需求层与认知层（含楚门怀疑信念化）尚未实现（[MENTAL_STATE_MODEL.md](world_design/MENTAL_STATE_MODEL.md) Phase 1.2 / Phase 2）
@@ -169,13 +165,21 @@ seed 是独立入口，可以在成功结束时 commit；当前已有测试覆�
 - `narrative_world` 现在只表示默认场景 bundle id，不再是后端实现目录
 - 仓库中仍可见的 `TrumanWorld` 文案，当前主要属于品牌层、默认场景内容层或历史文档层，而不再是运行时主路径耦合
 
+### 场景与技能配置
+
+- `scenario.yml` 的 adapter 选择场景实现。semantics 中的 subject_role、support_roles、alert_metric 决定主体、支援角色和告警字段。场景级 capabilities 控制导演、告警跟踪等能力。
+- `agents/<id>/agent.yml` 声明 world_role、occupation、workplace、motivation。缺省角色为 resident。初始地点和目标写在 initial.yml 的 spawn，状态写在 status，当日计划写在 plan。
+- 每人可声明一项工作技能，如 `skills: [barista]`，以及 `skill_references: [menu]`。说明位于人物目录下的 `skills/barista/SKILL.md`，引用位于同目录的 menu.md。只有工作目标、职业、工作地点和人物实例全部匹配时才授予技能。人物的工作描述用作摘要。
+- `world.yml` 的 occupation_names、location_id_map 负责名称与场景位置映射。人物、角色和地点均由当前 Run 归档解析。新增职业时可参照[技能授权测试](../../backend/tests/agent/test_decision_tools.py)中的图书馆示例。
+- 启动与恢复要求完整快照。配置变更用新世界验证，已冻结世界继续使用各自的文件。缺少快照时请恢复原归档或新建世界。
+
 ## 7. 阅读顺序建议
 
 如果你是第一次进入项目，建议按这个顺序看：
 
 1. [../engineering/DEVELOPMENT.md](../engineering/DEVELOPMENT.md)
 2. [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md)
-3. [PERSISTENCE_REFACTOR_PLAN.md](PERSISTENCE_REFACTOR_PLAN.md)
+3. [智能体与世界架构](AGENT_WORLD_ARCHITECTURE.md)
 4. [roadmap.md](roadmap.md)
 5. [../engineering/world_design/IMPLEMENTATION_ROADMAP.md](../engineering/world_design/IMPLEMENTATION_ROADMAP.md)
 6. [../product/BACKLOG.md](../product/BACKLOG.md)

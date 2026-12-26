@@ -7,6 +7,7 @@ after each simulation tick.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +20,7 @@ from app.sim.memory_persistence import MemoryPersistence
 from app.sim.relationship_persistence import RelationshipPersistence
 from app.sim.runner import TickResult
 from app.sim.world import WorldState
-from app.store.models import Event
+from app.store.models import Event, Memory
 from app.store.repositories import (
     AgentRepository,
     EventRepository,
@@ -97,7 +98,7 @@ class PersistenceManager:
         new_tick: int,
     ) -> list[Event]:
         # Update agent locations and sync goal with schedule
-        agents = await self.agent_repo.list_for_run(run_id)
+        agents = await self.agent_repo.list_for_run(run_id) if world.agents else []
         for agent in agents:
             state = world.get_agent(agent.id)
             if state is not None:
@@ -117,9 +118,9 @@ class PersistenceManager:
             await self.run_repo.set_tick(run, new_tick)
 
         # Build and persist events
-        events = self._build_tick_events(run_id, result)
+        events = self.build_tick_events(run_id, result)
         if events:
-            persisted = await self.event_repo.add_many(events)
+            persisted = await self.add_tick_events(events, result)
             await self.persist_tick_rule_proposals(run_id, persisted)
             await self.persist_tick_governance_records(run_id, persisted)
             await self.persist_tick_governance_cases(run_id, result, world)
@@ -212,7 +213,27 @@ class PersistenceManager:
     ) -> None:
         await self.economic_persistence.persist_tick_economic_state(run_id, result, world)
 
-    def _build_tick_events(self, run_id: str, result: TickResult) -> list[Event]:
+    async def add_tick_events(self, events: list[Event], result: TickResult) -> list[Event]:
+        await self.event_repo.add_many(events)
+        # Only the perceived excerpt belongs to a bystander, never the full event payload.
+        for action, event in zip(result.accepted, events[: len(result.accepted)], strict=True):
+            for observer_id, content in action.observer_memories.items():
+                self.session.add(
+                    Memory(
+                        id=str(uuid4()),
+                        run_id=event.run_id,
+                        agent_id=observer_id,
+                        tick_no=event.tick_no,
+                        memory_type="observation",
+                        content=content,
+                        related_agent_id=event.actor_agent_id,
+                        location_id=event.location_id,
+                        source_event_id=event.id,
+                    )
+                )
+        return events
+
+    def build_tick_events(self, run_id: str, result: TickResult) -> list[Event]:
         """Build event objects from tick results."""
         events = [
             build_event(
@@ -241,48 +262,8 @@ class PersistenceManager:
     async def persist_tick_memories(self, run_id: str, events: list[Event]) -> None:
         await self.memory_persistence.persist_tick_memories(run_id, events)
 
-    async def persist_tick_memories_with_session(
-        self,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-    ) -> None:
-        await self.memory_persistence.persist_tick_memories_with_session(session, run_id, events)
-
     async def persist_tick_relationships(self, run_id: str, events: list[Event]) -> None:
         await self.relationship_persistence.persist_tick_relationships(run_id, events)
-
-    async def persist_tick_relationships_with_session(
-        self,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-    ) -> None:
-        await self.relationship_persistence.persist_tick_relationships_with_session(
-            session,
-            run_id,
-            events,
-        )
-
-    async def persist_agent_locations(self, run_id: str, world: WorldState) -> None:
-        """Update agent locations after tick."""
-        await self.set_agent_locations(run_id, world)
-        await self.session.commit()
-
-    async def set_agent_locations(self, run_id: str, world: WorldState) -> None:
-        """Update agent locations without committing."""
-        if not world.agents:
-            return
-        agents = await self.agent_repo.list_for_run(run_id)
-        for agent in agents:
-            state = world.get_agent(agent.id)
-            if state is not None:
-                agent.current_location_id = state.location_id
-                agent.movement = state.movement.to_dict() if state.movement else {}
-                agent.activity = (
-                    state.activity.to_dict(world_time=world.current_time) if state.activity else {}
-                )
-        await self.session.flush()
 
 
 # ─── Schedule-based goal helpers ─────────────────────────────────────────────

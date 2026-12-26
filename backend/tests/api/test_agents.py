@@ -228,6 +228,7 @@ async def test_get_agent_memory_counts_returns_batched_capped_snapshot(client, d
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_get_agent_returns_generated_tick_memories(client, db_session):
     run_id = "00000000-0000-0000-0000-000000000103"
     run = SimulationRun(id=run_id, name="demo", status="running", current_tick=0, tick_minutes=5)
@@ -267,6 +268,7 @@ async def test_get_agent_returns_generated_tick_memories(client, db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_get_agent_returns_generated_talk_memory_for_target(client, db_session):
     run_id = "00000000-0000-0000-0000-000000000105"
     run = SimulationRun(id=run_id, name="demo", status="running", current_tick=0, tick_minutes=5)

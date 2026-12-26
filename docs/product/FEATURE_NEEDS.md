@@ -152,7 +152,7 @@ V' = V + α × (1.0 − V)     # α = 满足强度系数，上界 1.0 天然有�
 
 准入约束（沿用 roadmap 执行节奏与情感层先例）：
 
-- 先写失败测试再实现；回滚测试对齐 `test_tick_event_writer.py` 既有约定（needs 加入 emotions 同一条原子链）。
+- 先写失败测试再实现；回滚测试对齐 `test_tick_effect_rollback.py` 既有约定（needs 加入 emotions 同一条原子链）。
 - 不新增独立 commit 点：needs 写入只 flush，commit 归属 tick 事务（inline）或写事务（isolated）。
 - 不新增迁移与外部依赖（`Agent.status` JSON 列足够；经济调制只读既有表）。
 - 确定性：同事件流 + 同经济状态 → 同 needs 状态，heuristic 后端可跑。

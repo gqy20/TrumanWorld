@@ -16,15 +16,13 @@ def _claude_agent_options(**kwargs):
 
 def build_sdk_env(settings: Settings) -> dict[str, str]:
     env: dict[str, str] = {}
-    anthropic_api_key = getattr(settings, "anthropic_api_key", None)
-    anthropic_base_url = getattr(settings, "anthropic_base_url", None)
+    if settings.llm_provider == "anthropic":
+        if settings.llm_api_key:
+            env["ANTHROPIC_API_KEY"] = settings.llm_api_key
+        if settings.llm_base_url:
+            env["ANTHROPIC_BASE_URL"] = settings.llm_base_url
     isolated_home_enabled = bool(getattr(settings, "claude_sdk_isolated_home_enabled", False))
     isolated_home_dir = getattr(settings, "claude_sdk_home_dir", None)
-
-    if anthropic_api_key:
-        env["ANTHROPIC_API_KEY"] = anthropic_api_key
-    if anthropic_base_url:
-        env["ANTHROPIC_BASE_URL"] = anthropic_base_url
 
     if isolated_home_enabled and isolated_home_dir is not None:
         home_dir = isolated_home_dir

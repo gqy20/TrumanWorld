@@ -64,7 +64,7 @@ cp frontend/.env.local.example frontend/.env.local
 TRUMANWORLD_AGENT_BACKEND=heuristic
 
 # 如需 Claude 决策层，再配置：
-# TRUMANWORLD_ANTHROPIC_API_KEY=sk-ant-xxx
+# TRUMANWORLD_LLM_API_KEY=sk-ant-xxx
 ```
 
 ### 3. 安装依赖
@@ -467,11 +467,6 @@ home: house_a
 personality:
   openness: 0.8
   conscientiousness: 0.6
-capabilities:
-  reflection: true
-  dialogue: true
-  mcp: false
-  subagents: false
 model:
   max_turns: 8
   max_budget_usd: 1.0
@@ -517,7 +512,7 @@ make kill-ports
 
 ### Q: Claude API 调用失败
 
-1. 检查 `.env` 中 `TRUMANWORLD_ANTHROPIC_API_KEY` 是否配置
+1. 检查 `.env` 中 `TRUMANWORLD_LLM_API_KEY` 是否配置
 2. 检查网络代理设置
 3. 可临时切换到 `heuristic` provider 测试仿真逻辑
 

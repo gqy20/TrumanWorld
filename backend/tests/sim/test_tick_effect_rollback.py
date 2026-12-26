@@ -7,7 +7,9 @@ from sqlalchemy import select
 
 from app.sim.action_resolver import ActionResult
 from app.sim.runner import TickResult
-from app.sim.tick_event_writer import TickEventWriter
+from app.sim.persistence import PersistenceManager
+from app.sim.service import SimulationService
+from app.sim.tick_orchestrator import TickOrchestrator
 from app.store.models import Agent, Event, Location, Memory, Relationship, SimulationRun
 
 from .test_service import FakeScenario
@@ -19,7 +21,8 @@ class FailingScenario(FakeScenario):
 
 
 @pytest.mark.asyncio
-async def test_persist_rolls_back_events_when_followup_persistence_fails(db_session):
+@pytest.mark.usefixtures("archive_inserted_test_runs")
+async def test_persist_rolls_back_events_when_followup_persistence_fails(db_session, monkeypatch):
     run = SimulationRun(
         id="run-writer-atomic",
         name="writer-atomic",
@@ -50,13 +53,10 @@ async def test_persist_rolls_back_events_when_followup_persistence_fails(db_sess
     await db_session.commit()
     run_id = run.id
 
-    writer = TickEventWriter(db_session)
-    assert writer.persistence is not None
-
     async def fail_memories(*_args, **_kwargs):
         raise RuntimeError("memory write failed")
 
-    writer.persistence.persist_tick_memories = fail_memories
+    monkeypatch.setattr(PersistenceManager, "persist_tick_memories", fail_memories)
     scenario = FakeScenario()
     result = TickResult(
         tick_no=1,
@@ -73,10 +73,11 @@ async def test_persist_rolls_back_events_when_followup_persistence_fails(db_sess
         rejected=[],
     )
 
+    monkeypatch.setattr(TickOrchestrator, "execute_tick", lambda self, **kwargs: result)
     with pytest.raises(RuntimeError, match="memory write failed"):
-        await writer.persist(run_id=run_id, result=result, scenario=scenario)
+        await SimulationService(db_session, scenario=scenario).run_tick(run_id, intents=[])
 
-    await db_session.rollback()
+    assert (await db_session.get(SimulationRun, run_id)).current_tick == 0
     persisted_events = (
         (await db_session.execute(select(Event).where(Event.run_id == run_id))).scalars().all()
     )
@@ -86,8 +87,10 @@ async def test_persist_rolls_back_events_when_followup_persistence_fails(db_sess
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_persist_rolls_back_event_memory_and_relationship_when_scenario_update_fails(
     db_session,
+    monkeypatch,
 ):
     run = SimulationRun(
         id="run-writer-scenario-fails",
@@ -134,7 +137,6 @@ async def test_persist_rolls_back_event_memory_and_relationship_when_scenario_up
     bob_id = bob.id
     home_id = home.id
 
-    writer = TickEventWriter(db_session)
     result = TickResult(
         tick_no=1,
         world_time=datetime(2026, 3, 2, 6, 5, tzinfo=UTC).isoformat(),
@@ -155,10 +157,11 @@ async def test_persist_rolls_back_event_memory_and_relationship_when_scenario_up
         rejected=[],
     )
 
+    monkeypatch.setattr(TickOrchestrator, "execute_tick", lambda self, **kwargs: result)
     with pytest.raises(RuntimeError, match="scenario state update failed"):
-        await writer.persist(run_id=run_id, result=result, scenario=FailingScenario())
+        await SimulationService(db_session, scenario=FailingScenario()).run_tick(run_id, intents=[])
 
-    await db_session.rollback()
+    assert (await db_session.get(SimulationRun, run_id)).current_tick == 0
     events = (await db_session.execute(select(Event).where(Event.run_id == run_id))).scalars().all()
     memories = (
         (await db_session.execute(select(Memory).where(Memory.run_id == run_id))).scalars().all()

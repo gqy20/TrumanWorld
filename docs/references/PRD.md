@@ -212,10 +212,6 @@ home: apartment_a
 personality:
   openness: 0.7
   conscientiousness: 0.6
-capabilities:
-  reflection: true
-  dialogue: true
-  mcp: false
 model:
   max_turns: 8
   max_budget_usd: 1.0

@@ -60,7 +60,7 @@ async def test_claude_sdk_client_initialize() -> None:
         pytest.fail(
             "Claude SDK initialize failed "
             f"after {elapsed:.2f}s with model={settings.llm_model!r}, "
-            f"base_url={settings.anthropic_base_url!r}: {exc}"
+            f"base_url={settings.llm_base_url!r}: {exc}"
         )
     finally:
         try:

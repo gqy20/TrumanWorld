@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from app.agent.registry import AgentRegistry
 from app.infra.settings import get_settings
+from app.scenario.run_snapshot import effective_root
 from app.scenario.bundle_registry import resolve_agents_root_for_scenario
 from app.scenario.bundle_world.types import build_agent_profile
 from app.scenario.runtime.world_config import load_world_config
@@ -24,7 +25,7 @@ _WORLD_CONFIG_CACHE: dict[tuple[str, str], dict] = {}
 
 
 def _get_world_config(scenario_id: str) -> dict:
-    project_root = get_settings().project_root
+    project_root = effective_root(get_settings().project_root)
     cache_key = _build_world_config_cache_key(project_root, scenario_id)
     if cache_key not in _WORLD_CONFIG_CACHE:
         _WORLD_CONFIG_CACHE[cache_key] = load_world_config(scenario_id)

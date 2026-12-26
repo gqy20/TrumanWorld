@@ -78,3 +78,23 @@ async def test_invalidate_prefix_and_loader_error():
     else:
         raise AssertionError("loader error must propagate")
     assert "bad" not in cache._flights
+
+
+async def test_new_read_after_invalidation_never_joins_stale_flight():
+    cache = TtlReadCache()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def previous():
+        started.set()
+        await release.wait()
+        return "before"
+
+    key = "world:r1:snapshot"
+    first = asyncio.create_task(cache.get_or_load(key, previous))
+    await started.wait()
+    cache.invalidate_prefix("world:r1:")
+    release.set()
+    assert await cache.get_or_load(key, lambda: asyncio.sleep(0, result="after")) == "after"
+    assert await first == "before"
+    assert await cache.get_or_load(key, previous) == "after"

@@ -34,47 +34,9 @@ class MemoryPersistence:
 
     async def persist_tick_memories(self, run_id: str, events: list[Event]) -> None:
         """Persist memories from tick events."""
-        agents_list = await self.agent_repo.list_for_run(run_id)
-        locations_list = await self.location_repo.list_for_run(run_id)
-        await self._persist_tick_memories_loaded(
-            session=self.session,
-            run_id=run_id,
-            events=events,
-            agents=agents_list,
-            locations=locations_list,
-            commit_on_routine_update=False,
-        )
-
-    async def persist_tick_memories_with_session(
-        self,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-    ) -> None:
-        """Persist memories using a provided session (for isolated tick operations)."""
-        agent_repo = AgentRepository(session)
-        location_repo = LocationRepository(session)
-        agents = await agent_repo.list_for_run(run_id)
-        locations = await location_repo.list_for_run(run_id)
-        await self._persist_tick_memories_loaded(
-            session=session,
-            run_id=run_id,
-            events=events,
-            agents=agents,
-            locations=locations,
-            commit_on_routine_update=True,
-        )
-
-    async def _persist_tick_memories_loaded(
-        self,
-        *,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-        agents,
-        locations,
-        commit_on_routine_update: bool,
-    ) -> None:
+        session = self.session
+        agents = await self.agent_repo.list_for_run(run_id)
+        locations = await self.location_repo.list_for_run(run_id)
         agent_map = {a.id: a for a in agents}
         agent_name_map = {a.id: a.name for a in agents}
         location_name_map = {loc.id: loc.name for loc in locations}
@@ -139,16 +101,9 @@ class MemoryPersistence:
                 )
 
         if memories:
-            memory_repo = self.memory_repo if session is self.session else MemoryRepository(session)
-            if session is self.session:
-                await memory_repo.add_many(memories)
-            else:
-                await memory_repo.create_many(memories)
+            await self.memory_repo.add_many(memories)
         elif updated_routine_memory:
-            if commit_on_routine_update:
-                await session.commit()
-            else:
-                await session.flush()
+            await session.flush()
 
     def _build_memory_records(
         self,

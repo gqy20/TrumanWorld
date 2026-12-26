@@ -17,6 +17,7 @@ from .helpers import build_rest_runtime, create_clock_run
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_empty_run_tick_reports_database_activity(db_session, monkeypatch):
     run_id = "clock-empty-inline"
     await create_clock_run(
@@ -52,6 +53,7 @@ async def test_empty_run_tick_reports_database_activity(db_session, monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_inline_tick_commit_is_visible_to_new_session():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as connection:
@@ -71,6 +73,7 @@ async def test_inline_tick_commit_is_visible_to_new_session():
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_empty_run_tick_skips_sleep_hours_without_ai(db_session):
     run_id = "clock-empty-skip"
     await create_clock_run(
@@ -97,6 +100,7 @@ async def test_empty_run_tick_skips_sleep_hours_without_ai(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_rest_only_runtime_persists_event_and_reports_database_activity(monkeypatch):
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:

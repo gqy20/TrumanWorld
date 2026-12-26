@@ -3,7 +3,9 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
+from app.scenario.runtime_config import build_scenario_runtime_config
 from app.scenario.types import get_world_role
+from app.store.repository_modules.agents import visible_agent_events
 from app.sim.context import ContextBuilder
 from app.sim.location_utils import resolve_agent_location_id
 from app.sim.relationship_policy import derive_relationship_level
@@ -17,12 +19,7 @@ if TYPE_CHECKING:
 
 from app.sim.world import AgentState, LocationState
 
-SHORT_TERM_LIMIT = 8
-MEDIUM_TERM_LIMIT = 10
-LONG_TERM_LIMIT = 12
 ALL_MEMORY_LIMIT = 24
-ABOUT_OTHER_AGENT_LIMIT = 4
-ABOUT_OTHER_MEMORY_LIMIT = 3
 MEMORY_CONTENT_PREVIEW_LIMIT = 160
 
 
@@ -32,15 +29,7 @@ async def build_agent_memory_cache(
     run_id: str,
     agents: list[Agent],
 ) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """预加载所有 agent 的记忆数据到内存缓存。
-
-    避免在 anyio task group 中创建 AsyncSession（greenlet 冲突问题）。
-    每个 agent 的记忆缓存包含：
-    - short_term: 短期记忆
-    - medium_term: 中期记忆
-    - long_term: 长期记忆
-    - about_others: 关于其他 agent 的记忆
-    """
+    """Preload one bounded, newest-first memory list per agent before model calls."""
     from sqlalchemy import func, select
 
     from app.store.models import Memory
@@ -54,7 +43,9 @@ async def build_agent_memory_cache(
         select(
             Memory.id.label("memory_id"),
             func.row_number()
-            .over(partition_by=Memory.agent_id, order_by=Memory.created_at.desc())
+            .over(
+                partition_by=Memory.agent_id, order_by=(Memory.created_at.desc(), Memory.id.asc())
+            )
             .label("row_num"),
         )
         .where(Memory.run_id == run_id, Memory.agent_id.in_(agent_ids))
@@ -64,7 +55,7 @@ async def build_agent_memory_cache(
         select(Memory)
         .join(ranked_memories, Memory.id == ranked_memories.c.memory_id)
         .where(ranked_memories.c.row_num <= ALL_MEMORY_LIMIT)
-        .order_by(Memory.agent_id.asc(), Memory.created_at.desc())
+        .order_by(Memory.agent_id.asc(), Memory.created_at.desc(), Memory.id.asc())
     )
     memories_by_agent: dict[str, list[Memory]] = {agent_id: [] for agent_id in agent_ids}
     for memory in result.scalars():
@@ -89,39 +80,14 @@ async def build_agent_memory_cache(
             "location_id": mem.location_id,
         }
 
+    from app.sim.growth import focus, latest_growth
+
+    growth = await latest_growth(session, run_id, agent_ids)
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for agent_id in agent_ids:
-        short_term: list[dict[str, Any]] = []
-        medium_term: list[dict[str, Any]] = []
-        long_term: list[dict[str, Any]] = []
-        all_memories: list[dict[str, Any]] = []
-        about_others: dict[str, list[dict[str, Any]]] = defaultdict(list)
-
-        for mem in memories_by_agent.get(agent_id, []):
-            mem_dict = _serialize_memory(mem)
-            all_memories.append(mem_dict)
-            if mem.memory_category == "short_term":
-                if len(short_term) < SHORT_TERM_LIMIT:
-                    short_term.append(mem_dict)
-            elif mem.memory_category == "medium_term":
-                if len(medium_term) < MEDIUM_TERM_LIMIT:
-                    medium_term.append(mem_dict)
-            elif len(long_term) < LONG_TERM_LIMIT:
-                long_term.append(mem_dict)
-            if mem.related_agent_id and (
-                len(about_others) < ABOUT_OTHER_AGENT_LIMIT or mem.related_agent_id in about_others
-            ):
-                if len(about_others[mem.related_agent_id]) >= ABOUT_OTHER_MEMORY_LIMIT:
-                    continue
-                about_others[mem.related_agent_id].append(mem_dict)
-
-        cache[agent_id] = {
-            "short_term": short_term,
-            "medium_term": medium_term,
-            "long_term": long_term,
-            "about_others": dict(about_others),
-            "all": all_memories,
-        }
+        cache[agent_id] = {"all": [_serialize_memory(m) for m in memories_by_agent[agent_id]]}
+        if active := focus(growth.get(agent_id, [])):
+            cache[agent_id]["growth"] = active
 
     return cache
 
@@ -174,11 +140,10 @@ async def build_agent_recent_events(
     agents: list[Agent],
     agent_states: dict[str, AgentState],
     location_states: dict[str, LocationState],
+    support_roles: set[str],
 ) -> dict[str, list[dict[str, Any]]]:
     context_builder = ContextBuilder(session)
-    from collections import defaultdict
-
-    from sqlalchemy import and_, case, func, literal, or_, select, union_all
+    from sqlalchemy import and_, case, func, literal, select, union_all
 
     from app.store.models import Event
 
@@ -187,14 +152,11 @@ async def build_agent_recent_events(
 
     agent_rows = []
     for agent in agents:
-        include_director_system_events = get_world_role(agent.profile) == "cast"
-        current_location_id = (
-            agent_states[agent.id].location_id if agent.id in agent_states else None
-        )
+        role = get_world_role(agent.profile)
+        include_director_system_events = role is not None and role in support_roles
         agent_rows.append(
             select(
                 literal(agent.id).label("agent_id"),
-                literal(current_location_id).label("current_location_id"),
                 literal(include_director_system_events).label("include_director_system_events"),
             )
         )
@@ -225,7 +187,12 @@ async def build_agent_recent_events(
             func.row_number()
             .over(
                 partition_by=agent_inputs.c.agent_id,
-                order_by=(event_priority, Event.tick_no.desc(), Event.created_at.desc()),
+                order_by=(
+                    event_priority,
+                    Event.tick_no.desc(),
+                    Event.created_at.desc(),
+                    Event.id.asc(),
+                ),
             )
             .label("row_num"),
         )
@@ -234,20 +201,8 @@ async def build_agent_recent_events(
             agent_inputs,
             and_(
                 Event.run_id == run_id,
-                or_(
-                    Event.actor_agent_id == agent_inputs.c.agent_id,
-                    Event.target_agent_id == agent_inputs.c.agent_id,
-                    and_(
-                        agent_inputs.c.current_location_id.is_not(None),
-                        Event.location_id == agent_inputs.c.current_location_id,
-                        Event.actor_agent_id != agent_inputs.c.agent_id,
-                        Event.target_agent_id != agent_inputs.c.agent_id,
-                    ),
-                    and_(
-                        agent_inputs.c.include_director_system_events.is_(True),
-                        Event.visibility == "system",
-                        Event.event_type.startswith("director_"),
-                    ),
+                visible_agent_events(
+                    session, agent_inputs.c.agent_id, agent_inputs.c.include_director_system_events
                 ),
             ),
         )
@@ -264,7 +219,10 @@ async def build_agent_recent_events(
     grouped_events: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for for_agent_id, event in result.all():
         grouped_events[for_agent_id].append(
-            context_builder.format_event_for_context(event, agent_states, location_states)
+            {
+                **context_builder.format_event_for_context(event, agent_states, location_states),
+                "event_id": event.id,
+            }
         )
 
     return {agent.id: grouped_events.get(agent.id, []) for agent in agents}
@@ -294,6 +252,7 @@ async def build_agent_snapshots(
         agents=agents,
         agent_states=agent_states,
         location_states=location_states,
+        support_roles=build_scenario_runtime_config(run.scenario_type).support_role_set(),
     )
 
     # 预加载记忆数据到内存缓存（避免在 anyio task 中创建 DB session）

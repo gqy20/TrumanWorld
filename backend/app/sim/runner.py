@@ -14,7 +14,7 @@ from app.sim.governance_consequences import (
     apply_governance_consequences,
 )
 from app.sim.movement import AgentMovementState
-from app.sim.perception import build_encounter_candidates
+from app.sim.perception import build_encounter_candidates, nearby_observers
 from app.sim.world import ActiveConversationState, InteractionEdgeState, WorldState
 
 
@@ -34,6 +34,7 @@ class SimulationRunner:
         self.world = world
         self.resolver = resolver or ActionResolver()
         self.conversation_scheduler = ConversationScheduler()
+        self.resolutions: dict[str, ActionResult] = {}
         self.tick_no = 0
 
     def tick(self, intents: Iterable[ActionIntent]) -> TickResult:
@@ -107,14 +108,18 @@ class SimulationRunner:
                         )
                     )
         accepted.extend(self._build_conversation_structure_results(sessions, assignments))
+        self.resolutions.clear()
         for intent in intent_list:
             if intent.agent_id in orphaned_resumed_agent_ids | closed_resumed_agent_ids:
                 continue
             if self._should_skip_intent(intent, assignments):
                 continue
             result = self.resolver.resolve(self.world, intent)
+            self.resolutions[intent.agent_id] = result
             apply_governance_consequences(self.world, result, policy_values=policy_values)
             if result.accepted:
+                if result.action_type == "talk":
+                    self._record_observers(result, intent.agent_id)
                 accepted.append(result)
                 if result.action_type == "talk" and result.event_payload.get("encounter_id"):
                     accepted.append(
@@ -154,9 +159,11 @@ class SimulationRunner:
                 rejected.append(result)
         accepted.extend(self._build_listen_results(sessions, assignments))
 
+        # advance_tick clears completed movements, including their owner link.
+        moving = {a.movement.id: a.id for a in self.world.agents.values() if a.movement}
         advanced = self.world.advance_tick()
-        accepted.extend(
-            ActionResult(
+        for movement in advanced.completed_movements:
+            arrival = ActionResult(
                 accepted=True,
                 action_type="move_arrived",
                 reason="arrived",
@@ -169,8 +176,8 @@ class SimulationRunner:
                     ).isoformat(),
                 },
             )
-            for movement in advanced.completed_movements
-        )
+            self._record_observers(arrival, moving.get(movement.id))
+            accepted.append(arrival)
         accepted.extend(
             ActionResult(
                 accepted=True,
@@ -233,6 +240,24 @@ class SimulationRunner:
             accepted=accepted,
             rejected=rejected,
         )
+
+    def _record_observers(self, result: ActionResult, actor_id: str | None) -> None:
+        config = self.world.social_spatial_config
+        payload = result.event_payload
+        actor = self.world.get_agent(actor_id) if actor_id else None
+        if not config or not actor or payload.get("visibility", "public") != "public":
+            return
+        if result.action_type == "talk":
+            radius = config.perception.hearing_range_meters
+            content = f'Heard {actor.name} say: "{payload["message"]}"'
+        else:
+            radius = config.perception.vision_range_meters
+            content = f"Saw {actor.name} arrive."
+        observers = nearby_observers(self.world, actor.id, radius)
+        observers.difference_update(payload.get("participant_ids", []))
+        if target_id := payload.get("target_agent_id"):
+            observers.discard(target_id)
+        result.observer_memories = dict.fromkeys(sorted(observers), content)
 
     def _policy_values(self) -> dict[str, object]:
         package = getattr(self.resolver, "_world_design_package", None)

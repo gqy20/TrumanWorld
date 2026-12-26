@@ -8,6 +8,7 @@ from app.store.models import Agent, Location, SimulationRun
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_movement_v3_survives_refresh_pause_resume_and_arrival(client, db_session):
     run_id = "00000000-0000-0000-0000-000000000310"
     home_id = "movement-v3-home"

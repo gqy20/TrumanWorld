@@ -9,6 +9,7 @@ from app.store.models import Agent, Location, SimulationRun
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_activity_survives_refresh_pause_resume_and_completes(client, db_session):
     run_id = "00000000-0000-0000-0000-000000000311"
     location_id = "activity-cafe"

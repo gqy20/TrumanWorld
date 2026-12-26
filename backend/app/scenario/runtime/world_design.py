@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from app.infra.settings import get_settings
+from app.scenario.run_snapshot import effective_root
 from app.scenario.bundle_registry import (
     load_constitution_text_for_scenario,
     load_policy_config_dict_for_scenario,
@@ -46,7 +47,7 @@ def load_world_design_runtime_package(
     *,
     force_reload: bool = False,
 ) -> WorldDesignRuntimePackage:
-    project_root = get_settings().project_root
+    project_root = effective_root(get_settings().project_root)
     resolved_scenario_id = scenario_id or resolve_default_scenario_id(project_root=project_root)
     cache_key = _build_cache_key(project_root, resolved_scenario_id)
     if not force_reload and cache_key in _WORLD_DESIGN_PACKAGE_CACHE:

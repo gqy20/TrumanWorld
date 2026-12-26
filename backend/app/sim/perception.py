@@ -148,6 +148,22 @@ def observe_agent(world: WorldState, agent: AgentState) -> SpatialObservation | 
     )
 
 
+def nearby_observers(world: WorldState, actor_id: str, radius: float) -> set[str]:
+    """Freeze the audience at the event, never reconstruct it from later positions."""
+    actor = world.get_agent(actor_id)
+    origin = observe_agent(world, actor) if actor else None
+    if origin is None:
+        return set()
+    return {
+        other.agent_id
+        for other in observe_world(world)
+        if other.agent_id != actor_id
+        and other.zone_id == origin.zone_id
+        and hypot(other.position[0] - origin.position[0], other.position[2] - origin.position[2])
+        <= radius
+    }
+
+
 def build_encounter_candidates(
     world: WorldState,
     config: SocialSpatialConfig,
@@ -202,7 +218,8 @@ def build_encounter_candidates(
 
 
 def _is_candidate_tick(world: WorldState, left_id: str, right_id: str, cooldown: int) -> bool:
-    material = f"{world.world_seed}:{left_id}:{right_id}".encode()
+    left, right = sorted((world.agents[left_id].seed_key, world.agents[right_id].seed_key))
+    material = f"{world.world_seed}:{left}:{right}".encode()
     phase = int.from_bytes(hashlib.sha256(material).digest()[:4], "big") % cooldown
     return world.current_tick % cooldown == phase
 

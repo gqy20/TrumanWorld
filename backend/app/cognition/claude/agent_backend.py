@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass
 from typing import Any
 
 from app.agent.prompt_loader import PromptLoader
@@ -23,31 +22,6 @@ from app.infra.settings import Settings
 logger = get_logger(__name__)
 
 
-@dataclass
-class _RuntimeContextAdapter:
-    run_id: str | None = None
-    enable_memory_tools: bool = True
-    on_llm_call: Any | None = None
-    memory_cache: Any | None = None
-
-
-class _RuntimeInvocationAdapter:
-    def __init__(
-        self,
-        invocation: AgentActionInvocation,
-        run_id: str | None,
-    ) -> None:
-        self.agent_id = invocation.agent_id
-        self.task = "reactor"
-        self.prompt = invocation.prompt
-        self.context = invocation.context
-        self.max_turns = invocation.max_turns
-        self.max_budget_usd = invocation.max_budget_usd
-        self.allowed_actions = list(invocation.allowed_actions)
-        self.run_id = run_id
-        self.session_id = None
-
-
 class ClaudeSdkAgentBackend:
     """Claude adapter.
 
@@ -64,32 +38,12 @@ class ClaudeSdkAgentBackend:
         self._settings = settings
         self._provider = ClaudeSDKDecisionProvider(settings, connection_pool=connection_pool)
 
-    @staticmethod
-    def _to_runtime_context(
-        runtime_ctx: BackendExecutionContext | None,
-    ) -> _RuntimeContextAdapter | None:
-        if runtime_ctx is None:
-            return None
-        return _RuntimeContextAdapter(
-            run_id=runtime_ctx.run_id,
-            enable_memory_tools=runtime_ctx.enable_memory_tools,
-            on_llm_call=runtime_ctx.on_llm_call,
-            memory_cache=runtime_ctx.memory_cache,
-        )
-
     async def decide_action(
         self,
         invocation: AgentActionInvocation,
         runtime_ctx: BackendExecutionContext | None = None,
     ) -> AgentDecisionResult:
-        runtime_invocation = _RuntimeInvocationAdapter(
-            invocation,
-            run_id=runtime_ctx.run_id if runtime_ctx else None,
-        )
-        decision = await self._provider.decide(
-            runtime_invocation,
-            runtime_ctx=self._to_runtime_context(runtime_ctx),
-        )
+        decision = await self._provider.decide(invocation, runtime_ctx=runtime_ctx)
         return AgentDecisionResult(
             action_type=decision.action_type,
             target_location_id=decision.target_location_id,

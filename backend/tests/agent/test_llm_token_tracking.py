@@ -150,15 +150,17 @@ class TestPlannerTokenTracking:
         mock_settings = MagicMock(spec=Settings)
         mock_settings.agent_backend = "claude_sdk"
         mock_settings.llm_model = "claude-sonnet-4-20250514"
-        mock_settings.anthropic_api_key = "test-key"
-        mock_settings.anthropic_base_url = None
+        mock_settings.llm_provider = "anthropic"
+        mock_settings.llm_api_key = "test-key"
+        mock_settings.llm_base_url = None
         mock_settings.project_root = tmp_path
 
         # Monkey patch get_settings in the runtime module
         monkeypatch.setattr(runtime_module, "get_settings", lambda: mock_settings)
         # Also patch shutil.which
         monkeypatch.setattr(
-            runtime_module.shutil, "which", lambda x: "/usr/bin/claude" if x == "claude" else None
+            "app.cognition.claude.agent_backend.shutil.which",
+            lambda x: "/usr/bin/claude" if x == "claude" else None,
         )
 
         agent_dir = tmp_path / "test_agent"
@@ -240,15 +242,17 @@ class TestReflectorTokenTracking:
         mock_settings = MagicMock(spec=Settings)
         mock_settings.agent_backend = "claude_sdk"
         mock_settings.llm_model = "claude-sonnet-4-20250514"
-        mock_settings.anthropic_api_key = "test-key"
-        mock_settings.anthropic_base_url = None
+        mock_settings.llm_provider = "anthropic"
+        mock_settings.llm_api_key = "test-key"
+        mock_settings.llm_base_url = None
         mock_settings.project_root = tmp_path
 
         # Monkey patch get_settings in the runtime module
         monkeypatch.setattr(runtime_module, "get_settings", lambda: mock_settings)
         # Also patch shutil.which
         monkeypatch.setattr(
-            runtime_module.shutil, "which", lambda x: "/usr/bin/claude" if x == "claude" else None
+            "app.cognition.claude.agent_backend.shutil.which",
+            lambda x: "/usr/bin/claude" if x == "claude" else None,
         )
 
         agent_dir = tmp_path / "test_agent"
@@ -329,8 +333,9 @@ class TestFreeTextBypassesPool:
         settings = MagicMock(spec=Settings)
         settings.llm_model = "claude-sonnet-4-20250514"
         settings.project_root = tmp_path
-        settings.anthropic_api_key = "test-key"
-        settings.anthropic_base_url = None
+        settings.llm_provider = "anthropic"
+        settings.llm_api_key = "test-key"
+        settings.llm_base_url = None
 
         monkeypatch.setattr(
             "claude_agent_sdk.query",
@@ -364,8 +369,9 @@ class TestFreeTextBypassesPool:
         settings = MagicMock(spec=Settings)
         settings.llm_model = "claude-sonnet-4-20250514"
         settings.project_root = tmp_path
-        settings.anthropic_api_key = "test-key"
-        settings.anthropic_base_url = None
+        settings.llm_provider = "anthropic"
+        settings.llm_api_key = "test-key"
+        settings.llm_base_url = None
 
         monkeypatch.setattr(
             "claude_agent_sdk.query",

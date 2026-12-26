@@ -24,8 +24,8 @@ TRUMANWORLD_AGENT_BACKEND=heuristic
 
 ```bash
 TRUMANWORLD_LLM_PROVIDER=anthropic
-TRUMANWORLD_ANTHROPIC_API_KEY=sk-ant-xxx
-TRUMANWORLD_ANTHROPIC_BASE_URL=    # 可选，用于兼容代理
+TRUMANWORLD_LLM_API_KEY=sk-ant-xxx
+TRUMANWORLD_LLM_BASE_URL=    # 可选，用于兼容代理
 ```
 
 ### 3. OpenAI 兼容接口配置
@@ -126,12 +126,11 @@ TRUMANWORLD_LLM_BASE_URL=https://api.cohere.ai/v1
 
 ---
 
-## 数据库与缓存
+## 数据库
 
 | 变量 | 说明 |
 |------|------|
 | `TRUMANWORLD_DATABASE_URL` | 唯一的应用数据库开关；`make dev`、后端和迁移命令均读取此值 |
-| `TRUMANWORLD_REDIS_URL` | Redis 连接 URL |
 
 ---
 
@@ -181,17 +180,17 @@ TRUMANWORLD_LLM_BASE_URL=https://api.cohere.ai/v1
 
 ---
 
-## 兼容性别名（已废弃）
+## 模型和人物行为
 
-以下变量已废弃，建议使用新的 `LLM_*` 配置：
+模型名、凭据和端点统一使用 `TRUMANWORLD_LLM_MODEL`、`TRUMANWORLD_LLM_API_KEY`、`TRUMANWORLD_LLM_BASE_URL`。使用 Claude SDK 时选择 anthropic，SDK 只接收此提供方的凭据。此前使用项目专属 ANTHROPIC 前缀的部署需将配置改为 LLM 前缀。
 
-| 旧变量 | 新变量 | 说明 |
-|--------|--------|------|
-| `TRUMANWORLD_ANTHROPIC_API_KEY` | `TRUMANWORLD_LLM_API_KEY` | Anthropic API 密钥 |
-| `TRUMANWORLD_ANTHROPIC_BASE_URL` | `TRUMANWORLD_LLM_BASE_URL` | Anthropic API 端点 |
-| `TRUMANWORLD_ANTHROPIC_MODEL` | `TRUMANWORLD_LLM_MODEL` | 兼容 Anthropic 接口的模型名 |
-
----
+| 变量 | 控制范围 | 默认值 |
+|---|---|---|
+| `TRUMANWORLD_DAY_BOUNDARY_PLANNER_ENABLED` | 清晨规划 | true |
+| `TRUMANWORLD_DAY_BOUNDARY_PLANNER_FIRST_TICK_ENABLED` | 首轮清晨规划，UE 演示可单独关闭 | true |
+| `TRUMANWORLD_DECISION_TOOLS_ENABLED` | 本次决策的个人工具 | true |
+| `TRUMANWORLD_AGENT_LEARNING_ENABLED` | 写入新成长记录 | true |
+| `TRUMANWORLD_WORLD_SEED` | 新建世界的随机种子 | 0 |
 
 ## 完整示例
 
@@ -204,7 +203,6 @@ PostgreSQL 容器时才使用 `make local-dev`。
 ```bash
 TRUMANWORLD_APP_ENV=development
 TRUMANWORLD_DATABASE_URL=postgresql+psycopg://truman:password@localhost:5432/trumanworld
-TRUMANWORLD_REDIS_URL=redis://localhost:6379/0
 TRUMANWORLD_LLM_PROVIDER=anthropic
 TRUMANWORLD_LLM_MODEL=claude-sonnet-4-20250514
 TRUMANWORLD_LLM_API_KEY=sk-ant-xxx
@@ -220,7 +218,6 @@ TRUMANWORLD_CORS_ALLOWED_ORIGINS=["http://127.0.0.1:13000","http://localhost:130
 TRUMANWORLD_APP_ENV=production
 TRUMANWORLD_DATABASE_URL=postgresql+psycopg://truman:password@db:5432/trumanworld
 TRUMANWORLD_DEMO_ADMIN_PASSWORD=replace-with-a-strong-password
-TRUMANWORLD_REDIS_URL=redis://redis:6379/0
 TRUMANWORLD_LLM_PROVIDER=openai
 TRUMANWORLD_LLM_MODEL=gpt-4o
 TRUMANWORLD_LLM_API_KEY=sk-xxx

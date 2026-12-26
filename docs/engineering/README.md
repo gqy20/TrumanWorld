@@ -24,10 +24,8 @@
 - [ASSET_PIPELINE.md](ASSET_PIPELINE.md) - Blender 5.2、bpy、MMX 提示词与像素贴图资产管线
 - [BPY_AUTHORING_GUIDE.md](BPY_AUTHORING_GUIDE.md) - BPY 场景构建、上下文边界、GLB 导出与审查规范
 - [EVENTS_INCREMENTAL_QUERY.md](EVENTS_INCREMENTAL_QUERY.md) - 事件增量查询（✅ 已实现）
-- [PERSISTENCE_REFACTOR_PLAN.md](PERSISTENCE_REFACTOR_PLAN.md) - persistence / tick 写入事务边界重构计划
 - [roadmap.md](roadmap.md) - 近期工程重构路线图
-- [AGENT_BACKEND_ABSTRACTION.md](AGENT_BACKEND_ABSTRACTION.md) - Agent backend 解耦与 Claude/LangGraph 双选设计
-- [SCENARIO_DECOUPLING_MIGRATION.md](SCENARIO_DECOUPLING_MIGRATION.md) - 场景解耦迁移结果与当前规范字段
+- [AGENT_BACKEND_ABSTRACTION.md](AGENT_BACKEND_ABSTRACTION.md) - 居民认知接口、执行上下文与后端接入
 - [WORLD_RULE_SYSTEM.md](WORLD_RULE_SYSTEM.md) - 平台级世界宪法 / 规则系统 / 社会演化机制设计
 - [world_design/README.md](world_design/README.md) - world 设计专题目录，细化资产层、治理执行层与落地路线
 

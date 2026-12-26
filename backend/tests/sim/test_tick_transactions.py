@@ -6,18 +6,16 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.sim.runner import TickResult
-from app.sim.tick_persistence_coordinator import TickPersistenceCoordinator
+from app.sim.action_resolver import ActionResult
+from app.sim.persistence import PersistenceManager
 from app.sim.world import WorldState
 from app.store.models import SimulationRun
 
 
-class FailingLocationPersistence:
-    async def set_agent_locations(self, *_args, **_kwargs) -> None:
-        raise RuntimeError("location persistence failed")
-
-
 @pytest.mark.asyncio
-async def test_persist_does_not_write_events_when_location_persistence_fails(db_session):
+async def test_persist_does_not_write_events_when_location_persistence_fails(
+    db_session, monkeypatch
+):
     run = SimulationRun(
         id="run-coordinator-location-fails",
         name="coordinator-location-fails",
@@ -30,24 +28,25 @@ async def test_persist_does_not_write_events_when_location_persistence_fails(db_
     run_id = run.id
 
     persist_tick_events = AsyncMock()
-    coordinator = TickPersistenceCoordinator(
-        db_session,
-        persistence=FailingLocationPersistence(),
-        persist_tick_events=persist_tick_events,
+    manager = PersistenceManager(db_session)
+    manager.add_tick_events = persist_tick_events
+    monkeypatch.setattr(
+        db_session, "flush", AsyncMock(side_effect=RuntimeError("location persistence failed"))
     )
     result = TickResult(
         tick_no=1,
         world_time=datetime(2026, 3, 2, 6, 5, tzinfo=UTC).isoformat(),
         tick_delta=1,
-        accepted=[],
+        accepted=[ActionResult(True, "rest", "accepted", {})],
         rejected=[],
     )
     world = WorldState(current_time=datetime(2026, 3, 2, 6, 0, tzinfo=UTC), current_tick=0)
 
     with pytest.raises(RuntimeError, match="location persistence failed"):
-        await coordinator.persist(run_id=run_id, run=run, result=result, world=world)
+        await manager.persist_tick_results(run_id, result, world, result.tick_no)
 
     await db_session.rollback()
+    monkeypatch.undo()
     refreshed_run = await db_session.get(SimulationRun, run_id)
 
     assert refreshed_run is not None
@@ -73,21 +72,19 @@ async def test_persist_reuses_existing_transaction_without_committing_pending_ch
     async def fail_tick_events(*_args, **_kwargs) -> None:
         raise RuntimeError("event persistence failed")
 
-    coordinator = TickPersistenceCoordinator(
-        db_session,
-        persist_tick_events=fail_tick_events,
-    )
+    manager = PersistenceManager(db_session)
+    manager.add_tick_events = fail_tick_events
     result = TickResult(
         tick_no=1,
         world_time=datetime(2026, 3, 2, 6, 5, tzinfo=UTC).isoformat(),
         tick_delta=1,
-        accepted=[],
+        accepted=[ActionResult(True, "rest", "accepted", {})],
         rejected=[],
     )
     world = WorldState(current_time=datetime(2026, 3, 2, 6, 0, tzinfo=UTC), current_tick=0)
 
     with pytest.raises(RuntimeError, match="event persistence failed"):
-        await coordinator.persist(run_id=run_id, run=run, result=result, world=world)
+        await manager.persist_tick_results(run_id, result, world, result.tick_no)
 
     await db_session.rollback()
     refreshed_run = await db_session.get(SimulationRun, run_id)

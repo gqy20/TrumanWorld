@@ -166,6 +166,7 @@ async def test_build_director_plan_does_not_write_db_in_read_phase(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_run_tick_isolated_persists_director_plan_after_tick(db_session):
     """TDD 红灯: run_tick_isolated 完成后，触发的 director plan 应被持久化到 DB。
 
@@ -303,6 +304,9 @@ async def test_manual_director_plan_is_marked_executed_only_in_write_phase(db_se
     await db_session.refresh(memory)
 
     assert memory.was_executed is True
+    await db_session.rollback()
+    await db_session.refresh(memory)
+    assert memory.was_executed is False
 
 
 # ---------------------------------------------------------------------------

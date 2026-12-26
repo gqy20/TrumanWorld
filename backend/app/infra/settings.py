@@ -24,9 +24,6 @@ class Settings(BaseSettings):
     # 数据库 URL 必须通过环境变量 TRUMANWORLD_DATABASE_URL 提供
     # 开发环境可使用: postgresql+psycopg://truman:truman@localhost:5432/trumanworld
     database_url: str | None = None
-    redis_url: str = "redis://localhost:6379/0"
-    anthropic_api_key: str | None = None
-    anthropic_base_url: str | None = None
     agent_backend: Literal["heuristic", "claude_sdk", "langgraph"] = "langgraph"
     agent_budget_usd: float = 1.0
     llm_provider: Literal["anthropic", "openai"] = "anthropic"
@@ -36,15 +33,17 @@ class Settings(BaseSettings):
     llm_enable_thinking: bool | None = None
     llm_thinking_budget: int | None = None
     llm_session_cache_enabled: bool = False
+    decision_tools_enabled: bool = True
+    agent_learning_enabled: bool = True
     langgraph_reactor_structured_enabled: bool = False
     langgraph_reactor_prompt_cache_enabled: bool = True
     langgraph_reactor_max_concurrency: int = 4
     day_boundary_planner_enabled: bool = True
     day_boundary_planner_first_tick_enabled: bool = True
-    anthropic_model: str | None = None
     log_level: str = "INFO"
     log_format: Literal["text", "json"] = "text"
     project_root: Path = PROJECT_ROOT
+    world_seed: int = Field(default=0, ge=-(2**31), le=2**31 - 1)
     claude_sdk_isolated_home_enabled: bool = True
     claude_sdk_home_dir: Path | None = None
     claude_sdk_reactor_pool_enabled: bool = True
@@ -88,12 +87,9 @@ class Settings(BaseSettings):
         for field_name in (
             "demo_admin_password",
             "database_url",
-            "anthropic_api_key",
-            "anthropic_base_url",
             "llm_model",
             "llm_api_key",
             "llm_base_url",
-            "anthropic_model",
             "claude_sdk_home_dir",
             "director_agent_model",
             "static_dir",
@@ -120,23 +116,10 @@ class Settings(BaseSettings):
             )
 
         if self.llm_model is None:
-            self.llm_model = self.anthropic_model
-        if self.llm_model is None:
             # 只填 key 即可用：按 provider 给默认模型名（OpenAI 兼容端点可能仍需手选）
             self.llm_model = (
                 "claude-sonnet-4-5" if self.llm_provider == "anthropic" else "gpt-4o-mini"
             )
-        if self.llm_provider == "anthropic":
-            if self.anthropic_api_key is None:
-                self.anthropic_api_key = self.llm_api_key
-            if self.anthropic_base_url is None:
-                self.anthropic_base_url = self.llm_base_url
-        if self.llm_api_key is None:
-            if self.llm_provider == "anthropic":
-                self.llm_api_key = self.anthropic_api_key
-        if self.llm_base_url is None:
-            if self.llm_provider == "anthropic":
-                self.llm_base_url = self.anthropic_base_url
         if self.claude_sdk_home_dir is None:
             self.claude_sdk_home_dir = self.project_root / ".claude-sdk-home"
         return self

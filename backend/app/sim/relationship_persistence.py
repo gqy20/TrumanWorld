@@ -28,20 +28,6 @@ class RelationshipPersistence:
         interactions = self._build_interactions(events, run_context)
         await self.relationship_repo.apply_interactions(run_id, interactions)
 
-    async def persist_tick_relationships_with_session(
-        self,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-    ) -> None:
-        """Persist relationships using a provided session."""
-        rel_repo = RelationshipRepository(session)
-        run_context = await self._load_relationship_run_context(run_id, session=session)
-        interactions = self._build_interactions(events, run_context)
-        if interactions:
-            await rel_repo.apply_interactions(run_id, interactions)
-            await session.commit()
-
     def _build_interactions(
         self,
         events: list[Event],
@@ -77,18 +63,10 @@ class RelationshipPersistence:
     async def _load_relationship_run_context(
         self,
         run_id: str,
-        *,
-        session: AsyncSession | None = None,
     ) -> tuple[SimulationRun | None, dict[str, str], dict[str, dict]]:
-        active_session = session or self.session
-        run_repo = self.run_repo if session is None else RunRepository(active_session)
-        location_repo = (
-            self.location_repo if session is None else LocationRepository(active_session)
-        )
-        agent_repo = self.agent_repo if session is None else AgentRepository(active_session)
-        run = await run_repo.get(run_id)
-        locations = await location_repo.list_for_run(run_id)
-        agents = await agent_repo.list_for_run(run_id)
+        run = await self.run_repo.get(run_id)
+        locations = await self.location_repo.list_for_run(run_id)
+        agents = await self.agent_repo.list_for_run(run_id)
         location_type_map = {location.id: location.location_type for location in locations}
         agent_status_map = {agent.id: dict(agent.status or {}) for agent in agents}
         return run, location_type_map, agent_status_map

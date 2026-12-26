@@ -52,6 +52,7 @@ class LlmCallCollector:
         provider: str | None = None,
         model: str | None = None,
         backend: str | None = None,
+        report: dict | None = None,
     ) -> Callable[..., None]:
         def on_llm_call(
             agent_id: str,
@@ -76,6 +77,7 @@ class LlmCallCollector:
                     agent_id=db_agent_id,
                     task_type=task_type,
                     backend=backend,
+                    decision_report=report,
                     provider=provider,
                     model=model,
                     status=status,

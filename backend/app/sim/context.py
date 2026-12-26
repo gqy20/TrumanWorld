@@ -16,7 +16,7 @@ from app.scenario.embodiment_config import (
 )
 from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
 from app.scenario.runtime_config import ScenarioRuntimeConfig
-from app.scenario.types import ScenarioGuidance, get_world_role
+from app.scenario.types import ScenarioGuidance, get_world_role, scenario_agent_key
 from app.sim.event_utils import format_event_for_context
 from app.sim.movement import AgentMovementState
 from app.sim.activity import ActivityInstance
@@ -107,6 +107,7 @@ class ContextBuilder:
             activity = ActivityInstance.from_dict(agent.activity)
             agent_states[agent.id] = AgentState(
                 id=agent.id,
+                scenario_agent_id=scenario_agent_key(profile, agent.id, run_id),
                 name=agent.name,
                 location_id=location_id,
                 status=agent.status or {},
@@ -292,13 +293,16 @@ async def load_active_conversations(
         if not isinstance(speaker_agent_id, str) or not speaker_agent_id:
             continue
 
+        existing = conversations.get(conversation_id)
+        # Summaries shared with new participants must not include pre-join speech.
+        if existing and not set(normalized_participants).issubset(existing.participant_ids):
+            speech_history.pop(conversation_id, None)
         message = payload.get("message")
         if isinstance(message, str) and message.strip() and event.event_type == "speech":
             speech_history.setdefault(conversation_id, []).append(
                 (event.tick_no, speaker_agent_id, message.strip())
             )
 
-        existing = conversations.get(conversation_id)
         if existing is None:
             conversations[conversation_id] = ActiveConversationState(
                 id=conversation_id,

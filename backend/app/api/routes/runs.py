@@ -25,6 +25,9 @@ from app.infra.db import get_db_session
 from app.infra.logging import get_logger
 from app.scenario.bundle_registry import get_scenario_bundle_registry, resolve_default_scenario_id
 from app.scenario.factory import create_scenario
+from app.infra.read_cache import invalidate_world_reads
+from app.infra.settings import get_settings
+from app.scenario.run_snapshot import freeze_configuration, frozen_run, snapshot_summary
 from app.sim.run_lifecycle import ensure_run_started, pause_run_execution
 from app.sim.errors import TickInProgressError
 from app.sim.scheduler import get_scheduler
@@ -75,8 +78,19 @@ async def get_required_run(session: AsyncSession, run_id: UUID) -> SimulationRun
     return run
 
 
+def validate_run_configuration(run: SimulationRun) -> None:
+    if snapshot_summary(run)["status"] == "invalid":
+        raise api_error(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Missing or invalid run snapshot. Create a new run or restore its original snapshot.",
+            code="RUN_CONFIGURATION_INVALID",
+            context={"run_id": run.id},
+        )
+
+
 async def start_run_and_refresh(session: AsyncSession, run: SimulationRun) -> RunResponse:
     repo = RunRepository(session)
+    validate_run_configuration(run)
     updated = await ensure_run_started(session, run)
     await repo.clear_was_running_flag(updated)
     refreshed = await repo.get(updated.id)
@@ -87,6 +101,7 @@ async def cleanup_run_runtime_resources(run_id: str) -> None:
     scheduler = get_scheduler()
     await scheduler.stop_run(run_id)
     await get_cognition_registry().cleanup_run(run_id)
+    invalidate_world_reads(run_id)
 
 
 @router.post(
@@ -123,7 +138,9 @@ async def create_run(
         status="created",
         scenario_type=scenario_type,
         tick_minutes=payload.tick_minutes,
+        world_seed=get_settings().world_seed,
     )
+    freeze_configuration(run, scenario_bundle.root)
     created = await repo.create(run)
     logger.info(
         f"Run created: id={created.id}, name={created.name}, auto_start={payload.auto_start}"
@@ -131,11 +148,12 @@ async def create_run(
 
     if payload.seed_demo:
         logger.debug(f"Seeding demo data for run {created.id}")
-        service = SimulationService(
-            session,
-            scenario=create_scenario(created.scenario_type, session),
-        )
-        await service.seed_demo_run(created.id)
+        with frozen_run(created):
+            service = SimulationService(
+                session,
+                scenario=create_scenario(created.scenario_type, session),
+            )
+            await service.seed_demo_run(created.id)
         logger.info(f"Demo data seeded for run {created.id}")
 
     if payload.auto_start:
@@ -301,6 +319,7 @@ async def set_simulation_speed(
     session: AsyncSession = Depends(get_db_session),
 ) -> RunResponse:
     run = await get_required_run(session, run_id)
+    validate_run_configuration(run)
     metadata = dict(run.metadata_json or {})
     metadata["simulation_speed"] = payload.multiplier
     run.metadata_json = metadata
@@ -327,10 +346,12 @@ async def advance_run_tick(
 ) -> TickResponse:
     logger.info(f"Advancing tick for run {run_id}")
     run = await get_required_run(session, run_id)
+    validate_run_configuration(run)
     if run.status == "created":
         run = await RunRepository(session).update_status(run, "paused")
 
-    service = SimulationService(session)
+    with frozen_run(run):
+        service = SimulationService(session)
     try:
         result = await service.run_tick(str(run_id))
     except TickInProgressError as exc:
@@ -365,6 +386,7 @@ async def execute_manual_action(
     session: AsyncSession = Depends(get_db_session),
 ) -> ManualTickResponse:
     run = await get_required_run(session, run_id)
+    validate_run_configuration(run)
     if run.status == "running":
         raise api_error(
             status_code=status.HTTP_409_CONFLICT,
@@ -400,7 +422,8 @@ async def execute_manual_action(
                 code="TARGET_LOCATION_NOT_FOUND",
                 context={"run_id": str(run_id), "location_id": payload.target_location_id},
             )
-    service = SimulationService(session)
+    with frozen_run(run):
+        service = SimulationService(session)
     try:
         result = await service.run_tick(
             str(run_id),

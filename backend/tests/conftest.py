@@ -75,3 +75,27 @@ def clear_world_read_cache():
     WORLD_READ_CACHE.invalidate_prefix("world:")
     yield
     WORLD_READ_CACHE.invalidate_prefix("world:")
+
+
+@pytest.fixture
+def archive_inserted_test_runs():
+    """Give directly inserted ORM fixtures the same snapshot as the create-run route."""
+    from sqlalchemy import event
+    from app.store.models import SimulationRun
+    from app.scenario.bundle_registry import get_scenario_bundle, resolve_default_scenario_id
+    from app.scenario.run_snapshot import freeze_configuration
+
+    def archive(mapper, connection, run):
+        if "run_snapshot" in (run.metadata_json or {}):
+            return
+        run.scenario_type = run.scenario_type or resolve_default_scenario_id()
+        run.tick_minutes = run.tick_minutes if run.tick_minutes is not None else 5
+        bundle = get_scenario_bundle(run.scenario_type)
+        if bundle:
+            freeze_configuration(run, bundle.root)
+
+    event.listen(SimulationRun, "before_insert", archive)
+    try:
+        yield
+    finally:
+        event.remove(SimulationRun, "before_insert", archive)

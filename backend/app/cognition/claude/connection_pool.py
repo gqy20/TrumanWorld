@@ -7,8 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import signal
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -51,6 +49,7 @@ class AgentConnectionPool:
     ) -> None:
         self.settings = settings
         self._pool: dict[str, PooledClient] = {}
+        self._warming: dict[str, object] = {}
         self._lock = asyncio.Lock()
         self._max_connections = max_connections
         self._idle_timeout = idle_timeout_seconds
@@ -77,22 +76,39 @@ class AgentConnectionPool:
         async def warmup_one(agent_id: str) -> bool:
             from claude_agent_sdk import ClaudeSDKClient
 
+            async with self._lock:
+                if (
+                    self._closed
+                    or agent_id in self._pool
+                    or agent_id in self._warming
+                    or self.size + len(self._warming) >= self._max_connections
+                ):
+                    return False
+                reservation = self._warming[agent_id] = object()
             try:
                 client = ClaudeSDKClient(options=options)
                 await client.connect()
                 async with self._lock:
-                    self._pool[agent_id] = PooledClient(
-                        agent_id=agent_id,
-                        client=client,
-                        options=options,
-                        last_used=time.time(),
-                        in_use=False,
+                    keep = (
+                        self._warming.get(agent_id) is reservation
+                        and agent_id not in self._pool
+                        and self.size < self._max_connections
                     )
+                    if keep:
+                        self._pool[agent_id] = PooledClient(
+                            agent_id=agent_id, client=client, options=options, last_used=time.time()
+                        )
+                if not keep:
+                    await client.disconnect()
+                    return False
                 logger.info(f"Warmed up connection for agent: {agent_id}")
                 return True
             except Exception as exc:
                 logger.warning(f"Failed to warmup connection for {agent_id}: {exc}")
                 return False
+            finally:
+                if self._warming.get(agent_id) is reservation:
+                    del self._warming[agent_id]
 
         results = await asyncio.gather(*[warmup_one(aid) for aid in agent_ids])
         success_count = sum(1 for result in results if result)
@@ -104,28 +120,29 @@ class AgentConnectionPool:
         agent_id: str,
         options: ClaudeAgentOptions | None = None,
     ) -> ClaudeSDKClient:
-        if self._closed:
-            raise RuntimeError("Connection pool is closed")
-
         async with self._lock:
+            if self._closed:
+                raise RuntimeError("Connection pool is closed")
             if agent_id in self._pool:
                 pooled = self._pool[agent_id]
-                if not pooled.in_use:
-                    if pooled.error_count >= self.MAX_ERRORS_BEFORE_RECONNECT:
-                        logger.info(f"Reconnecting client for {agent_id} due to errors")
-                        try:
-                            await pooled.client.disconnect()
-                        except Exception:
-                            pass
-                        del self._pool[agent_id]
-                    else:
-                        pooled.in_use = True
-                        pooled.last_used = time.time()
-                        logger.debug(f"Reusing connection for agent: {agent_id}")
-                        return pooled.client
+                if pooled.in_use:
+                    raise RuntimeError("Connection already in use")
+                if pooled.error_count < self.MAX_ERRORS_BEFORE_RECONNECT:
+                    pooled.in_use = True
+                    pooled.last_used = time.time()
+                    logger.debug(f"Reusing connection for agent: {agent_id}")
+                    return pooled.client
+                logger.info(f"Reconnecting client for {agent_id} due to errors")
+                try:
+                    await pooled.client.disconnect()
+                except Exception:
+                    pass
+                del self._pool[agent_id]
 
             if len(self._pool) >= self._max_connections:
                 await self._evict_lru_locked()
+                if self.size >= self._max_connections:
+                    raise RuntimeError("All connections in use")
 
             if options is None:
                 options = self._build_base_options()
@@ -213,9 +230,9 @@ class AgentConnectionPool:
                 except Exception as exc:
                     logger.warning(f"Error disconnecting client {agent_id}: {exc}")
             self._pool.clear()
+            self._warming.clear()
 
         logger.info("All connections closed")
-        _kill_orphan_sdk_processes()
 
     @property
     def size(self) -> int:
@@ -238,6 +255,9 @@ class AgentConnectionPool:
         prefix = f"{run_id}:"
 
         async with self._lock:
+            for key in list(self._warming):
+                if key.startswith(prefix):
+                    del self._warming[key]
             to_remove = [agent_id for agent_id in self._pool if agent_id.startswith(prefix)]
 
             for agent_id in to_remove:
@@ -252,34 +272,6 @@ class AgentConnectionPool:
         if cleaned > 0:
             logger.info(f"Cleaned up {cleaned} connections for run {run_id}")
         return cleaned
-
-
-def _kill_orphan_sdk_processes() -> None:
-    marker = "claude_agent_sdk/_bundled/claude"
-    self_pid = os.getpid()
-    killed = []
-    try:
-        for entry in os.scandir("/proc"):
-            if not entry.name.isdigit():
-                continue
-            pid = int(entry.name)
-            if pid == self_pid:
-                continue
-            try:
-                with open(f"/proc/{entry.name}/cmdline", "rb") as file:
-                    cmdline = file.read()
-                if marker.encode() in cmdline:
-                    try:
-                        os.kill(pid, signal.SIGKILL)
-                        killed.append(pid)
-                    except ProcessLookupError:
-                        pass
-            except (FileNotFoundError, PermissionError, ValueError):
-                continue
-        if killed:
-            logger.info(f"SIGKILL sent to {len(killed)} orphan SDK process(es): {killed}")
-    except Exception as exc:
-        logger.warning(f"Failed to kill orphan SDK processes: {exc}")
 
 
 _global_pool: AgentConnectionPool | None = None

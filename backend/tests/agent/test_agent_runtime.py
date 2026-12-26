@@ -5,11 +5,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.agent.context_builder import ContextBuilder
-from app.agent.planner import Planner
-from app.agent.reactor import Reactor
-from app.agent.reflector import Reflector
 from app.agent.registry import AgentRegistry
-from app.agent.runtime import AgentRuntime, RuntimeInvocation
+from app.agent.runtime import AgentRuntime
+from app.cognition.types import AgentActionInvocation
 from app.cognition.claude.agent_backend import ClaudeSdkAgentBackend
 from app.cognition.types import AgentDecisionResult
 from app.agent.system_prompt import build_system_prompt
@@ -36,9 +34,6 @@ def runtime(tmp_path: Path) -> AgentRuntime:
                 "home: demo_home",
                 "personality:",
                 "  openness: 0.5",
-                "capabilities:",
-                "  dialogue: true",
-                "  reflection: true",
                 "model:",
                 "  max_turns: 8",
                 "  max_budget_usd: 1.0",
@@ -72,7 +67,7 @@ class StubDecisionBackend:
 @pytest.mark.asyncio
 async def test_runtime_propagates_valid_director_directive_to_intent(runtime: AgentRuntime):
     runtime.backend = StubDecisionBackend()
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="demo_agent",
         task="reactor",
         prompt="Choose an action",
@@ -98,22 +93,6 @@ async def test_runtime_propagates_valid_director_directive_to_intent(runtime: Ag
     assert intent.payload["director_disposition"] == "accepted"
 
 
-def test_runtime_prepare_planner(runtime: AgentRuntime):
-    invocation = runtime.prepare_planner(
-        "demo_agent",
-        world={"time": "08:00", "location": "cafe"},
-        memory={"recent": ["Met Bob yesterday"]},
-    )
-
-    assert invocation.agent_id == "demo_agent"
-    assert invocation.task == "planner"
-    assert invocation.context["task"] == "planner"
-    assert invocation.context["world"]["location"] == "cafe"
-    assert invocation.context["role_context"]["perspective"] == "supporting_cast"
-    assert "运行上下文" in invocation.prompt
-    assert '"location": "cafe"' in invocation.prompt
-
-
 def test_runtime_prepare_reactor(runtime: AgentRuntime):
     invocation = runtime.prepare_reactor(
         "demo_agent",
@@ -133,7 +112,7 @@ def test_runtime_prepare_reactor(runtime: AgentRuntime):
         "cancel_listing",
         "buy_listing",
     ]
-    assert invocation.context["role_context"]["perspective"] == "supporting_cast"
+    assert invocation.context["role_context"]["perspective"] == "background"
     prompt = build_decision_prompt(invocation.prompt, invocation.allowed_actions)
     assert '"start_activity"' in prompt
     assert '"start_activity"' not in build_decision_prompt("default")
@@ -317,33 +296,9 @@ def test_runtime_prepare_reactor_builds_conversation_working_memory(runtime: Age
     ]
 
 
-def test_runtime_prepare_reflector(runtime: AgentRuntime):
-    invocation = runtime.prepare_reflector(
-        "demo_agent",
-        daily_summary={"highlights": ["Worked at cafe"]},
-    )
-
-    assert invocation.task == "reflector"
-    assert invocation.context["daily_summary"]["highlights"] == ["Worked at cafe"]
-
-
 def test_runtime_raises_for_unknown_agent(runtime: AgentRuntime):
     with pytest.raises(ValueError, match="Agent config not found"):
-        runtime.prepare_planner("missing-agent")
-
-
-def test_planner_reactor_reflector_wrap_runtime(runtime: AgentRuntime):
-    planner = Planner(runtime)
-    reactor = Reactor(runtime)
-    reflector = Reflector(runtime)
-
-    planner_call = planner.prepare("demo_agent")
-    reactor_call = reactor.prepare("demo_agent", event={"type": "broadcast"})
-    reflector_call = reflector.prepare("demo_agent", daily_summary={"done": True})
-
-    assert planner_call.task == "planner"
-    assert reactor_call.task == "reactor"
-    assert reflector_call.task == "reflector"
+        runtime.prepare_reactor("missing-agent")
 
 
 @pytest.mark.asyncio
@@ -448,7 +403,7 @@ def test_runtime_selects_langgraph_backend_from_env(
 ):
     monkeypatch.setenv("TRUMANWORLD_AGENT_BACKEND", "langgraph")
     monkeypatch.setenv("TRUMANWORLD_LLM_MODEL", "claude-test")
-    monkeypatch.setenv("TRUMANWORLD_ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("TRUMANWORLD_LLM_API_KEY", "test-key")
     get_settings.cache_clear()
 
     agent_dir = tmp_path / "demo_agent"
@@ -480,7 +435,7 @@ def test_runtime_selects_langgraph_backend_from_env(
 def test_claude_provider_builds_options_with_system_prompt(tmp_path: Path):
     settings = get_settings()
     provider = ClaudeSDKDecisionProvider(settings)
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="demo_agent",
         task="reactor",
         prompt="Base prompt",
@@ -519,7 +474,7 @@ async def test_claude_provider_raises_on_cancelled_error(monkeypatch: pytest.Mon
     monkeypatch.setattr("claude_agent_sdk.query", fake_query)
 
     provider = ClaudeSDKDecisionProvider(get_settings())
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
@@ -604,7 +559,7 @@ async def test_claude_provider_fails_fast_when_cli_missing(monkeypatch: pytest.M
     get_settings.cache_clear()
 
     provider = ClaudeSDKDecisionProvider(get_settings())
-    invocation = RuntimeInvocation(
+    invocation = AgentActionInvocation(
         agent_id="alice",
         task="reactor",
         prompt="test",
