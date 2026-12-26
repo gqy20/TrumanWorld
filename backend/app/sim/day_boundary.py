@@ -35,7 +35,7 @@ from app.store.models import Agent, Event, Memory
 from app.store.repositories import AgentRepository, MemoryRepository
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
     from app.agent.runtime import AgentRuntime
     from app.sim.world import WorldState
@@ -379,7 +379,7 @@ async def run_morning_planning(
             world_context=extended_ctx,
             recent_memories=memories_by_agent.get(agent.id),
             runtime_ctx=RuntimeContext(
-                db_engine=engine,
+                db_engine=getattr(engine, "engine", engine),
                 run_id=run_id,
                 tick_no=tick_no,
                 enable_memory_tools=True,
@@ -477,7 +477,7 @@ async def run_evening_reflection(
     run_id: str,
     tick_no: int,
     world: WorldState,
-    engine: AsyncEngine,
+    engine: AsyncEngine | AsyncConnection,
     agent_runtime: AgentRuntime,
 ) -> None:
     """Run the Reflector for all agents at night boundary and persist results."""
@@ -526,7 +526,7 @@ async def run_evening_reflection(
             world_context=world_context,
             daily_events=events_by_agent.get(agent.id),
             runtime_ctx=RuntimeContext(
-                db_engine=engine,
+                db_engine=getattr(engine, "engine", engine),
                 run_id=run_id,
                 tick_no=tick_no,
                 enable_memory_tools=True,
@@ -548,7 +548,9 @@ async def run_evening_reflection(
             if isinstance(res, Exception):
                 raise res
 
-    async with AsyncSession(engine, expire_on_commit=False) as write_session:
+    async with AsyncSession(
+        engine, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    ) as write_session:
         memory_repo = MemoryRepository(write_session)
         memories_to_create: list[Memory] = []
 

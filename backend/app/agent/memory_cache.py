@@ -40,8 +40,21 @@ class MemoryCache:
         self.decision_tools: DecisionTools | None = None
 
     @property
+    def agreeableness(self):
+        return next(iter(self._cache.get("preferences", [])), {}).get("agreeableness", 0.5)
+
+    @property
     def growth(self):
         return self._cache.get("growth", [])
+
+    @property
+    def last_outing(self):
+        return next(iter(self._cache.get("last_outing", [])), None)
+
+    def work_tip(self, location_id: str | None, peer: str) -> str | None:
+        from app.sim.knowledge import choose_account, public_tip
+
+        return public_tip(choose_account(self._cache.get("work_evidence", []), location_id, peer))
 
     def recent(self, limit: int):
         return self._cache.get("all", [])[:limit]

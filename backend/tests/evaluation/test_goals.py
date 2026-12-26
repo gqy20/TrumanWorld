@@ -1,0 +1,136 @@
+"""Behavior ranking under fixed commitments, context and elapsed world time."""
+
+import pytest
+
+from app.agent.goals import rank_goals
+from app.agent.memory_cache import MemoryCache
+from app.scenario.bundle_world.heuristics import build_bundle_world_decision
+from app.sim.agent_snapshot_builder import build_agent_memory_cache
+from app.sim.social import INVITE_TOPIC, TOMORROW
+from app.store.models import AgentGrowth
+from tests.factories import make_event, make_run_with_location_agents
+
+
+def evening(**overrides):
+    return {
+        "current_location_id": "cafe",
+        "self_id": "alice",
+        "world_role": "cast",
+        "social_location_ids": ["plaza", "cafe"],
+        "current_time": "2026-03-03T18:00:00+00:00",
+        "hour": 18,
+        "current_tick": 24,
+        "tick_minutes": 60,
+        "nearby_relationship": {"relationship_level": "friend", "trust": 0.6},
+        "growth": [{"kind": "skill", "topic": INVITE_TOPIC, "state": "enabled"}],
+        "last_outing": {
+            "related_agent_id": "neighbor",
+            "tick_no": 17,
+            "location_id": "plaza",
+            "due": "2026-03-03",
+        },
+        **overrides,
+    }
+
+
+def decide(world, peer="neighbor"):
+    return build_bundle_world_decision(
+        world=world,
+        scenario_id="narrative_world",
+        nearby_agent_id=peer,
+        current_location_id="cafe",
+        home_location_id="home",
+    )
+
+
+@pytest.mark.parametrize("minutes", [5, 60])
+def test_same_peer_invitation_decays_by_world_time(minutes):
+    week = []
+    last = None
+    for day in range(7):
+        now = day * 1440 // minutes
+        world = evening(current_tick=now, tick_minutes=minutes, last_outing=last)
+        response = decide(world)
+        week.append(response.message == TOMORROW)
+        if week[-1]:
+            last = {
+                "tick_no": now + 17 * 60 // minutes,
+                "related_agent_id": "neighbor",
+                "location_id": "plaza",
+            }
+    assert week == [True, False, True, False, True, False, True]
+    assert decide(evening(), "different_friend").message == TOMORROW
+    ranking = rank_goals(evening(), "neighbor", can_invite=True)
+    assert ranking[0].name == "check_in"
+    assert next(r for r in ranking if r.name == "invite").factors["repeat"] < 0
+
+
+def test_visible_alternatives_and_private_topics():
+    world = evening(
+        location_occupants=[{"id": i} for i in ("alice", "neighbor", "bob", "charlie")],
+        recent_memories=[{"related_agent_id": "bob", "event_type": "speech"}],
+    )
+    assert decide(world).target_agent_id == "charlie"
+    world["pending_reply"] = {"from_agent_id": "neighbor"}
+    assert decide(world).target_agent_id == "neighbor"
+    world.pop("pending_reply")
+    world["growth"].append(
+        {"kind": "issue", "state": "open", "related_agent_id": "neighbor", "content": "private"}
+    )
+    followup = decide(world)
+    assert followup.target_agent_id == "neighbor" and "private" not in followup.message
+    assert not followup.payload
+
+
+def test_duty_recovery_and_priority():
+    world = evening(current_goal="work", workplace_location_id="office")
+    assert decide(world).target_location_id == "office"
+    world["workplace_location_id"] = "cafe"
+    assert decide(world).action_type == "work"
+    world["world_rules_summary"] = {"available_actions": ["talk", "rest"]}
+    assert decide(world).action_type == "talk"
+    world["self_mental_state"] = {"need_pressure": True, "dominant_need": "physiological"}
+    assert decide(world).action_type == "rest"
+    world["message_hint"] = "director"
+    assert decide(world).message == "director"
+
+
+@pytest.mark.asyncio
+async def test_fulfilled_outing_stays_personal_and_out_of_open_tasks(db_session):
+    run, loc, agents = make_run_with_location_agents(
+        "run", agents=[{"agent_id": "alice"}, {"agent_id": "bob"}]
+    )
+    event = make_event(
+        "reunion", run_id=run.id, event_type="speech", actor_agent_id="alice", target_agent_id="bob"
+    )
+    db_session.add_all([run, loc, *agents, event])
+    await db_session.flush()
+    db_session.add(
+        AgentGrowth(
+            id="done",
+            run_id=run.id,
+            agent_id="alice",
+            kind="outing",
+            topic="morning_walk",
+            tick_no=17,
+            source_event_id=event.id,
+            details={
+                "related_agent_id": "bob",
+                "state": "fulfilled",
+                "due": "2026-03-03",
+                "location_id": loc.id,
+                "content": "private",
+            },
+        )
+    )
+    await db_session.flush()
+    data = await build_agent_memory_cache(session=db_session, run_id=run.id, agents=agents)
+    alice = MemoryCache(data["alice"])
+    assert not alice.growth
+    assert alice.last_outing == {
+        "related_agent_id": "bob",
+        "tick_no": 17,
+        "due": "2026-03-03",
+        "location_id": loc.id,
+    }
+    assert MemoryCache(data["bob"]).last_outing is None

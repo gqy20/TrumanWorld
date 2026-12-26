@@ -93,11 +93,25 @@ async def build_agent_memory_cache(
         }
 
     from app.sim.growth import focus, latest_growth
+    from app.sim.knowledge import accounts
 
+    work = await accounts(session, run_id, [m for rows in memories_by_agent.values() for m in rows])
     growth = await latest_growth(session, run_id, agent_ids)
     cache: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    for agent_id in agent_ids:
+    for agent in agents:
+        agent_id = agent.id
         cache[agent_id] = {"all": [_serialize_memory(m) for m in memories_by_agent[agent_id]]}
+        preference = (agent.personality or {}).get("agreeableness")
+        if isinstance(preference, (int, float)):
+            cache[agent_id]["preferences"] = [{"agreeableness": preference}]
+        for row in growth.get(agent_id, []):
+            if row["kind"] == "outing" and row["state"] == "fulfilled":
+                cache[agent_id]["last_outing"] = [
+                    {key: row[key] for key in ("tick_no", "related_agent_id", "location_id", "due")}
+                ]
+                break
+        if agent_id in work:
+            cache[agent_id]["work_evidence"] = work[agent_id]
         if active := focus(growth.get(agent_id, [])):
             cache[agent_id]["growth"] = active
 
@@ -202,7 +216,10 @@ async def build_agent_recent_events(
                 order_by=(
                     event_priority,
                     Event.tick_no.desc(),
-                    Event.created_at.desc(),
+                    Event.event_type.asc(),
+                    Event.actor_agent_id.asc(),
+                    Event.target_agent_id.asc(),
+                    Event.location_id.asc(),
                     Event.id.asc(),
                 ),
             )

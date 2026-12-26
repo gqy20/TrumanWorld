@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from app.agent.goals import eligible_peers, joint_goal
+from app.agent.social_policy import policy, trace
+from app.agent.replanning import replan
+from app.agent.social_visit import visit
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
 from app.sim.social import (
@@ -9,7 +13,6 @@ from app.sim.social import (
     CONFIRM,
     DECLINE,
     INVITE,
-    REUNION,
     TEACH,
     TOMORROW,
     invite_skill,
@@ -138,6 +141,12 @@ def build_bundle_world_decision(
     elif location_hint in blocked:
         return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
 
+    if scene_goal == "activity" and location_hint:
+        if location_hint != current_location_id:
+            return RuntimeDecision(action_type="move", target_location_id=location_hint)
+        if not nearby_agent_id:
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+
     autonomous = scenario_id == "narrative_world" and not (
         message_hint
         or scene_goal
@@ -150,40 +159,25 @@ def build_bundle_world_decision(
     trust = relationship.get("trust", 0.0)
     plaza = plaza_id(world.get("social_location_ids", []))
     available = plaza and plaza not in world.get("unavailable_location_ids", [])
-    familiar = relationship.get("relationship_level") in ("family", "close_friend", "friend")
     invitation = TOMORROW if world.get("hour", 0) >= 18 else INVITE
     plan = outing(world.get("growth", []))
     today = world.get("current_time", "")[:10]
     pending = plan and plan["state"] == "open" and today <= plan["due"]
-    if autonomous and pending:
-        partner = plan["related_agent_id"]
-        if (
-            today == plan["due"]
-            and world.get("hour", 0) < 12
-            and available
-            and plaza == plan["location_id"]
-        ):
-            if current_location_id != plaza:
-                return RuntimeDecision(action_type="move", target_location_id=plaza)
-            if any(p["id"] == partner for p in world.get("location_occupants", [])):
-                return RuntimeDecision(action_type="talk", target_agent_id=partner, message=REUNION)
-            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
-        if conversation.get("last_message_summary") == CONFIRM and nearby_agent_id == partner:
-            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+    if autonomous:
+        trace("autonomous")
+        trace("nearby" if nearby_agent_id else "alone")
+    if autonomous and (choice := replan(world, nearby_agent_id)):
+        return choice
     if autonomous and nearby_agent_id:
         if conversation.get("last_message_summary") == DECLINE:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
-        if not conversation and any(
-            m.get("related_agent_id") == nearby_agent_id
-            and m.get("location_id") == current_location_id
-            and 0 <= world.get("current_tick", 0) - m.get("tick_no", -10) < 4
-            and m.get("event_type") in ("speech", "talk")
-            for m in world.get("recent_memories", [])
-        ):
+        peers = eligible_peers(world, nearby_agent_id)
+        if not peers:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         skill = invite_skill(world.get("growth", []))
         if (
             not conversation
+            and nearby_agent_id in peers
             and skill
             and not pending
             and trust >= 0.4
@@ -197,17 +191,18 @@ def build_bundle_world_decision(
                 return RuntimeDecision(
                     action_type="talk", target_agent_id=nearby_agent_id, message=TEACH
                 )
-            if skill["state"] in ("trial", "enabled") and familiar:
-                return RuntimeDecision(
-                    action_type="talk", target_agent_id=nearby_agent_id, message=invitation
-                )
         if (
-            not conversation
-            or (
-                conversation.get("active_speaker_id") == nearby_agent_id
-                and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+            not policy.get().rank_reports
+            and nearby_agent_id in peers
+            and (
+                not conversation
+                or (
+                    conversation.get("active_speaker_id") == nearby_agent_id
+                    and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+                )
             )
-        ) and (message := work_message(world, nearby_agent_id)):
+            and (message := work_message(world, nearby_agent_id))
+        ):
             return RuntimeDecision(
                 action_type="talk", target_agent_id=nearby_agent_id, message=message
             )
@@ -215,6 +210,38 @@ def build_bundle_world_decision(
         choice = _continue_day(world, nearby_agent_id)
         if choice:
             return choice
+
+        if not pending and policy.get().visits and (choice := visit(world, nearby_agent_id)):
+            trace("visit_" + choice.action_type)
+            return choice
+
+    if autonomous and nearby_agent_id and not pending:
+        greeted = (
+            conversation.get("active_speaker_id") == nearby_agent_id
+            and len(conversation.get("participant_ids", ())) == 2
+            and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+        )
+        if not conversation or (greeted and current_location_id != plaza):
+            direct = skill and skill["state"] in ("trial", "enabled")
+            selected = joint_goal(
+                world,
+                peers,
+                nearby_agent_id,
+                invite_ready=bool(
+                    (direct or greeted) and available and plaza != current_location_id
+                ),
+            )
+            if selected.name == "move":
+                return RuntimeDecision(action_type="move", target_location_id=selected.target)
+            if selected.name in ("work", "rest"):
+                return RuntimeDecision(action_type=selected.name)
+            if selected.name == "report":
+                message_hint = work_message(world, selected.target)
+            elif selected.name == "invite":
+                message_hint = invitation
+            elif selected.name == "check_in":
+                message_hint = "最近有什么新鲜事，想跟我聊聊吗？"
+            nearby_agent_id = selected.target
 
     if nearby_agent_id and (target_agent_id is None or target_agent_id == nearby_agent_id):
         if autonomous and conversation:
@@ -232,15 +259,6 @@ def build_bundle_world_decision(
                         if available and pair and trust >= 0.4 and not pending
                         else DECLINE
                     )
-                elif (
-                    pair
-                    and not pending
-                    and last in (_HELLO, _QUESTION)
-                    and available
-                    and trust >= 0.4
-                    and familiar
-                ):
-                    message_hint = invitation
             elif plaza and current_location_id == plaza:
                 if last == _FOUNTAIN:
                     message_hint = _SPLASH

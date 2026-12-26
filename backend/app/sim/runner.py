@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
 
 from app.sim.action_resolver import ActionIntent, ActionResolver, ActionResult
@@ -16,6 +18,8 @@ from app.sim.governance_consequences import (
 from app.sim.movement import AgentMovementState
 from app.sim.perception import build_encounter_candidates, nearby_observers
 from app.sim.world import ActiveConversationState, InteractionEdgeState, WorldState
+
+intent_recording: ContextVar[list | None] = ContextVar("intent_recording", default=None)
 
 
 @dataclass
@@ -38,6 +42,9 @@ class SimulationRunner:
         self.tick_no = 0
 
     def tick(self, intents: Iterable[ActionIntent]) -> TickResult:
+        if (recording := intent_recording.get()) is not None:
+            intents = list(intents)
+            recording.append(deepcopy(intents))
         accepted: list[ActionResult] = []
         rejected: list[ActionResult] = []
         orphaned_resumed_agent_ids: set[str] = set()

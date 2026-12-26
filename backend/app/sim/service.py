@@ -260,7 +260,8 @@ class SimulationService:
                     run_id=run_id,
                     tick_no=result.tick_no,
                     world=world,
-                    engine=self._require_session_bound().bind,
+                    # Reflection must see this tick and cannot own its outer transaction.
+                    engine=await self._require_session_bound().connection(),
                     agent_runtime=self.agent_runtime,
                 )
         except Exception as e:

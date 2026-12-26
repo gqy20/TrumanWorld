@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.economic_persistence import EconomicPersistence
 from app.sim.event_utils import build_event
@@ -131,7 +132,17 @@ class PersistenceManager:
             await self.persist_tick_economic_state(run_id, result, world)
             await self.persist_tick_memories(run_id, persisted)
             await self.persist_tick_relationships(run_id, persisted)
-            await record_social_growth(self.session, run_id, persisted, world.locations)
+            # Validate against the effects the residents saw before the tick advanced.
+            blocked = {
+                loc
+                for effect in ("location_shutdowns", "power_outages")
+                for loc in active_effect_location_ids(
+                    new_tick - result.tick_delta, world.world_effects.get(effect)
+                )
+            }
+            await record_social_growth(
+                self.session, run_id, persisted, world.locations, blocked=blocked
+            )
             return persisted
         return []
 

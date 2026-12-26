@@ -20,7 +20,9 @@ class LlmCallWriter:
             return
 
         try:
-            async with AsyncSession(engine, expire_on_commit=False) as llm_session:
+            async with AsyncSession(
+                engine, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            ) as llm_session:
                 for record in llm_records:
                     llm_session.add(record)
                 await llm_session.commit()

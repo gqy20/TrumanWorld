@@ -8,7 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sim.memory_constants import calculate_memory_importance, determine_memory_category
-from app.sim.social import WORK_ACCOUNT
+from app.sim.knowledge import speech_proof
 from app.store.models import Event, Memory, Relationship
 from app.store.repositories import (
     AgentRepository,
@@ -57,30 +57,7 @@ class MemoryPersistence:
             items=memory_inputs,
         )
         for event, records in memory_inputs:
-            evidence = None
-            if (
-                event.event_type in {"speech", "talk"}
-                and event.visibility == "public"
-                and (event.payload or {}).get("message") == WORK_ACCOUNT
-                and event.location_id
-            ):
-                # A quote or a model-supplied event id cannot create firsthand evidence.
-                evidence = await session.scalar(
-                    select(Event.id)
-                    .join(Memory, Memory.source_event_id == Event.id)
-                    .where(
-                        Event.run_id == run_id,
-                        Event.visibility == "public",
-                        Event.event_type == "work",
-                        Event.actor_agent_id == event.actor_agent_id,
-                        Event.location_id == event.location_id,
-                        Event.tick_no < event.tick_no,
-                        Memory.agent_id == event.actor_agent_id,
-                        Memory.run_id == run_id,
-                    )
-                    .order_by(Event.tick_no.desc(), Event.id)
-                    .limit(1)
-                )
+            evidence = await speech_proof(session, run_id, event)
             for agent_id, content, summary, related_agent_id in records:
                 routine_memory = routine_memory_map.get((agent_id, summary, event.location_id))
                 if routine_memory is not None:
@@ -101,8 +78,15 @@ class MemoryPersistence:
                     and agent_id == event.actor_agent_id
                 ):
                     metadata["work_account"] = "direct"
-                if heard and evidence:
-                    metadata.update(work_account="heard", origin_event_id=evidence)
+                if evidence:
+                    path = evidence["path"]
+                    if agent_id == event.actor_agent_id:
+                        metadata.update(work_sent=True, origin_event_id=path[0])
+                    elif agent_id == event.target_agent_id and not evidence["already_known"]:
+                        metadata.update(
+                            work_account="heard", origin_event_id=path[0], event_path=path[1:]
+                        )
+                        trust = min(trust, evidence["confidence"]) * (0.9 if len(path) > 1 else 1.0)
                 memory_importance = calculate_memory_importance(
                     event_importance=event.importance,
                     perspective=perspective,

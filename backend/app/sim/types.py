@@ -29,6 +29,13 @@ class NearbyAgentContext(TypedDict):
 
 
 class RuntimeWorldContext(ScenarioGuidance, total=False):
+    agreeableness: float
+    work_tips: dict[str, str]
+    peer_relationships: dict[str, dict[str, Any]]
+    self_id: str
+    last_outing: dict[str, Any]
+    world_rules_summary: dict[str, Any]
+    pending_reply: dict[str, Any]
     current_goal: str
     current_location_id: str
     current_location_name: str

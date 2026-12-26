@@ -452,9 +452,20 @@ class TickOrchestrator:
             recent_events=recent_events,
         )
         inject_profile_fields_into_context(world_ctx, profile)
+        world_ctx["self_id"] = agent_id
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
+            world_ctx["agreeableness"] = runtime_ctx.memory_cache.agreeableness
             if recent := runtime_ctx.memory_cache.recent(6):
                 world_ctx["recent_memories"] = recent
+            if nearby_agent_id:
+                world_ctx["work_tips"] = {
+                    p["id"]: tip
+                    for p in world_ctx.get("location_occupants", [])
+                    if p["id"] != agent_id
+                    and (tip := runtime_ctx.memory_cache.work_tip(current_location_id, p["id"]))
+                }
+            if last_outing := runtime_ctx.memory_cache.last_outing:
+                world_ctx["last_outing"] = last_outing
             if runtime_ctx.memory_cache.growth:
                 world_ctx["growth"] = runtime_ctx.memory_cache.growth
             runtime_ctx.memory_cache.decision_tools = None
@@ -498,14 +509,23 @@ class TickOrchestrator:
                 "belief_confidence",
                 "perspective",
                 "work_account",
+                "work_tip",
+                "work_tips",
+                "peer_relationships",
+                "agreeableness",
+                "work_sent",
+                "event_path",
+                "work_evidence",
+                "source_path",
+                "shared_with",
+                "hop_count",
             }
             message = intent.payload.get("message")
             if private_fields.intersection(intent.payload) or (
                 message in (WORK_ACCOUNT, WORK_RELAY)
                 and (
-                    not nearby_agent_id
-                    or intent.target_agent_id != nearby_agent_id
-                    or message != work_message(world_ctx, nearby_agent_id)
+                    not intent.target_agent_id
+                    or message != work_message(world_ctx, intent.target_agent_id)
                 )
             ):
                 intent = ActionIntent(agent_id=agent_id, action_type="rest")
