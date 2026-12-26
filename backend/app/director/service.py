@@ -9,6 +9,7 @@ from app.scenario.runtime_config import build_scenario_runtime_config
 from app.scenario.types import get_world_role
 from app.sim.context import get_run_world_time
 from app.sim.event_utils import build_event
+from app.sim.tick_lock import acquire_run_tick_lock
 from app.store.repositories import (
     AgentRepository,
     DirectorMemoryRepository,
@@ -42,11 +43,22 @@ class DirectorEventService:
         location_id: str | None = None,
         importance: float = 0.5,
     ) -> None:
+        session = self.run_repo.session
+        async with acquire_run_tick_lock(session.bind, run_id):
+            try:
+                await self._apply_event(run_id, event_type, payload, location_id, importance)
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def _apply_event(self, run_id, event_type, payload, location_id, importance):
         run = await self.run_repo.get(run_id)
         if run is None:
             msg = f"Run not found: {run_id}"
             raise ValueError(msg)
 
+        await self.run_repo.session.refresh(run)
         locations = await self.location_repo.list_for_run(run_id)
         if location_id is not None:
             valid_location_ids = {location.id for location in locations}
@@ -57,9 +69,16 @@ class DirectorEventService:
         if location_id is None:
             location_id = _resolve_mentioned_location_id(payload.get("message"), locations)
 
-        if event_type == "power_outage" and location_id is None:
-            msg = "power_outage requires location_id"
-            raise ValueError(msg)
+        if event_type in {"power_outage", "shutdown"}:
+            if location_id is None:
+                raise ValueError(f"{event_type} requires location_id")
+            duration = payload.get("duration_ticks", 3)
+            if type(duration) is not int or duration < 1:
+                raise ValueError("duration_ticks must be a positive integer")
+            if not self._apply_world_effect(
+                run, event_type, location_id, duration, payload.get("message", "")
+            ):
+                return
 
         agents = await self.agent_repo.list_for_run(run_id)
         semantics = build_runtime_role_semantics(run.scenario_type)
@@ -107,15 +126,8 @@ class DirectorEventService:
             trigger_continuity_risk="stable",
             cooldown_ticks=plan.cooldown_ticks,
             location_hint=plan.location_hint,
+            commit=False,
         )
-
-        if event_type in {"power_outage", "shutdown"}:
-            await self._persist_world_effect(
-                run=run,
-                effect_type=event_type,
-                location_id=location_id,
-                payload=payload,
-            )
 
         event = build_event(
             run_id=run_id,
@@ -128,43 +140,35 @@ class DirectorEventService:
         event.location_id = location_id
         event.importance = importance
         event.visibility = "public" if event_type == "power_outage" else "system"
-        await self.event_repo.create(event)
+        await self.event_repo.add(event)
 
-    async def _persist_world_effect(
-        self,
-        *,
-        run,
-        effect_type: str,
-        location_id: str | None,
-        payload: dict,
-    ) -> None:
-        if location_id is None:
-            return
-
+    @staticmethod
+    def _apply_world_effect(run, effect_type, location_id, duration_ticks, message) -> bool:
         metadata = dict(run.metadata_json or {})
         world_effects = dict(metadata.get("world_effects") or {})
         effect_key = _resolve_world_effect_key(effect_type)
         effects = list(world_effects.get(effect_key) or [])
-        duration_ticks = payload.get("duration_ticks", 3)
-        try:
-            duration_ticks = int(duration_ticks)
-        except (TypeError, ValueError):
-            duration_ticks = 3
-        duration_ticks = max(1, duration_ticks)
-
+        # A reconnect retry must not restart the active interval.
+        if any(
+            e["location_id"] == location_id
+            and e["start_tick"] <= run.current_tick < e["end_tick"]
+            and e["end_tick"] - e["start_tick"] == duration_ticks
+            and e.get("message") == message
+            for e in effects
+        ):
+            return False
         effects.append(
             {
                 "location_id": location_id,
                 "start_tick": run.current_tick,
                 "end_tick": run.current_tick + duration_ticks,
-                "message": payload.get("message", ""),
+                "message": message,
             }
         )
         world_effects[effect_key] = effects
         metadata["world_effects"] = world_effects
         run.metadata_json = metadata
-        await self.run_repo.session.commit()
-        await self.run_repo.session.refresh(run)
+        return True
 
 
 def _resolve_world_effect_key(event_type: str) -> str:

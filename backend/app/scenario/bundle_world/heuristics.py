@@ -38,11 +38,6 @@ def _continue_day(world: RuntimeWorldContext, nearby: str | None) -> RuntimeDeci
     conversation = world.get("conversation_state") or {}
     last = conversation.get("last_message_summary")
     memories = world.get("recent_memories", [])
-    if where and where in blocked:
-        home = world.get("home_location_id")
-        if home and home != where and home not in blocked:
-            return RuntimeDecision(action_type="move", target_location_id=home)
-        return RuntimeDecision(action_type="rest")
     if (
         place == "plaza"
         and nearby
@@ -127,12 +122,28 @@ def build_bundle_world_decision(
     target_agent_id = _get_guidance_value(world, "target_agent_id")
     location_hint = _get_guidance_value(world, "location_hint")
 
+    blocked = world.get("unavailable_location_ids", [])
+    if current_location_id and current_location_id in blocked:
+        if (
+            home_location_id
+            and home_location_id != current_location_id
+            and home_location_id not in blocked
+        ):
+            return RuntimeDecision(action_type="move", target_location_id=home_location_id)
+        return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+    notice = scene_goal in ("shutdown", "power_outage")
+    if notice:
+        # A closure is a constraint, not a destination or a line to repeat.
+        scene_goal = message_hint = target_agent_id = location_hint = None
+    elif location_hint in blocked:
+        return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+
     autonomous = scenario_id == "narrative_world" and not (
         message_hint
         or scene_goal
         or target_agent_id
         or location_hint
-        or world.get("director_directives")
+        or (world.get("director_directives") and not notice)
     )
     conversation = world.get("conversation_state") or {}
     relationship = world.get("nearby_relationship") or {}
@@ -254,7 +265,11 @@ def build_bundle_world_decision(
             target_location_id=location_hint,
         )
 
-    if home_location_id and home_location_id != current_location_id:
+    if (
+        home_location_id
+        and home_location_id != current_location_id
+        and home_location_id not in blocked
+    ):
         return RuntimeDecision(
             action_type="move",
             target_location_id=home_location_id,

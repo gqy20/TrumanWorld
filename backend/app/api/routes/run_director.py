@@ -31,6 +31,7 @@ from app.api.schemas.simulation import (
     StatusResponse,
 )
 from app.director.service import DirectorEventService
+from app.sim.errors import TickInProgressError
 from app.infra.db import get_db_session
 from app.infra.read_cache import invalidate_world_reads
 from app.sim.service import SimulationService
@@ -604,6 +605,13 @@ async def inject_director_event(
             location_id=payload.location_id,
             importance=payload.importance,
         )
+    except TickInProgressError as exc:
+        raise api_error(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A tick is already in progress for this run",
+            code="RUN_TICK_IN_PROGRESS",
+            context={"run_id": exc.run_id},
+        ) from exc
     except ValueError as exc:
         raise api_error(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
