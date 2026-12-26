@@ -111,6 +111,11 @@ async def test_cafe_effect_blocks_then_releases_action(
             )
         else:
             assert any(row["action_type"] == action for row in result["accepted"])
+    path = base + "/director/interventions"
+    (effect,) = (await client.get(path)).raise_for_status().json()["items"]
+    assert effect["status"] == "expired"
+    assert {"actor_id": agents[actor], "tick": 1, "kind": reason} in effect["reactions"]
+    assert (await client.post(f"{path}/{effect['id']}/cancel")).status_code == 409
 
 
 @pytest.mark.asyncio
@@ -132,6 +137,50 @@ async def test_shutdown_receipt_failure_rolls_back_effect_and_plan(town, db_sess
     assert not run.metadata_json.get("world_effects", {}).get("location_shutdowns")
     assert not await db_session.scalar(select(DirectorMemory))
     assert not await db_session.scalar(select(Event).where(Event.event_type == "director_shutdown"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["shutdown", "power_outage"])
+async def test_cancel_is_scoped_atomic_and_idempotent(client, town, db_session, monkeypatch, kind):
+    from app.sim.tick_lock import acquire_run_tick_lock
+
+    base, _, places = town
+    path = base + "/director/interventions"
+    run_id = base.split("/")[-1]
+    body = {"event_type": kind, "location_id": places["cafe"], "payload": {"duration_ticks": 4}}
+    (await client.post(base + "/director/events", json=body)).raise_for_status()
+    history = (await client.get(path)).raise_for_status().json()
+    assert history["run_id"] == run_id
+    (item,) = history["items"]
+    assert item["status"] == "active" and item["event_type"] == kind
+    assert item["location_id"] == places["cafe"] and item["reactions"] == []
+    cancel = f"{path}/{item['id']}/cancel"
+    other = (await client.post("/api/runs", json={"name": "other", "auto_start": False})).json()[
+        "id"
+    ]
+    assert (await client.post(cancel.replace(run_id, other))).status_code == 404
+    async with acquire_run_tick_lock(db_session.bind, run_id):
+        assert (await client.post(cancel)).status_code == 409
+
+    async def fail():
+        await db_session.flush()
+        raise RuntimeError("cancel failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db_session, "commit", fail)
+        with pytest.raises(RuntimeError, match="cancel failed"):
+            await client.post(cancel)
+    assert (await client.get(path)).json() == history
+    for _ in range(2):
+        assert (await client.post(cancel)).json() == {"run_id": run_id, "status": "cancelled"}
+    assert (await client.get(path)).json()["items"][0]["status"] == "cancelled"
+    world = (await client.get(base + "/world")).json()
+    field = "closed_by_director" if kind == "shutdown" else "power_outage"
+    assert not any(p[field] for p in world["locations"])
+    (await client.post(base + "/director/events", json=body)).raise_for_status()
+    assert (await client.post(cancel)).status_code == 200
+    rows = (await client.get(path)).json()["items"]
+    assert {r["status"] for r in rows} == {"active", "cancelled"}
 
 
 @pytest.mark.asyncio
@@ -172,6 +221,8 @@ async def test_shutdown_reconnect_and_autonomous_exit(client, town, db_session):
     assert not await closed()
     events = list(await db_session.scalars(select(Event)))
     assert sum(e.event_type == "director_shutdown" for e in events) == 1
+    (effect,) = (await client.get(base + "/director/interventions")).json()["items"]
+    assert {"actor_id": agents["alice"], "tick": 1, "kind": "departed"} in effect["reactions"]
     assert any(
         e.actor_agent_id == agents["alice"]
         and e.event_type == "move"

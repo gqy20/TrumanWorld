@@ -10,7 +10,19 @@ class UDirectorDesk : public UUserWidget
     GENERATED_BODY()
 
     enum class EAction { Block, Lens, People, Places, Resident, Room, Close, News, Help, Page,
-                         Workbench, Destination, Intervention, Duration, Review, Submit };
+                         Workbench, Destination, Intervention, Duration, Review, Submit,
+                         Timeline, TimelineFilter, TimelinePage, Clock, Speed, History, HistoryPage, Cancel, ConfirmCancel };
+    struct FOrder
+    {
+        FString Id, Location, Status, Reaction;
+        bool Outage = false;
+        int32 Start = 0, End = 0;
+    };
+    TArray<FOrder> History;
+    FString CancelId;
+    int32 HistoryPage = 0, TimelineFilter = 0, TimelinePage = 0;
+    bool HistoryAvailable = false;
+    void ReadHistory(const FString &Folder);
     struct FTarget
     {
         FBox2D Rect;
@@ -31,7 +43,10 @@ class UDirectorDesk : public UUserWidget
     double SentAt = 0;
     FString LocationId() const;
     bool CanSubmit() const;
-    void Submit();
+    void Submit(const FString &Kind, int32 QuarterSpeed = 0);
+    bool TimeOrder = false;
+    bool ControlCheck = false;
+    int32 PausedTick = -1;
     void PollDesk();
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;

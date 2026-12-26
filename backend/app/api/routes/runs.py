@@ -288,6 +288,7 @@ async def pause_run(
     run = await get_required_run(session, run_id)
     await pause_run_execution(str(run_id))
     updated = await repo.update_status(run, "paused")
+    invalidate_world_reads(str(run_id))
     return build_run_response(updated)
 
 
@@ -324,6 +325,7 @@ async def set_simulation_speed(
     metadata["simulation_speed"] = payload.multiplier
     run.metadata_json = metadata
     await session.commit()
+    invalidate_world_reads(str(run_id))
     await session.refresh(run)
 
     scheduler = get_scheduler()

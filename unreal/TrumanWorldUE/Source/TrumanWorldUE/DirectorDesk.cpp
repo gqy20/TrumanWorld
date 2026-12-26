@@ -40,7 +40,8 @@ FString Label(const FString &Value)
         {TEXT("eat"), TEXT("用餐")},        {TEXT("sleep"), TEXT("睡眠")},
         {TEXT("think"), TEXT("思考")},      {TEXT("sit"), TEXT("就座")},
         {TEXT("running"), TEXT("运行中")},  {TEXT("paused"), TEXT("已暂停")},
-        {TEXT("completed"), TEXT("已结束")}};
+        {TEXT("created"), TEXT("待启动")}, {TEXT("stopped"), TEXT("已停止")},
+        {TEXT("failed"), TEXT("运行失败")}, {TEXT("completed"), TEXT("已结束")}};
     if (const auto *Found = Labels.Find(Value.ToLower()))
         return *Found;
     return Value.Left(14);
@@ -191,6 +192,32 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     const bool Stale = Live && Town->bLiveStale;
     Box(124, 33, 8, 8, Stale ? Gold : Mint, true);
     Text(140, 16, 80, 42, !Live ? TEXT("离线快照") : Stale ? TEXT("连接中断") : Label(D->LiveStatus), White, 10);
+    if (Live)
+    {
+        const bool Running = D->LiveStatus == TEXT("RUNNING");
+        const bool Paused = D->LiveStatus == TEXT("PAUSED") || D->LiveStatus == TEXT("CREATED");
+        const bool Ready = CanSubmit() && (Running || Paused);
+        const bool Feedback = TimeOrder && (!Pending.IsEmpty() || FPlatformTime::Seconds() - SentAt < 6.);
+        Card(18, 68, 268, Feedback ? 113 : 88);
+        auto Control = [&](float Left, float Top, float Width, const FString &Title, EAction Action, int32 Index,
+                           bool Enabled, bool Active = false) {
+            if (Enabled)
+                Button(Left, Top, Width, 32, Title, Action, Active, Index);
+            else
+                Text(Left, Top, Width, 32, Title, Active ? Gold : Muted, 10, true);
+        };
+        Control(26, 76, 82, Running ? TEXT("暂停") : TEXT("继续"), EAction::Clock, Running ? 0 : 1, Ready);
+        Control(113, 76, 82, TEXT("单步"), EAction::Clock, 2, Ready && Paused);
+        Text(198, 76, 80, 32, FString::Printf(TEXT("%g ×"), Town->LiveSpeed), Mint, 13, true);
+        for (int32 I = 0; I < 6; ++I)
+        {
+            const int32 Rate = 1 << I;
+            Control(26 + I * 43, 115, 39, FString::Printf(TEXT("%g"), Rate * .25), EAction::Speed, Rate,
+                    Ready, FMath::IsNearlyEqual(Town->LiveSpeed, Rate * .25f));
+        }
+        if (Feedback)
+            Text(28, 149, 248, 26, LastOrder + TEXT("  ·  ") + Receipt, Muted, 10, true);
+    }
     const int32 Minutes = FMath::RoundToInt(Town->LastHour * 60.f) % 1440;
     const FString Time = Live          ? D->LiveClock
                          : Minutes < 0 ? TEXT("--:--")
@@ -215,7 +242,8 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     Button(W - 103, Y + 6, 79, 35, TEXT("地点"), EAction::Places, Panel == EAction::Places);
     const float NY = News ? H - 144 : H - 65;
     Card(18, NY, 253, H - 18 - NY);
-    Text(32, NY, 182, 43, TEXT("小镇动态"), Gold, 12);
+    Text(32, NY, 90, 43, TEXT("小镇动态"), Gold, 12);
+    Button(127, NY + 7, 88, 29, TEXT("时间线"), EAction::Timeline, Panel == EAction::Timeline);
     Button(222, NY + 7, 39, 29, News ? TEXT("−") : TEXT("+"), EAction::News);
     if (News)
     {
@@ -235,6 +263,14 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     if (Panel == EAction::Workbench)
     {
 #include "DirectorWorkbench.inl"
+    }
+    else if (Panel == EAction::Timeline)
+    {
+#include "DirectorTimeline.inl"
+    }
+    else if (Panel == EAction::History)
+    {
+#include "DirectorHistory.inl"
     }
     else if (Panel != EAction::Close)
     {
@@ -301,6 +337,8 @@ void UDirectorDesk::Activate(const FTarget &Target)
     if (Target.Action != EAction::Submit && Target.Action != EAction::Review &&
         Target.Action != EAction::Block && Target.Action != EAction::News)
         bReview = false;
+    if (Target.Action != EAction::ConfirmCancel && Target.Action != EAction::Block)
+        CancelId.Reset();
     switch (Target.Action)
     {
     case EAction::Lens:
@@ -353,14 +391,41 @@ void UDirectorDesk::Activate(const FTarget &Target)
         ReviewLocation = bReview ? LocationId() : FString();
         break;
     case EAction::Submit:
-        Submit();
+        Submit(bOutage ? TEXT("power_outage") : TEXT("shutdown"));
         break;
+    case EAction::Clock:
+        Submit(Target.Index == 0 ? TEXT("pause") : Target.Index == 1 ? TEXT("resume") : TEXT("step"));
+        break;
+    case EAction::Speed:
+        Submit(TEXT("speed"), Target.Index);
+        break;
+    case EAction::Cancel:
+        CancelId = Target.Id;
+        break;
+    case EAction::ConfirmCancel:
+        if (CancelId == Target.Id)
+            Submit(TEXT("cancel"));
+        CancelId.Reset();
+        break;
+    case EAction::HistoryPage:
+        HistoryPage = Target.Index;
+        break;
+    case EAction::TimelineFilter:
+        TimelineFilter = Target.Index;
+        TimelinePage = 0;
+        break;
+    case EAction::TimelinePage:
+        TimelinePage = Target.Index;
+        break;
+    case EAction::History:
+    case EAction::Timeline:
     case EAction::Workbench:
     case EAction::People:
     case EAction::Places:
     case EAction::Help:
     case EAction::Close:
         Panel = Panel == Target.Action ? EAction::Close : Target.Action;
+        HistoryPage = TimelinePage = 0;
         Page = D->Selected / 7;
         break;
     case EAction::News:

@@ -217,11 +217,33 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 人物卡按居民 ID 展示公开姓名、职业、当前位置、动作和最近两条相关公开对话。移动目标不算在场，缺失位置显示未知。地点卡按同一地点 ID 统计在场人数，最多列出六人。旧版快照缺少公开资料时需重新生成场景才能补齐。
 
-只有 `tools/unreal/LiveDemo.cmd` 启动的临时世界允许从 UE 提交。离线快照、普通 `launch --run-id` 和断线时只读。一次只等待一条指令，超时或结果未知时请核对地点状态，系统不会自动重试。已受理仅代表后端排队，观察地点卡或工作台上方的实时状态确认变化。
+### 时间、剧情与干预
+
+双击 [LiveDemo.cmd](../../tools/unreal/LiveDemo.cmd) 创建允许操作的临时小镇。离线快照、普通 `launch --run-id` 和断线时只读。已有运行如需写入，在仓库根目录使用下列命令。仅对自己有权修改的本机运行开启，变更会保留在存档中。
+
+```powershell
+uv run --project backend --frozen python tools/unreal/package_demo.py launch --director --api http://127.0.0.1:18080/api --run-id $runId --allow-control
+```
+
+启用写保护时，先在当前进程环境中设置 `TRUMANWORLD_DEMO_ADMIN_PASSWORD`，不要把值放进参数或提交到仓库。写入目标限定为本机 IPv4 回环地址。桥接程序持有凭据，UE 只通过本次运行的指令文件发送操作。
+
+| 入口 | 用法 |
+|---|---|
+| 左上角时间控制 | 暂停后点「单步」推进一个模拟步，再点「继续」。可选 0.25、0.5、1、2、4、8 倍，显示值取自后端。镜头在暂停时仍可移动 |
+| 左下角「时间线」 | 按交谈、行程或当前人物筛选，翻页回看本次连接观察到的最近 128 条公开事件。点人物跟拍，点地点切镜。不会回滚存档或重演过去的三维画面 |
+| 导演工作台 → 干预记录 | 查看最近 32 项临时关停和停电。选择生效中的记录，点「撤销」并确认，解除后续限制，已发生的行动不回滚。期间离场仅表示时间上的关联 |
+
+同一时间只发送一条指令。受理后仍要核对地点卡或工作台的实时状态。桥接将运行 ID 和请求 ID 记入用户目录的 `Saved/Automation/director.sqlite`，相同请求不会二次提交。超时、崩溃或结果未知后先核对世界状态和记录，手动重新操作会产生新请求。旧后端缺少历史接口时仍可观察世界。
+
+在临时库执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 50 --verify-controls`，检查临时关店、暂停、撤销、单步、两倍速继续与时间线，成功标记为 `TW_CONTROL_CHECK_OK`。查看运行目录的 `Closed.png`、`History.png`、`Stepped.png` 和 `Timeline.png`。
 
 在仓库根目录用 `uv run --project backend --frozen python tools/unreal/ue.py snapshot --studio-cast --director-check` 进行编辑器离屏检查。模拟 UMG 鼠标输入，核对跟随、咖啡馆、自由镜头和离线只读。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`、`Workbench.png`。
 
 更新 Win64 Development 游戏程序后运行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 45 --verify-workbench`。在临时世界内自动点击工作台并提交咖啡馆关闭两步。用请求 ID 对照 `TW_ORDER_SENT`、`director.receipt` 和 `TW_ORDER_RESULT`，再以 `director.observed` 的帧 ID 对照 `live.acknowledged`，检查 `TW_WORKBENCH_CHECK_OK` 和 `Closed.png`。单独运行断线测试，避免故障注入干扰干预验证。
+
+本机 P3.4 / P3.5 验收使用 Win64 Development 1920 × 1080，运行 ID 为 `1b7aab9e3b6c4905abbd179508f94dce`。第 1 步关闭咖啡馆，第 2 步暂停并撤销，推进到第 3 步仍暂停，第 4 步以 2 倍速继续，时间线显示 22 条公开事件。六条指令均收到受理回执，运行至第 6 步，无路线阻塞。此次干预记录没有可核实的居民反应，拒绝与离场证据另由后端测试覆盖。
+
+修复暂停时倍速写入未刷新世界缓存后，复测 `9c9d31d86d9c42258511ef77ab5753f3` 到第 10 步。UE 收到倍速回执后 202 毫秒读到同一步的 2 倍速快照。该数值仅为本次测量。另一次启动在首条指令前触发骨骼渲染断言，见[路线图](../engineering/roadmap.md)。
 
 本机 P3.3 复验记录：编辑器 1600 × 900 使用 `p33b`，完成 Alice → 街角咖啡馆 → Alice 的点击检查和离线只读检查。Win64 Development 1920 × 1080 使用 `ad563357238a44b5915a3a40f4ce834e`，第 1 步提交咖啡馆关闭两步，第 2 步确认地点已关闭。截图为运行目录的 `Closed.png`。本地更新了程序、快照与 Python 桥接，沿用已烘焙资源。
 

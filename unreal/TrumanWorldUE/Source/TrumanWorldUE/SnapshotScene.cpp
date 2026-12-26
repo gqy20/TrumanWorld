@@ -294,10 +294,34 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
         if (!PublicPlaces.Contains(Pair.Value.LocationId))
             Pair.Value.LocationId.Reset();
 
+    const int32 Tick = Scene->GetIntegerField(TEXT("tick"));
+    PublicTimeline.Reset();
+    const TArray<TSharedPtr<FJsonValue>> *TimelineRows;
+    if (Scene->TryGetArrayField(TEXT("timeline"), TimelineRows) && TimelineRows->Num() <= 128)
+    {
+        for (const auto &Value : *TimelineRows)
+        {
+            const FRow *Row;
+            double At;
+            if (!Value->TryGetObject(Row) || !(*Row)->TryGetNumberField(TEXT("tick"), At) ||
+                !(At >= 0 && At <= Tick) || At != int32(At))
+                continue;
+            FTimelineEvent Entry;
+            Entry.Tick = int32(At);
+            Entry.ActorId = Label(*Row, TEXT("actor_id"), 320);
+            Entry.TargetId = Label(*Row, TEXT("target_id"), 320);
+            Entry.LocationId = Label(*Row, TEXT("location_id"), 320);
+            Entry.Kind = Label(*Row, TEXT("event_type"), 48);
+            Entry.Message = Label(*Row, TEXT("text"), 320);
+            Entry.Stamp = Label(*Row, TEXT("stamp"), 16);
+            if (PublicResidents.Contains(Entry.ActorId) && !Entry.Kind.IsEmpty())
+                PublicTimeline.Add(MoveTemp(Entry));
+        }
+    }
+
     const TArray<TSharedPtr<FJsonValue>> *Turns;
     if (!Scene->TryGetArrayField(TEXT("public_speech"), Turns) || Turns->Num() > 32)
         return;
-    const int32 Tick = Scene->GetIntegerField(TEXT("tick"));
     for (const auto &Value : *Turns)
     {
         const FRow *Row;
@@ -1628,6 +1652,7 @@ bool ASandboxGameMode::ConsumeLive()
     }
     SetTownHour(Hour);
     LiveTick = Tick;
+    LiveSpeed = float(Data->GetNumberField(TEXT("speed")));
     UpdatePublicDetails(Data);
     if (auto *Player = GetWorld()->GetFirstPlayerController())
         if (auto *Director = Player->GetHUD<ATownDirector>())

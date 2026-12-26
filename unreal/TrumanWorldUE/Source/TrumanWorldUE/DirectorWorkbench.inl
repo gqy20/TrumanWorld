@@ -38,6 +38,7 @@
                  : !Pending.IsEmpty() ? TEXT("正在等待后端回执") : !Place ? TEXT("未关联真实地点")
                  : TEXT("本次运行只读"), Ink, 11, true);
         }
-        Text(L + 20, Top + 362, 284, 27, TEXT("最近指令"), Gold, 10);
+        Text(L + 20, Top + 362, 130, 27, TEXT("最近指令"), Gold, 10);
+        Button(L + 181, Top + 360, 126, 29, TEXT("干预记录  ›"), EAction::History);
         Text(L + 20, Top + 389, 284, 24, LastOrder.IsEmpty() ? TEXT("尚未提交干预") : LastOrder, White, 11);
         Text(L + 20, Top + 414, 284, 22, Receipt.IsEmpty() ? TEXT("受理后请观察地点状态与居民反应") : Receipt, Muted, 10);

@@ -135,6 +135,46 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(self.execute.call_args.kwargs["context"]["simulation_run_id"], "demo")
         self.assertTrue(self.events()[-1]["routes_ok"])
 
+    def test_control_requires_explicit_local_director(self):
+        for extra in (
+            ["--director"],
+            ["--run-id", "demo"],
+            ["--run-id", "demo", "--director", "--api", "http://127.0.0.1:80@elsewhere/api"],
+            ["--run-id", "demo", "--director", "--api", "https://example.org/api"],
+        ):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                self.run_cli("launch", "--allow-control", *extra)
+        self.execute.assert_not_called()
+
+    def test_admin_password_does_not_reach_game_or_unapproved_session(self):
+        (self.package / "bridge.json").write_text("[{},{}]")
+        args = ("launch", "--package", str(self.package), "--run-id", "demo", "--director")
+        self.execute.side_effect = lambda *a, **kw: self.assertNotIn(
+            "TRUMANWORLD_DEMO_ADMIN_PASSWORD", os.environ
+        ) or {}
+        with patch.object(demo, "Live") as bridge, patch.object(demo, "Workbench") as controls, patch.dict(
+            os.environ, TRUMANWORLD_DEMO_ADMIN_PASSWORD="secret", TRUMANWORLD_VERIFY_WORKBENCH="2",
+        ):
+            bridge.return_value.run = "demo"
+            self.run_cli(*args)
+            controls.assert_not_called()
+            self.run_cli(*args, "--allow-control")
+            self.assertEqual(controls.call_args.args[1], "secret")
+            self.assertNotIn("-TWControlCheck", self.execute.call_args.args[1])
+            self.assertEqual(os.environ["TRUMANWORLD_DEMO_ADMIN_PASSWORD"], "secret")
+
+    def test_isolated_time_control_check_requires_both_markers(self):
+        (self.package / "bridge.json").write_text("[{},{}]")
+        with patch.object(demo, "Live") as bridge, patch.object(demo, "Workbench"), patch.dict(
+            os.environ, TRUMANWORLD_DEMO_RUN="http://127.0.0.1:18080/api/runs/demo",
+            TRUMANWORLD_VERIFY_WORKBENCH="2",
+        ):
+            bridge.return_value.run = "demo"
+            self.run_cli("launch", "--package", str(self.package), "--run-id", "demo", "--director")
+            self.assertIn("-TWControlCheck", self.execute.call_args.args[1])
+            self.assertIn("TW_WORKBENCH_CHECK_OK", self.execute.call_args.args[2])
+            self.assertIn("TW_CONTROL_CHECK_OK", self.execute.call_args.args[2])
+
     def events(self):
         return [json.loads(row) for row in (ue.RUN / "events.jsonl").read_text(encoding="utf-8").splitlines()]
 

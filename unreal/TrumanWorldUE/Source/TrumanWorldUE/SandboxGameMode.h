@@ -40,6 +40,13 @@ class ASandboxGameMode : public AGameModeBase
     TMap<FString, FPublicResident> PublicResidents;
     TMap<FString, FPublicPlace> PublicPlaces;
     TArray<FPublicSpeech> PublicSpeech;
+    struct FTimelineEvent
+    {
+        FString ActorId, TargetId, LocationId, Kind, Message, Stamp;
+        int32 Tick = 0;
+    };
+    TArray<FTimelineEvent> PublicTimeline;
+    float LiveSpeed = 1.f;
     void UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene);
 
     struct FWorldAgentState

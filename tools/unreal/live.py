@@ -4,6 +4,7 @@ import http.client
 import json
 import time
 import uuid
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import snapshot
@@ -170,18 +171,23 @@ def live_actions(scene, data, characters):
                     row["clip"] = clips["idle"]
 
 
-def story(data, previous=()):
-    """Select one public, ongoing sequence. Never infer a reply from proximity alone."""
+def public_events(data):
+    """Project only the public world window, never the unfiltered timeline endpoint."""
     agents = {a["id"]: a.get("name") for a in data["agents"]}
     places = {p["id"]: p.get("name") for p in data["locations"]}
     tick = data["tick"]
-    groups = {}
     seen = set()
-    events = data.get("recent_events", [])
+    events = [
+        e for e in data.get("recent_events", [])
+        if isinstance(e.get("id"), str) and 0 < len(e["id"]) <= 320
+        and type(e.get("tick_no")) is int and 0 <= e["tick_no"] <= tick
+        and isinstance(e.get("event_type"), str)
+        and isinstance(e.get("payload") or {}, dict)
+    ]
     # Arrival is a world event without an actor. Only a matching departure identifies it.
     travelers = {}
     for event in events:
-        if event["event_type"] == "move" and 0 <= event["tick_no"] <= tick:
+        if event["event_type"] == "move":
             trip = (event.get("payload") or {}).get("movement_id")
             if isinstance(trip, str) and trip:
                 travelers.setdefault(trip, set()).add(event.get("actor_agent_id"))
@@ -191,7 +197,7 @@ def story(data, previous=()):
     for event in reversed(events):
         kind = event["event_type"]
         actor = event.get("actor_agent_id")
-        if event["id"] in seen or not 0 <= event["tick_no"] <= tick:
+        if event["id"] in seen:
             continue
         payload = event.get("payload") or {}
         if kind in ("conversation_started", "conversation_joined", "speech"):
@@ -200,11 +206,13 @@ def story(data, previous=()):
             field = "movement_id"
         elif kind in ("activity_started", "activity_completed"):
             field = "activity_id"
+        elif kind in ("work", "rest", "move_rejected", "talk_rejected"):
+            field = ""
         else:
             continue
         link = payload.get(field)
-        if not isinstance(link, str) or not link:
-            continue
+        if not field or not isinstance(link, str) or not 0 < len(link) <= 320:
+            link = ""
         if (
             kind == "move_arrived"
             and actor is None
@@ -221,21 +229,49 @@ def story(data, previous=()):
         name = event.get("location_name")
         if field == "movement_id" and payload.get("to_location_id") in places:
             place, name = payload["to_location_id"], payload.get("to_location_name")
-        groups.setdefault(key, []).append(
-            dict(
-                id=event["id"],
-                tick=event["tick_no"],
-                event_type=kind,
-                actor_id=actor,
-                actor_name=label(event.get("actor_name") or agents[actor]),
-                target_id=target if target in agents else "",
-                target_name=label(event.get("target_name")) if target in agents else "",
-                location_id=place if place in places else "",
-                location_name=label(name or places[place]) if place in places else "",
-                text=label(payload.get("message"), 160) if kind == "speech" else "",
-                conversation_id=link if conversation else "",
-            )
+        yield key, dict(
+            id=event["id"],
+            tick=event["tick_no"],
+            event_type=kind,
+            actor_id=actor,
+            actor_name=label(event.get("actor_name") or agents[actor]),
+            target_id=target if target in agents else "",
+            target_name=label(event.get("target_name")) if target in agents else "",
+            location_id=place if place in places else "",
+            location_name=label(name or places[place]) if place in places else "",
+            text=label(payload.get("message"), 160) if kind == "speech" else "",
+            conversation_id=link if conversation else "",
         )
+
+
+def timeline(data, events, previous):
+    rows = {row["id"]: row for row in previous}
+    minutes = data["run"].get("tick_minutes")
+    for _, row in events:
+        if row["id"] in rows:
+            continue
+        stamp = ""
+        if type(minutes) is int and minutes > 0 and isinstance(data.get("world_time"), str):
+            try:
+                now = datetime.fromisoformat(data["world_time"])
+                time_at = now - timedelta(minutes=(data["tick"] - row["tick"]) * minutes)
+                stamp = time_at.strftime("%Y-%m-%d %H:%M")
+            except (ValueError, OverflowError):
+                pass  # A missing or invalid clock still leaves the authoritative tick.
+        rows[row["id"]] = dict(row, stamp=stamp)
+    return sorted(rows.values(), key=lambda row: row["tick"], reverse=True)[:128]
+
+
+def story(data, previous=(), events=None):
+    """Select one public, ongoing sequence. Never infer a reply from proximity alone."""
+    agents = {a["id"] for a in data["agents"]}
+    tick = data["tick"]
+    groups = {}
+    seen = set()
+    for key, row in public_events(data) if events is None else events:
+        seen.add(row["id"])
+        if key[1]:
+            groups.setdefault(key, []).append(row)
 
     # A fresh message may arrive after earlier turns have left the bounded public event window.
     for row in previous:
@@ -310,6 +346,7 @@ class Live:
         self.pending_request_id = None
         self.recovering = False
         self.workbench = None
+        self.read_history = None
 
     def connect(self):
         """Retry only transport failures, before handing the first scene to UE."""
@@ -335,8 +372,15 @@ class Live:
             or not 0.25 <= speed <= 8
         ):
             raise ValueError("无效的运行状态或倍速")
+        # Apply the visibility boundary before the resident card, animation and timeline diverge.
+        data = dict(data, recent_events=[
+            e for e in data.get("recent_events", [])
+            if isinstance(e, dict) and e.get("visibility", "public") == "public"
+        ])
         scene = snapshot.project(data, *self.assets, allow_empty=True)
-        scene["story"] = story(data, self.last["story"] if self.last else ())
+        events = list(public_events(data))
+        scene["story"] = story(data, self.last["story"] if self.last else (), events)
+        scene["timeline"] = timeline(data, events, self.last["timeline"] if self.last else ())
         live_actions(scene, data, self.assets[2])
         cafe = next((p for p in data["locations"] if p["location_type"] == "cafe"), {})
         # Both residences have type "home". Only run-local IDs distinguish their circuits.
@@ -464,6 +508,8 @@ class Live:
         self.last_success = time.monotonic()
         if self.workbench:
             self.workbench.observe(data, request_id)
+        elif self.read_history:
+            self.read_history(self, data)
         duplicate = scene == self.last and not self.failures
         recovering = bool(self.failures)
         self.event(

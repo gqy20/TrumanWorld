@@ -430,6 +430,8 @@ async def test_simulation_speed_is_persisted_and_exposed(client):
         json={"name": "speed-run", "auto_start": False, "seed_demo": False},
     )
     run_id = created.json()["id"]
+    world = f"/api/runs/{run_id}/world"
+    assert (await client.get(world)).json()["simulation_speed"] == 1.0
 
     updated = await client.post(
         f"/api/runs/{run_id}/simulation-speed",
@@ -438,6 +440,7 @@ async def test_simulation_speed_is_persisted_and_exposed(client):
 
     assert updated.status_code == 200
     assert updated.json()["simulation_speed"] == 2.5
+    assert (await client.get(world)).json()["simulation_speed"] == 2.5
     detail = await client.get(f"/api/runs/{run_id}")
     assert detail.json()["simulation_speed"] == 2.5
 

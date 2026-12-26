@@ -167,7 +167,13 @@ if __name__ == "__main__":
         "--verify-workbench", action="store_true",
         help="Exercise the isolated director and verify a cafe closure in the world",
     )
+    parser.add_argument(
+        "--verify-controls", action="store_true",
+        help="Verify closure, pause, cancellation, one tick, 2x resume and timeline in a fresh demo",
+    )
     args = parser.parse_args()
+    if args.verify_controls and (args.duration < 35 or args.verify_reconnect):
+        parser.error("--verify-controls needs at least 35 seconds without fault injection")
     if args.verify_workbench and args.duration < 15:
         parser.error("--verify-workbench needs --duration of at least 15 seconds")
     if args.verify_reconnect and args.duration < 10:
@@ -183,6 +189,6 @@ if __name__ == "__main__":
                 args.duration,
                 args.verify_reconnect,
                 args.backend_root,
-                args.verify_workbench,
+                2 if args.verify_controls else int(args.verify_workbench),
             )
         )

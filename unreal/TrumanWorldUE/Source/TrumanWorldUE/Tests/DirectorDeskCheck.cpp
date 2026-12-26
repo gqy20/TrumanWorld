@@ -136,6 +136,22 @@ void UDirectorDesk::CheckControls()
                                  Panel == EAction::Resident && SelectedId == TEXT("fixture-alice");
                         break;
                     case 18:
+                        Ok = Click(EAction::Timeline) && Panel == EAction::Timeline;
+                        break;
+                    case 19:
+                        Ok = Click(EAction::TimelineFilter, 1) && TimelineFilter == 1 &&
+                             !Click(EAction::Clock) && !Click(EAction::Speed, 8);
+                        break;
+                    case 20:
+                        Ok = Click(EAction::Workbench);
+                        break;
+                    case 21:
+                        Ok = Click(EAction::History) && Panel == EAction::History;
+                        break;
+                    case 22:
+                        Ok = !Click(EAction::Cancel) && Click(EAction::Close);
+                        break;
+                    case 23:
                         UE_LOG(LogTemp, Display, TEXT("TW_DESK_CHECK_OK"));
                         FGenericPlatformMisc::RequestExit(false);
                         return;

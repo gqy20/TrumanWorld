@@ -47,6 +47,54 @@ class LiveFixture(unittest.TestCase):
 
 
 class LiveTest(LiveFixture):
+    def test_history_can_be_read_without_enabling_commands(self):
+        self.bridge.read_history = Mock()
+        self.poll()
+        self.bridge.read_history.assert_called_once_with(self.bridge, self.data)
+        self.assertIsNone(self.bridge.workbench)
+        self.assertFalse((self.folder / "director.enabled").exists())
+
+    def test_timeline_follows_only_public_events_across_midnight_and_reconnect(self):
+        a, b = [agent["id"] for agent in self.data["agents"][:2]]
+        self.data["run"]["tick_minutes"] = 5
+        speech = dict(
+            id="one", event_type="speech", actor_agent_id=a, target_agent_id=b, tick_no=3,
+            payload={"message": "你好", "thoughts": "secret"},
+        )
+        self.data.update(
+            world_time="2026-01-01T00:00:00",
+            recent_events=[
+                dict(speech, id="two", tick_no=4, actor_agent_id=b, target_agent_id=a),
+                speech, speech,
+                dict(speech, id="hidden", visibility="private", payload={"message": "secret"}),
+                dict(speech, id="later", tick_no=5),
+            ],
+        )
+        frame = self.poll()
+        rows = frame["timeline"]
+        self.assertEqual([e["id"] for e in rows], ["two", "one"])
+        self.assertEqual([e["stamp"] for e in rows], ["2026-01-01 00:00", "2025-12-31 23:55"])
+        self.assertEqual((rows[0]["actor_id"], rows[0]["target_id"]), (b, a))
+        self.assertNotIn("secret", str(frame))
+        self.response.status = 503
+        self.assertIsNone(self.poll())
+        self.response.status = 200
+        self.data.update(tick=5, world_time="2026-01-01T00:05:00", recent_events=[speech])
+        self.assertEqual(self.poll()["timeline"], rows)
+
+    def test_timeline_is_bounded_and_does_not_guess_missing_clock(self):
+        self.data.update(
+            tick=130,
+            recent_events=[
+                dict(id=str(i), event_type="rest", actor_agent_id=self.data["agents"][0]["id"],
+                     tick_no=i)
+                for i in range(131)
+            ],
+        )
+        rows = self.poll()["timeline"]
+        self.assertEqual([r["tick"] for r in rows], list(range(130, 2, -1)))
+        self.assertEqual(rows[0]["stamp"], "")
+
     def test_request_links_http_publication_and_engine_timeout(self):
         connection = self.bridge.connection.return_value
         self.response.getheader.side_effect = lambda name: connection.request.call_args.kwargs["headers"][name]

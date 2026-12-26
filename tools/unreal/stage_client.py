@@ -50,6 +50,7 @@ def stage_client(root):
         "replay",
         "live",
         "workbench",
+        "intervention_history",
         "snapshot",
     ):
         shutil.copy2(Path(__file__).with_name(f"{name}.py"), scripts)

@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,6 +13,7 @@ import snapshot
 import ue
 from live import Live
 from workbench import Workbench
+from intervention_history import refresh_history
 
 ARCHIVE = ue.ROOT.parents[1] / "dist/UE-Demo"
 ENTRY = "/Engine/Maps/Entry"
@@ -89,17 +91,27 @@ def launch(opts):
     ue.RUN, ue.CURRENT = run, "packaged"
     print(run, flush=True)
     ue.event("run.start", view=opts.view, director=opts.director, duration_s=opts.duration)
+    # The bridge alone may need this header. Never pass it to the game process.
+    password = os.environ.pop("TRUMANWORLD_DEMO_ADMIN_PASSWORD", None)
     try:
-        result = run_game(opts, root, exe, user, run)
+        result = run_game(opts, root, exe, user, run, password)
     except Exception as exc:
         ue.event("step.failed", error_type=type(exc).__name__, error=str(exc)[:1200])
         ue.event("run.end", ok=False)
         raise
+    finally:
+        if password is not None:
+            os.environ["TRUMANWORLD_DEMO_ADMIN_PASSWORD"] = password
     ue.event("run.end", ok=True, **result)
     print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
-def run_game(opts, root, exe, user, run):
+def local_api(url):
+    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/api/?", url)
+    return bool(match and 1 <= int(match[1]) <= 65535)
+
+
+def run_game(opts, root, exe, user, run, password):
     args = [
         exe,
         ENTRY,
@@ -133,17 +145,21 @@ def run_game(opts, root, exe, user, run):
         )
         args.append("-TWLive")
         markers = ["TW_LIVE_APPLIED"]
-        # Only the isolated launcher opts its own ephemeral API and run into writes.
         demo = os.environ.pop("TRUMANWORLD_DEMO_RUN", None)
-        if (
-            opts.director
-            and opts.api.startswith("http://127.0.0.1:")
-            and demo == f"{opts.api}/runs/{bridge.run}"
-        ):
-            bridge.workbench = Workbench(bridge)
-            if os.environ.pop("TRUMANWORLD_VERIFY_WORKBENCH", "") == "1":
+        isolated = demo == f"{opts.api}/runs/{bridge.run}"
+        verify = os.environ.pop("TRUMANWORLD_VERIFY_WORKBENCH", "")
+        if opts.director and local_api(opts.api) and (isolated or opts.allow_control):
+            bridge.workbench = Workbench(
+                bridge, password if opts.allow_control else None, user / "Saved/Automation/director.sqlite"
+            )
+            if isolated and verify in ("1", "2"):
                 args.append("-TWWorkbenchCheck")
                 markers.append("TW_WORKBENCH_CHECK_OK")
+                if verify == "2":
+                    args.append("-TWControlCheck")
+                    markers.append("TW_CONTROL_CHECK_OK")
+        elif opts.director:
+            bridge.read_history = refresh_history
         bridge.connect()
         if opts.duration:
             markers.append("TW_LIVE_DONE")
@@ -225,6 +241,10 @@ def parse_args(args=None):
     )
     game.add_argument("--director", action="store_true")
     game.add_argument(
+        "--allow-control", action="store_true",
+        help="Enable director writes for this local run only (127.0.0.1)",
+    )
+    game.add_argument(
         "--story", type=int, nargs="?", const=600, help="Play scripted demo in seconds"
     )
     game.add_argument(
@@ -239,6 +259,8 @@ def parse_args(args=None):
     opts = parser.parse_args(args)
     if opts.action == "build":
         return opts
+    if opts.allow_control and not (opts.run_id and opts.director and local_api(opts.api)):
+        parser.error("--allow-control requires --run-id, --director and http://127.0.0.1:PORT/api")
     if opts.hour is not None and not 0 <= opts.hour < 24:
         parser.error("--hour requires 0 <= hour < 24")
     if opts.view and (opts.director or opts.story):
