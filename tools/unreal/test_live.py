@@ -78,6 +78,71 @@ class LiveTest(unittest.TestCase):
         row = next(i for i in self.poll()["items"] if i["id"] == agent["id"])
         self.assertEqual((row["walk_clip"], row["clip"]), ("walk", "idle"))
 
+    def test_story_keeps_one_real_exchange_and_expires_on_silence(self):
+        a, b = [agent["id"] for agent in self.data["agents"][:2]]
+        place = self.data["locations"][0]["id"]
+
+        def speech(turn, speaker, listener, conversation="one"):
+            return dict(
+                id=f"{conversation}-{turn}",
+                tick_no=turn,
+                event_type="speech",
+                actor_agent_id=speaker,
+                target_agent_id=listener,
+                actor_name="A\nB",
+                location_id=place,
+                payload={"conversation_id": conversation, "message": f"原话 {turn}"},
+            )
+
+        self.data["recent_events"] = [
+            speech(4, b, a),
+            speech(3, a, b),
+            speech(4, a, b, "other"),
+        ]
+        for character in self.bridge.assets[2].values():
+            character["clips"]["talk"] = "speech"
+        self.data["conversations"] = [dict(active_speaker_id=a, participant_ids=[a, b])]
+        frame = self.poll()
+        rows = frame["story"]
+        cast = {r["id"]: r for r in frame["items"]}
+        self.assertEqual(cast[b]["action"], "talk")
+        self.assertEqual(cast[b]["face_peer"], a)
+        self.assertNotEqual(cast[a]["action"], "talk")
+        self.assertEqual([r["id"] for r in rows], ["one-3", "one-4"])
+        self.assertEqual((rows[-1]["actor_name"], rows[-1]["text"]), ("A B", "原话 4"))
+        self.assertIsNone(self.poll())
+        self.data.update(tick=5)
+        self.assertEqual(self.poll()["story"], [])
+
+    def test_story_pairs_departure_with_arrival_but_not_a_different_trip(self):
+        actor = self.data["agents"][0]["id"]
+        place = self.data["locations"][0]["id"]
+        departure = dict(
+            id="leave",
+            tick_no=3,
+            event_type="move",
+            actor_agent_id=actor,
+            payload={
+                "movement_id": "trip",
+                "to_location_id": place,
+                "to_location_name": "广场",
+            },
+        )
+        arrival = dict(
+            id="arrive",
+            tick_no=4,
+            event_type="move_arrived",
+            location_id=place,
+            actor_agent_id=None,
+            payload={"movement_id": "other"},
+        )
+        self.data["recent_events"] = [departure, arrival]
+        self.assertEqual(self.poll()["story"], [])
+        arrival["payload"]["movement_id"] = "trip"
+        rows = self.poll()["story"]
+        self.assertEqual([r["id"] for r in rows], ["leave", "arrive"])
+        self.assertEqual((rows[0]["location_id"], rows[0]["location_name"]), (place, "广场"))
+
     def test_jog_and_completed_activity(self):
         a, b = self.data["agents"][:2]
         for character in self.bridge.assets[2].values():

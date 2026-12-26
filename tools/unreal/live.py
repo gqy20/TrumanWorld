@@ -71,7 +71,17 @@ def live_actions(scene, data, characters):
             if action in clips:
                 row.update(action=action, clip=clips[action])
 
-    for conversation in data.get("conversations", []):
+    conversations = list(data.get("conversations", []))
+    # The conversation summary can already point at the next speaker.
+    if scene.get("story"):
+        event = scene["story"][-1]
+        if event["event_type"] == "speech" and event["tick"] == data["tick"]:
+            speaker, peer = event["actor_id"], event["target_id"]
+            if speaker != peer and peer in rows:
+                conversations.append(
+                    {"active_speaker_id": speaker, "participant_ids": [speaker, peer]}
+                )
+    for conversation in conversations:
         speaker = conversation.get("active_speaker_id")
         present = [
             key
@@ -82,7 +92,11 @@ def live_actions(scene, data, characters):
             continue
         for key in present:
             row = rows[key]
-            peer = speaker if key != speaker else next((p for p in present if p != key), None)
+            peer = (
+                speaker
+                if key != speaker
+                else next((p for p in present if p != key), None)
+            )
             if not peer:
                 continue
             row["face_peer"] = peer
@@ -98,6 +112,101 @@ def live_actions(scene, data, characters):
                     row["clip"] = clips["idle"]
 
 
+def story(data, previous=()):
+    """Select one public, ongoing sequence. Never infer a reply from proximity alone."""
+    agents = {a["id"]: a.get("name") for a in data["agents"]}
+    places = {p["id"]: p.get("name") for p in data["locations"]}
+    tick = data["tick"]
+    groups = {}
+    seen = set()
+    events = data.get("recent_events", [])
+    # Arrival is a world event without an actor. Only a matching departure identifies it.
+    travelers = {}
+    for event in events:
+        if event["event_type"] == "move" and 0 <= event["tick_no"] <= tick:
+            trip = (event.get("payload") or {}).get("movement_id")
+            if isinstance(trip, str) and trip:
+                travelers.setdefault(trip, set()).add(event.get("actor_agent_id"))
+
+    def label(value, limit=40):
+        return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+    # /world prioritizes social events before sorting newest first within each tier.
+    for event in reversed(events):
+        kind = event["event_type"]
+        actor = event.get("actor_agent_id")
+        if event["id"] in seen or not 0 <= event["tick_no"] <= tick:
+            continue
+        payload = event.get("payload") or {}
+        if kind in ("conversation_started", "conversation_joined", "speech"):
+            field = "conversation_id"
+        elif kind in ("move", "move_arrived"):
+            field = "movement_id"
+        elif kind in ("activity_started", "activity_completed"):
+            field = "activity_id"
+        else:
+            continue
+        link = payload.get(field)
+        if not isinstance(link, str) or not link:
+            continue
+        if (
+            kind == "move_arrived"
+            and actor is None
+            and len(travelers.get(link, ())) == 1
+        ):
+            actor = next(iter(travelers[link]))
+        if actor not in agents:
+            continue
+        seen.add(event["id"])
+        conversation = field == "conversation_id"
+        key = (field, link, "" if conversation else actor)
+        target = event.get("target_agent_id")
+        place = event.get("location_id")
+        name = event.get("location_name")
+        if field == "movement_id" and payload.get("to_location_id") in places:
+            place, name = payload["to_location_id"], payload.get("to_location_name")
+        groups.setdefault(key, []).append(
+            dict(
+                id=event["id"],
+                tick=event["tick_no"],
+                event_type=kind,
+                actor_id=actor,
+                actor_name=label(event.get("actor_name") or agents[actor]),
+                target_id=target if target in agents else "",
+                target_name=label(event.get("target_name")) if target in agents else "",
+                location_id=place if place in places else "",
+                location_name=label(name or places[place]) if place in places else "",
+                text=label(payload.get("message"), 160) if kind == "speech" else "",
+                conversation_id=link if conversation else "",
+            )
+        )
+
+    choices = []
+    prior = {row["id"] for row in previous}
+    subject = data.get("subject_agent_id")
+    for rows in groups.values():
+        # A turn's structural events can share the same timestamp as its dialogue.
+        rows.sort(
+            key=lambda r: (
+                r["tick"],
+                r["event_type"] in ("speech", "move_arrived", "activity_completed"),
+            )
+        )
+        if len(rows) >= 2 and rows[-1]["tick"] == tick:
+            choices.append(rows[-4:])
+    return max(
+        choices,
+        default=[],
+        key=lambda rows: (
+            rows[-1]["event_type"] == "speech",
+            any(row["id"] in prior for row in rows),
+            any(subject in (row["actor_id"], row["target_id"]) for row in rows),
+            rows[-1]["tick"] - rows[0]["tick"],
+            len(rows),
+        ),
+    )
+
+
 class Live:
     def __init__(self, base, run, folder, assets, event, duration):
         url = urlsplit(base)
@@ -110,7 +219,9 @@ class Live:
         ):
             raise ValueError("需要不含凭据或查询参数的 HTTP(S) API 地址")
         self.connection = (
-            http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+            http.client.HTTPSConnection
+            if url.scheme == "https"
+            else http.client.HTTPConnection
         )
         self.host = url.netloc
         self.run = str(uuid.UUID(run))
@@ -131,12 +242,14 @@ class Live:
             raise ValueError("Run 不匹配")
         status, speed = data["run_status"], data["simulation_speed"]
         if (
-            status not in ("created", "running", "paused", "stopped", "completed", "failed")
+            status
+            not in ("created", "running", "paused", "stopped", "completed", "failed")
             or type(speed) not in (float, int)
             or not 0.25 <= speed <= 8
         ):
             raise ValueError("无效的运行状态或倍速")
         scene = snapshot.project(data, *self.assets, allow_empty=True)
+        scene["story"] = story(data, self.last["story"] if self.last else ())
         live_actions(scene, data, self.assets[2])
         cafe = next((p for p in data["locations"] if p["location_type"] == "cafe"), {})
         # Both residences have type "home". Only run-local IDs distinguish their circuits.
@@ -145,13 +258,19 @@ class Live:
         )
         scene["cafe_blackout"] = cafe.get("power_outage") is True
         scene["cafe_closed"] = cafe.get("closed_by_director") is True
-        if len(scene["items"]) > 512 or len(scene["roads"]) > 2048 or scene["tick"] > 2147483647:
+        if (
+            len(scene["items"]) > 512
+            or len(scene["roads"]) > 2048
+            or scene["tick"] > 2147483647
+        ):
             raise ValueError("超出 UE 场景限制")
         scene.update(status=status, speed=speed)
         if self.last:
             if scene["tick"] < self.last["tick"]:
                 return None
-            if scene["roads"] != self.last["roads"] or self.places(scene) != self.places(self.last):
+            if scene["roads"] != self.last["roads"] or self.places(
+                scene
+            ) != self.places(self.last):
                 raise ValueError("运行中路网或地点变化")
         return scene
 
@@ -164,12 +283,18 @@ class Live:
         target = self.folder / "live.json"
         stale = self.folder / "stale"
         if target.exists():
-            if self.sent is not None and now - self.sent > (120 if self.ready is None else 15):
+            if self.sent is not None and now - self.sent > (
+                120 if self.ready is None else 15
+            ):
                 raise RuntimeError("UE 未确认场景")
             return
         if self.last and self.ready is None:
             self.ready = now
-        if self.ready is not None and self.duration and now - self.ready >= self.duration:
+        if (
+            self.ready is not None
+            and self.duration
+            and now - self.ready >= self.duration
+        ):
             if self.failures:
                 raise RuntimeError("Live 验收结束时仍断线")
             (self.folder / "stop").touch()
@@ -192,7 +317,9 @@ class Live:
                 raise ValueError("快照超过 8 MiB")
             scene = self.project(json.loads(body))
             if scene is None:
-                self.event("live.outdated", **fields, last_received_tick=self.last["tick"])
+                self.event(
+                    "live.outdated", **fields, last_received_tick=self.last["tick"]
+                )
                 raise OSError("过期帧")
         except (OSError, http.client.HTTPException) as exc:
             if self.last is None:

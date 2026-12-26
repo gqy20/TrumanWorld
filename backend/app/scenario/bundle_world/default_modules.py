@@ -37,6 +37,7 @@ class DefaultFallbackPolicy:
     ):
         return build_bundle_world_decision(
             world=world,
+            scenario_id=self.scenario_id,
             nearby_agent_id=nearby_agent_id,
             current_location_id=current_location_id,
             home_location_id=home_location_id,
