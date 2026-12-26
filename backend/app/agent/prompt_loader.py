@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+from app.scenario.run_snapshot import prompt_path
+
 PLANNER_PROMPT_PATH = Path(__file__).with_name("prompts") / "planner.md"
 REFLECTOR_PROMPT_PATH = Path(__file__).with_name("prompts") / "reflector.md"
 
@@ -282,7 +284,7 @@ class PromptLoader:
 
     def render_planner_prompt(self, agent_name: str, context: dict[str, object]) -> str:
         """Render the daily planning prompt for a given agent."""
-        base = PLANNER_PROMPT_PATH.read_text(encoding="utf-8").strip()
+        base = prompt_path(PLANNER_PROMPT_PATH).read_text(encoding="utf-8").strip()
         base = base.replace("{agent_name}", agent_name)
         lines = [base, ""]
 
@@ -330,7 +332,7 @@ class PromptLoader:
         daily_events: list[dict[str, object]],
     ) -> str:
         """Render the daily reflection prompt for a given agent."""
-        base = REFLECTOR_PROMPT_PATH.read_text(encoding="utf-8").strip()
+        base = prompt_path(REFLECTOR_PROMPT_PATH).read_text(encoding="utf-8").strip()
         base = base.replace("{agent_name}", agent_name)
         lines = [base, ""]
         if daily_events:

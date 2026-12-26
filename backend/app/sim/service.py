@@ -20,6 +20,7 @@ from app.scenario.bundle_registry import (
     resolve_default_scenario_id,
 )
 from app.scenario.factory import create_scenario
+from app.scenario.run_snapshot import frozen_run
 from app.sim.action_resolver import ActionIntent
 from app.sim.context import ContextBuilder
 from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
@@ -206,65 +207,66 @@ class SimulationService:
                 tick_no=run.current_tick,
                 scenario_id=run.scenario_type,
             )
-            self._configure_scenario_for_run(run)
+            with frozen_run(run):
+                self._configure_scenario_for_run(run)
 
-            if get_settings().dynamic_rule_auto_review_enabled and bool(
-                (run.metadata_json or {}).get("dynamic_rule_proposals_pending")
-            ):
-                await DynamicRuleService(self._require_session_bound()).auto_review_pending(
-                    run_id,
-                    tick_no=run.current_tick,
+                if get_settings().dynamic_rule_auto_review_enabled and bool(
+                    (run.metadata_json or {}).get("dynamic_rule_proposals_pending")
+                ):
+                    await DynamicRuleService(self._require_session_bound()).auto_review_pending(
+                        run_id,
+                        tick_no=run.current_tick,
+                    )
+
+                world = await self._load_world(run_id, tick_minutes=run.tick_minutes)
+                planner_plans: dict[str, dict[str, str]] = {}
+                if intents is None:
+                    planner_plans = await self.day_boundary_coordinator.run_planner_if_needed(
+                        run_id=run_id,
+                        tick_no=run.current_tick,
+                        world=world,
+                        engine=self._require_session_bound().bind,
+                        agent_runtime=self.agent_runtime,
+                    )
+                orchestrator = self._build_tick_orchestrator()
+                if intents is None:
+                    intents = await orchestrator.prepare_tick_intents(
+                        run_id,
+                        world,
+                        plan_overrides=planner_plans,
+                    )
+                    self._inline_llm_records = list(orchestrator.llm_records)
+                    self._require_session_bound().add_all(self._inline_llm_records)
+                result = orchestrator.execute_tick(
+                    run_id=run_id,
+                    world=world,
+                    current_tick=run.current_tick,
+                    intents=intents,
+                    rule_overlays=await self._load_active_rule_overlays(
+                        run=run,
+                        tick_no=run.current_tick,
+                    ),
                 )
 
-            world = await self._load_world(run_id, tick_minutes=run.tick_minutes)
-            planner_plans: dict[str, dict[str, str]] = {}
-            if intents is None:
-                planner_plans = await self.day_boundary_coordinator.run_planner_if_needed(
+                await self._persist_tick_writes(
                     run_id=run_id,
-                    tick_no=run.current_tick,
+                    run=run,
+                    result=result,
+                    world=world,
+                )
+                await self._persist_director_control(
+                    run_id=run_id,
+                    tick_no=result.tick_no,
+                    result=result,
+                    plan=orchestrator.director_plan,
+                )
+                await self.day_boundary_coordinator.run_reflector_if_needed(
+                    run_id=run_id,
+                    tick_no=result.tick_no,
                     world=world,
                     engine=self._require_session_bound().bind,
                     agent_runtime=self.agent_runtime,
                 )
-            orchestrator = self._build_tick_orchestrator()
-            if intents is None:
-                intents = await orchestrator.prepare_tick_intents(
-                    run_id,
-                    world,
-                    plan_overrides=planner_plans,
-                )
-                self._inline_llm_records = list(orchestrator.llm_records)
-                self._require_session_bound().add_all(self._inline_llm_records)
-            result = orchestrator.execute_tick(
-                run_id=run_id,
-                world=world,
-                current_tick=run.current_tick,
-                intents=intents,
-                rule_overlays=await self._load_active_rule_overlays(
-                    run=run,
-                    tick_no=run.current_tick,
-                ),
-            )
-
-            await self._persist_tick_writes(
-                run_id=run_id,
-                run=run,
-                result=result,
-                world=world,
-            )
-            await self._persist_director_control(
-                run_id=run_id,
-                tick_no=result.tick_no,
-                result=result,
-                plan=orchestrator.director_plan,
-            )
-            await self.day_boundary_coordinator.run_reflector_if_needed(
-                run_id=run_id,
-                tick_no=result.tick_no,
-                world=world,
-                engine=self._require_session_bound().bind,
-                agent_runtime=self.agent_runtime,
-            )
         except Exception as e:
             logger.exception(f"Tick failed for run {run_id}: {e}")
             observe_tick(
@@ -400,8 +402,9 @@ class SimulationService:
         if run is None:
             msg = f"Run not found: {run_id}"
             raise ValueError(msg)
-        self._configure_scenario_for_run(run)
-        return await self._scenario.observe_run(run_id, event_limit=event_limit)
+        with frozen_run(run):
+            self._configure_scenario_for_run(run)
+            return await self._scenario.observe_run(run_id, event_limit=event_limit)
 
     async def seed_demo_run(self, run_id: str) -> None:
         logger.info(f"Seeding demo run {run_id}")
@@ -409,14 +412,15 @@ class SimulationService:
         if run is None:
             msg = f"Run not found: {run_id}"
             raise ValueError(msg)
-        self._configure_scenario_for_run(run)
+        with frozen_run(run):
+            self._configure_scenario_for_run(run)
 
-        existing_agents = await self._require_agent_repo().list_for_run(run_id)
-        if existing_agents:
-            logger.debug(f"Demo run {run_id} already has agents, skipping seed")
-            return
-        await self._scenario.seed_demo_run(run)
-        logger.info(f"Demo run {run_id} seeded successfully")
+            existing_agents = await self._require_agent_repo().list_for_run(run_id)
+            if existing_agents:
+                logger.debug(f"Demo run {run_id} already has agents, skipping seed")
+                return
+            await self._scenario.seed_demo_run(run)
+            logger.info(f"Demo run {run_id} seeded successfully")
 
     async def _load_world(self, run_id: str, tick_minutes: int) -> WorldState:
         run = await self._require_run_repo().get(run_id)

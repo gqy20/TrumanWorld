@@ -6,6 +6,7 @@ from typing import Any
 import yaml
 
 from app.infra.settings import get_settings
+from app.scenario.run_snapshot import effective_root
 from app.scenario.bundle_models import (
     ScenarioBundle,
     ScenarioCapabilities,
@@ -112,7 +113,7 @@ class ScenarioBundleRegistry:
 
 def get_scenario_bundle_registry() -> ScenarioBundleRegistry:
     settings = get_settings()
-    return ScenarioBundleRegistry(settings.project_root / "scenarios")
+    return ScenarioBundleRegistry(effective_root(settings.project_root) / "scenarios")
 
 
 def resolve_default_scenario_id(
@@ -120,7 +121,7 @@ def resolve_default_scenario_id(
     project_root: Path | None = None,
 ) -> str:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.get_default_scenario_id()
 
@@ -131,7 +132,7 @@ def get_scenario_bundle(
     project_root: Path | None = None,
 ) -> ScenarioBundle | None:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.get_bundle(scenario_id)
 
@@ -142,7 +143,7 @@ def resolve_agents_root_for_scenario(
     project_root: Path | None = None,
 ) -> Path:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     bundle = registry.get_bundle(scenario_id)
     if bundle is not None and bundle.agents_root.exists():
@@ -159,7 +160,7 @@ def resolve_visual_asset_id_for_scenario(
     if not scenario_id or not agent_config_id:
         return None
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     bundle = registry.get_bundle(scenario_id)
     if bundle is None:
@@ -176,7 +177,7 @@ def load_world_config_for_scenario(
     project_root: Path | None = None,
 ) -> dict:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.load_bundle_yaml(scenario_id, "world.yml")
 
@@ -187,7 +188,7 @@ def load_director_config_dict_for_scenario(
     project_root: Path | None = None,
 ) -> dict:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.load_bundle_yaml(scenario_id, "director.yml")
 
@@ -199,7 +200,7 @@ def load_director_prompt_template_for_scenario(
     project_root: Path | None = None,
 ) -> str | None:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     bundle = registry.get_bundle(scenario_id)
     if bundle is None:
@@ -216,7 +217,7 @@ def load_ui_config_for_scenario(
     project_root: Path | None = None,
 ) -> dict:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.load_bundle_yaml(scenario_id, "ui.yml")
 
@@ -227,7 +228,7 @@ def load_rules_config_for_scenario(
     project_root: Path | None = None,
 ) -> dict:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.load_bundle_yaml(scenario_id, "rules.yml")
 
@@ -239,7 +240,7 @@ def load_policy_config_dict_for_scenario(
     project_root: Path | None = None,
 ) -> dict:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.load_bundle_nested_yaml(scenario_id, "policies", f"{policy_id}.yml")
 
@@ -250,7 +251,7 @@ def load_constitution_text_for_scenario(
     project_root: Path | None = None,
 ) -> str | None:
     settings = get_settings()
-    base_root = project_root or settings.project_root
+    base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
     return registry.load_bundle_text(scenario_id, "constitution.md")
 

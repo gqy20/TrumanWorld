@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import ExitStack
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -9,6 +10,9 @@ from app.infra.logging import get_logger
 from app.infra.read_cache import invalidate_world_reads
 from app.infra.settings import get_settings
 from app.scenario.factory import create_scenario
+from app.scenario.run_snapshot import frozen_run
+from app.scenario.bundle_registry import resolve_agents_root_for_scenario
+from app.agent.registry import AgentRegistry
 from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
 from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.llm_call_writer import LlmCallWriter
@@ -47,12 +51,22 @@ class IsolatedTickRunner:
         engine,
         intents: list[ActionIntent] | None = None,
     ) -> tuple[TickResult, Scenario]:
+        with ExitStack() as scope:
+            return await self._run(scope, run_id, engine, intents)
+
+    async def _run(
+        self, scope: ExitStack, run_id: str, engine, intents: list[ActionIntent] | None
+    ) -> tuple[TickResult, Scenario]:
         read_started_at = perf_counter()
         async with AsyncSession(engine) as read_session:
             run = await read_session.get(SimulationRun, run_id)
             if run is None:
                 msg = f"Run not found: {run_id}"
                 raise ValueError(msg)
+            if scope.enter_context(frozen_run(run)) is not None:
+                self.agent_runtime.registry = AgentRegistry(
+                    resolve_agents_root_for_scenario(run.scenario_type)
+                )
             scenario = create_scenario(run.scenario_type, read_session)
             scenario.configure_runtime(self.agent_runtime)
             loaded = await load_tick_data(
