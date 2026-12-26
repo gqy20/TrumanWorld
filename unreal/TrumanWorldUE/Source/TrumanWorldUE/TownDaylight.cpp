@@ -91,8 +91,10 @@ void ASandboxGameMode::SetTownHour(float Hour)
     for (const auto &Lamp : Lanterns)
         if (Lamp.IsValid())
         {
-            const bool Dark = CafeBlackout && FVector::DistSquared2D(
-                Lamp->GetActorLocation(), CafeLightCenter) <= 380. * 380.;
+            const bool Dark = BlackoutLocationIds.ContainsByPredicate([&](const FString &Id) {
+                const FVector *Center = LightCenters.Find(Id);
+                return Center && FVector::DistSquared2D(Lamp->GetActorLocation(), *Center) <= 380. * 380.;
+            });
             Lamp->GetLightComponent()->SetIntensity(Dark ? 0.f : 1120.f * Lamps);
         }
     SetTownWeather(KeyLight.Get(), Overcast);

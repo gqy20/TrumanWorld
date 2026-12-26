@@ -23,6 +23,7 @@ struct FTownInteriors
     FTransform Outside;
     float Fov = 0;
     TMap<FString, FVector> Centers;
+    TMap<FString, FString> LocationIds;
     TMap<FString, FString> Paths;
     TSet<FString> Closed;
     TWeakObjectPtr<AActor> Room;
@@ -59,6 +60,7 @@ bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACame
                 Center += FVector((*XYZ)[0]->AsNumber(), (*XYZ)[1]->AsNumber(), (*XYZ)[2]->AsNumber());
         }
         State.Centers.Add(*View, Center);
+        State.LocationIds.Add(*View, Item->GetStringField(TEXT("id")));
     }
     const TSharedPtr<FJsonObject> *Models;
     if (Scene->TryGetObjectField(TEXT("demo_assets"), Models))
@@ -100,7 +102,8 @@ void ASandboxGameMode::RefreshInteriorLights() const
 {
     if (!Interiors || !Interiors->Room.IsValid())
         return;
-    const bool Powered = !CafeBlackout || Interiors->Active != TEXT("Cafe");
+    const FString &Location = Interiors->LocationIds.FindChecked(Interiors->Active);
+    const bool Powered = !BlackoutLocationIds.Contains(Location);
     TInlineComponentArray<UPointLightComponent *> Lights;
     Interiors->Room->GetComponents(Lights);
     for (auto *Light : Lights)

@@ -50,6 +50,28 @@ class LiveTest(unittest.TestCase):
         cafe.update(power_outage=False)
         self.assertFalse(self.poll()["cafe_blackout"])
 
+    def test_outages_follow_runtime_ids_and_recover_independently(self):
+        locations = {p["id"]: p for p in self.data["locations"]}
+        by_asset = {
+            row["asset"]: row["id"] for row in self.poll()["items"] if row["kind"] == "place"
+        }
+        house, flat, office, cafe = (
+            by_asset[key] for key in ("home.row", "home.central", "office.midrise", "cafe.corner")
+        )
+        self.assertNotEqual(house, flat)
+        for key in (house, office, cafe):
+            locations[key]["power_outage"] = True
+        frame = self.poll()
+        self.assertEqual(frame["blackout_location_ids"], sorted([house, office, cafe]))
+        self.assertTrue(frame["cafe_blackout"])
+        locations[house]["power_outage"] = locations[cafe]["power_outage"] = False
+        locations[flat]["power_outage"] = True
+        frame = self.poll()
+        self.assertEqual(frame["blackout_location_ids"], sorted([flat, office]))
+        self.assertFalse(frame["cafe_blackout"])
+        locations[flat]["power_outage"] = locations[office]["power_outage"] = False
+        self.assertEqual(self.poll()["blackout_location_ids"], [])
+
     def test_live_walk_uses_idle_after_arrival(self):
         agent = self.data["agents"][0]
         agent["movement"] = {"state": "in_transit"}

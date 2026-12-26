@@ -50,7 +50,9 @@ class ASandboxGameMode : public AGameModeBase
     TArray<TWeakObjectPtr<class APointLight>> Lanterns;
     float LastHour = -1;
     bool CafeBlackout = false;
-    FVector CafeLightCenter = FVector::ZeroVector;
+    FString CafeLocationId;
+    TMap<FString, FVector> LightCenters;
+    TArray<FString> BlackoutLocationIds;
     void RefreshInteriorLights() const;
     bool Overcast = false;
     bool SyncCafe(const TSharedPtr<FJsonObject> &Data);

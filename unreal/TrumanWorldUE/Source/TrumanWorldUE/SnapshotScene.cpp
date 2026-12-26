@@ -745,7 +745,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 return false;
             const FString Asset = Row->GetStringField(TEXT("asset"));
             if (Asset == TEXT("cafe.corner"))
-                CafeLightCenter = Pos;
+                CafeLocationId = Id;
             const float Yaw = Studio ? 180.f : 90.f;
             double Height = 320;
             if (Studio)
@@ -768,6 +768,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             const double Scale = Height / Box.GetSize().Z;
             if (Town && Asset != TEXT("civic.clock"))
             {
+                LightCenters.Add(Id, Pos);
                 const bool House = Asset == TEXT("home.row") || Asset == TEXT("home.central");
                 const double HalfWidth = (Studio ? Box.GetExtent().Y : Box.GetExtent().X) * Scale;
                 const double PathWidth = House ? 142 : 196;
@@ -1351,13 +1352,29 @@ bool ASandboxGameMode::ConsumeLive()
     }
     double Hour = LastHour;
     Data->TryGetNumberField(TEXT("hour"), Hour);
-    bool Blackout = false;
-    if (Data->TryGetBoolField(TEXT("cafe_blackout"), Blackout) && CafeBlackout != Blackout)
+    TArray<FString> Outages;
+    if (Data->HasField(TEXT("blackout_location_ids")))
     {
-        CafeBlackout = Blackout;
+        if (!Data->TryGetStringArrayField(TEXT("blackout_location_ids"), Outages))
+            return false;
+    }
+    else
+    {
+        bool Blackout = false;
+        if (Data->TryGetBoolField(TEXT("cafe_blackout"), Blackout) && Blackout && !CafeLocationId.IsEmpty())
+            Outages.Add(CafeLocationId);
+    }
+    if (Outages != BlackoutLocationIds)
+    {
+        BlackoutLocationIds = MoveTemp(Outages);
+        const bool CafeDark = BlackoutLocationIds.Contains(CafeLocationId);
+        if (CafeBlackout != CafeDark)
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_CAFE_POWER tick=%d outage=%d"), Tick, CafeDark);
+        CafeBlackout = CafeDark;
         LastHour = -1;
         RefreshInteriorLights();
-        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_CAFE_POWER tick=%d outage=%d"), Tick, Blackout);
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_TOWN_POWER tick=%d outages=%s"), Tick,
+               *FString::Join(BlackoutLocationIds, TEXT(",")));
     }
     SetTownHour(Hour);
     LiveTick = Tick;

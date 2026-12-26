@@ -139,6 +139,10 @@ class Live:
         scene = snapshot.project(data, *self.assets, allow_empty=True)
         live_actions(scene, data, self.assets[2])
         cafe = next((p for p in data["locations"] if p["location_type"] == "cafe"), {})
+        # Both residences have type "home". Only run-local IDs distinguish their circuits.
+        scene["blackout_location_ids"] = sorted(
+            p["id"] for p in data["locations"] if p.get("power_outage") is True
+        )
         scene["cafe_blackout"] = cafe.get("power_outage") is True
         scene["cafe_closed"] = cafe.get("closed_by_director") is True
         if len(scene["items"]) > 512 or len(scene["roads"]) > 2048 or scene["tick"] > 2147483647:
