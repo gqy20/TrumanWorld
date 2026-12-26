@@ -1,0 +1,105 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import package_demo as demo
+import ue
+
+
+class DemoTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.package = self.root / "Windows"
+        exe = self.package / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        self.enterContext(patch.object(ue, "RUN", None))
+        self.enterContext(patch.object(ue, "CURRENT", ""))
+        self.enterContext(
+            patch.dict(os.environ, LOCALAPPDATA=str(self.root / "user data"))
+        )
+        self.execute = self.enterContext(patch.object(ue, "execute"))
+
+    def run_cli(self, *args):
+        with patch.object(sys, "argv", ["package_demo.py", *args]):
+            demo.main()
+
+    def test_story_rejects_live_and_early_capture(self):
+        for extra in (
+            ["--run-id", "demo"],
+            ["--capture"],
+            ["--director"],
+            ["--story", "0"],
+        ):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                self.run_cli("launch", "--story", "30", *extra)
+        self.execute.assert_not_called()
+
+    def test_build_stages_scene_and_native_launcher(self):
+        (self.package / "TrumanWorldUE.exe").touch()
+        (self.root / "StudioCast").mkdir()
+        for file in ["StudioCast/imported.json", "models.json"]:
+            (self.root / file).write_text("{}")
+        scene = {"street_props": {"reef": "rock"}}
+        with (
+            patch.object(demo, "ARCHIVE", self.root),
+            patch.object(ue, "OUT", self.root),
+            patch.object(ue, "engine_root", return_value=self.root),
+            patch.object(demo.snapshot, "project", return_value=scene),
+            patch.object(demo.subprocess, "run") as uat,
+        ):
+            self.run_cli("build")
+        self.assertIn("-clientconfig=Development", uat.call_args.args[0])
+        self.assertIn("-map=/Engine/Maps/Entry", uat.call_args.args[0])
+        self.assertEqual(demo.read(self.package / "scene.json"), scene)
+        self.assertTrue((self.package / "StartDemo.cmd").is_file())
+
+    def test_launch_uses_fresh_writable_evidence(self):
+        source = self.root / "scene.json"
+        source.write_text(json.dumps(dict(items=[{}], roads=[])))
+        self.run_cli(
+            "launch",
+            "--package",
+            str(self.package),
+            "--scene",
+            str(source),
+            "--hour",
+            "18.5",
+            "--director",
+        )
+        args = self.execute.call_args.args[1]
+        self.assertIn("-TWSnapshot", args)
+        self.assertIn("-TWHour=18.5", args)
+        self.assertIn("-TWDirector", args)
+        self.assertIn(f"-UserDir={ue.RUN.parents[3]}", args)
+        self.assertIn(f"-TWEvidence={ue.RUN.name}", args)
+        self.assertEqual(demo.read(ue.RUN / "scene.json"), demo.read(source))
+
+    def test_live_polls_before_launch(self):
+        (self.package / "bridge.json").write_text("[{},{}]")
+        with patch.object(demo, "Live") as bridge:
+            self.run_cli("launch", "--package", str(self.package), "--run-id", "demo")
+        bridge.return_value.poll.assert_called_once_with()
+        self.assertIn("-TWLive", self.execute.call_args.args[1])
+        self.assertNotIn("-TWSnapshot", self.execute.call_args.args[1])
+        self.assertIs(self.execute.call_args.kwargs["live"], bridge.return_value)
+
+    def test_cutaway_uses_fixed_camera(self):
+        (self.package / "scene.json").write_text(json.dumps(dict(items=[{}], roads=[])))
+        args = ["launch", "--package", str(self.package), "--view", "Cafe"]
+        self.run_cli(*args)
+        self.assertIn("-TWTownView=Cafe", self.execute.call_args.args[1])
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            self.run_cli(*args, "--director")
+
+    def test_rejects_empty_scene_before_launch(self):
+        (self.package / "scene.json").write_text('{"items":[],"roads":[]}')
+        with self.assertRaisesRegex(ValueError, "projected scene"):
+            self.run_cli("launch", "--package", str(self.package))
+        self.execute.assert_not_called()

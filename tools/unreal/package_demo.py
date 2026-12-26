@@ -1,0 +1,216 @@
+"""Build a Win64 Development demo or run its packaged snapshot / HTTP Live bridge."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from uuid import uuid4
+
+import snapshot
+import ue
+from live import Live
+
+ARCHIVE = ue.ROOT.parents[1] / "dist/UE-Demo"
+ENTRY = "/Engine/Maps/Entry"
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def build():
+    models = read(ue.OUT / "models.json")
+    cast = read(ue.OUT / "StudioCast/imported.json")
+    scene = snapshot.project(read(snapshot.FIXTURE), read(snapshot.MAP), models, cast)
+    if "reef" not in scene.get("street_props", {}):
+        raise ValueError("Run the street LOD import before packaging")
+    uat = ue.engine_root() / "Engine/Build/BatchFiles/RunUAT.bat"
+    # Shipping excludes the snapshot and live entry points in StartPlay.
+    subprocess.run(
+        [
+            uat,
+            "BuildCookRun",
+            f"-project={ue.PROJECT}",
+            "-noP4",
+            "-unattended",
+            "-platform=Win64",
+            "-clientconfig=Development",
+            "-build",
+            "-cook",
+            f"-map={ENTRY}",
+            "-stage",
+            "-pak",
+            "-package",
+            "-prereqs",
+            "-archive",
+            f"-archivedirectory={ARCHIVE}",
+            "-utf8output",
+        ],
+        check=True,
+    )
+    root = ARCHIVE / "Windows"
+    if not (root / "TrumanWorldUE.exe").is_file():
+        raise FileNotFoundError(root / "TrumanWorldUE.exe")
+    (root / "scene.json").write_text(
+        json.dumps(scene, allow_nan=False), encoding="utf-8"
+    )
+    (root / "bridge.json").write_text(json.dumps([models, cast]), encoding="utf-8")
+    shutil.copyfile(Path(__file__).with_name("StartDemo.cmd"), root / "StartDemo.cmd")
+    (root / "Director.cmd").write_text(
+        '@call "%~dp0StartDemo.cmd" director\n', encoding="ascii"
+    )
+    print(root / "StartDemo.cmd")
+
+
+def launch(opts):
+    root = opts.package.resolve()
+    # Start the game directly so timeouts and exit codes refer to it, not the prerequisite bootstrap.
+    exe = root / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
+    if not exe.is_file():
+        raise FileNotFoundError(exe)
+    user = Path(os.environ["LOCALAPPDATA"]) / "TrumanWorldUE"
+    run = user / "Saved/Automation/runs" / uuid4().hex
+    run.mkdir(parents=True)
+    ue.RUN, ue.CURRENT = run, "packaged"
+    print(run, flush=True)
+    args = [
+        exe,
+        ENTRY,
+        "-windowed",
+        "-ResX=1920",
+        "-ResY=1080",
+        "-stdout",
+        "-FullStdOutLogOutput",
+        "-UTF8Output",
+        f"-UserDir={user}",
+        f"-TWEvidence={run.name}",
+    ]
+    if opts.hour is not None:
+        args.append(f"-TWHour={opts.hour}")
+    if opts.view:
+        args.append(f"-TWTownView={opts.view}")
+    if opts.director:
+        args.append("-TWDirector")
+    if opts.story:
+        args.extend(["-TWDemo", f"-TWDemoSeconds={opts.story}", "-TWDemoExit"])
+    bridge = None
+    if opts.run_id:
+        models, cast = read(root / "bridge.json")
+        bridge = Live(
+            opts.api,
+            opts.run_id,
+            run,
+            [read(snapshot.MAP), models, cast, None],
+            ue.event,
+            opts.duration,
+        )
+        bridge.poll()
+        args.append("-TWLive")
+        markers = ["TW_LIVE_APPLIED"]
+        if opts.duration:
+            markers.append("TW_LIVE_DONE")
+    else:
+        scene = read(opts.scene or root / "scene.json")
+        if (
+            not isinstance(scene, dict)
+            or not isinstance(scene.get("items"), list)
+            or not 1 <= len(scene["items"]) <= 512
+            or not isinstance(scene.get("roads"), list)
+            or len(scene["roads"]) > 2048
+        ):
+            raise ValueError("expected a projected scene.json, not an API snapshot")
+        (run / "scene.json").write_text(
+            json.dumps(scene, allow_nan=False), encoding="utf-8"
+        )
+        args.append("-TWSnapshot")
+        markers = ["TW_SNAPSHOT_READY"]
+        if opts.capture:
+            args.append("-TWCapture")
+            markers.append("TW_CAPTURE_PROCESSED")
+    if opts.story:
+        markers.append("TW_DEMO_DONE source=script cues=23")
+    smoke = opts.capture or opts.duration or opts.verify_story
+    if smoke:
+        args.extend(["-RenderOffscreen", "-unattended", "-nosound"])
+    ue.execute(
+        "packaged",
+        args,
+        markers,
+        timeout=opts.duration + (opts.story or 0) + 180 if smoke else None,
+        live=bridge,
+    )
+    if opts.capture or opts.duration:
+        ue.check_png(run / ("Live.png" if bridge else "Snapshot.png"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("build")
+    game = commands.add_parser("launch")
+    game.add_argument("--package", type=Path, default=ARCHIVE / "Windows")
+    mode = game.add_mutually_exclusive_group()
+    mode.add_argument("--scene", type=Path)
+    mode.add_argument("--run-id")
+    game.add_argument("--api", default="http://127.0.0.1:18080/api")
+    game.add_argument("--hour", type=float)
+    game.add_argument(
+        "--view",
+        choices=(
+            "Island",
+            "Coast",
+            "Pier",
+            "Lane",
+            "Garden",
+            "Home",
+            "Flat",
+            "Cafe",
+            "Office",
+        ),
+    )
+    game.add_argument("--director", action="store_true")
+    game.add_argument(
+        "--story", type=int, nargs="?", const=600, help="Play scripted demo in seconds"
+    )
+    game.add_argument(
+        "--verify-story", action="store_true", help="Run --story offscreen"
+    )
+    game.add_argument(
+        "--capture", action="store_true", help="Offscreen snapshot and exit"
+    )
+    game.add_argument(
+        "--duration", type=int, default=0, help="Offscreen Live seconds and exit"
+    )
+    opts = parser.parse_args()
+    if opts.action == "build":
+        build()
+        return
+    if opts.hour is not None and not 0 <= opts.hour < 24:
+        parser.error("--hour requires 0 <= hour < 24")
+    if opts.view and (opts.director or opts.story or opts.run_id):
+        parser.error("--view needs a fixed snapshot camera")
+    if opts.story is not None and (
+        not 1 <= opts.story <= 3600
+        or opts.run_id
+        or opts.director
+        or opts.hour is not None
+        or opts.capture
+    ):
+        parser.error("--story requires 1..3600 seconds and a standalone snapshot")
+    if opts.verify_story and not opts.story:
+        parser.error("--verify-story requires --story")
+    if (
+        opts.duration < 0
+        or (opts.duration and not opts.run_id)
+        or (opts.capture and opts.run_id)
+    ):
+        parser.error(
+            "use --capture for a snapshot or --run-id ID --duration seconds for Live"
+        )
+    launch(opts)
+
+
+if __name__ == "__main__":
+    main()
