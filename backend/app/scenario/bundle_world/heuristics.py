@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.agent.goals import eligible_peers, joint_goal
 from app.agent.social_policy import policy, trace
 from app.agent.replanning import replan
+from app.agent.social_visit import visit
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
 from app.sim.social import (
@@ -202,6 +203,10 @@ def build_bundle_world_decision(
     if autonomous:
         choice = _continue_day(world, nearby_agent_id)
         if choice:
+            return choice
+
+        if not pending and policy.get().visits and (choice := visit(world, nearby_agent_id)):
+            trace("visit_" + choice.action_type)
             return choice
 
     if autonomous and nearby_agent_id and not pending:
