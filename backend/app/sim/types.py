@@ -36,6 +36,7 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     known_location_ids: list[str]
     social_location_ids: list[str]
     unavailable_location_ids: list[str]
+    growth: list[dict[str, Any]]
     recent_memories: list[dict[str, Any]]
     home_location_id: str
     nearby_agent_id: str

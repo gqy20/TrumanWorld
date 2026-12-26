@@ -3,17 +3,26 @@
 import pytest
 from sqlalchemy import select
 
+from app.infra.settings import get_settings
 from app.scenario.bundle_world.heuristics import (
-    _ACCEPT,
-    _DECLINE,
-    _INVITE,
     build_bundle_world_decision,
 )
 from app.sim.action_resolver import ActionIntent
 from app.sim.agent_snapshot_builder import build_agent_memory_cache
+from app.sim.growth import focus, latest_growth
 from app.sim.memory_persistence import MemoryPersistence
 from app.sim.service import SimulationService
-from app.sim.social import VERIFY, WORK_ACCOUNT, WORK_RELAY
+from app.sim.social import (
+    ACCEPT,
+    DECLINE,
+    INVITE,
+    TEACH,
+    VERIFY,
+    WORK_ACCOUNT,
+    WORK_RELAY,
+    invite_skill,
+)
+from app.sim.social_growth import record_social_growth
 from app.sim.tick_orchestrator import TickOrchestrator
 from app.store.models import Agent, Event, Location, Memory, Relationship, SimulationRun
 from tests.factories import make_event, make_run
@@ -21,7 +30,9 @@ from tests.factories import make_event, make_run
 RUN = "550e8400-e29b-41d4-a716-446655440000"
 
 
-def choose(peer, *, last=None, trust=0.6, memories=(), blocked=(), tick=5):
+def choose(
+    peer, *, last=None, trust=0.6, memories=(), blocked=(), tick=5, growth=(), level="friend"
+):
     return build_bundle_world_decision(
         scenario_id="narrative_world",
         nearby_agent_id=peer,
@@ -33,8 +44,9 @@ def choose(peer, *, last=None, trust=0.6, memories=(), blocked=(), tick=5):
             "world_role": "cast",
             "social_location_ids": ["plaza"],
             "unavailable_location_ids": list(blocked),
-            "nearby_relationship": {"trust": trust, "relationship_level": "friend"},
+            "nearby_relationship": {"trust": trust, "relationship_level": level},
             "recent_memories": list(memories),
+            "growth": list(growth),
             "conversation_state": {
                 "participant_ids": ["alice", "neighbor"],
                 "active_speaker_id": peer,
@@ -47,17 +59,17 @@ def choose(peer, *, last=None, trust=0.6, memories=(), blocked=(), tick=5):
 
 
 @pytest.mark.parametrize(
-    "trust,blocked,reply", [(0.6, [], _ACCEPT), (0.1, [], _DECLINE), (0.9, ["plaza"], _DECLINE)]
+    "trust,blocked,reply", [(0.6, [], ACCEPT), (0.1, [], DECLINE), (0.9, ["plaza"], DECLINE)]
 )
 def test_cast_outing(trust, blocked, reply):
     greeting = choose("neighbor")
     assert greeting.action_type == "talk"
     invitation = choose("alice", last=greeting.message)
-    assert invitation.message == _INVITE
+    assert invitation.message == INVITE
     answer = choose("neighbor", last=invitation.message, trust=trust, blocked=blocked)
     assert answer.message == reply
     followup = choose("alice", last=answer.message)
-    if reply == _ACCEPT:
+    if reply == ACCEPT:
         assert followup.action_type == "move" and followup.target_location_id == "plaza"
     else:
         intent = ActionIntent(
@@ -118,11 +130,16 @@ async def test_autonomous_cast_events(db_session, residents):
     )
     speeches = [e for e in events if e.event_type == "speech" and e.target_agent_id in pair]
     messages = [e.payload["message"] for e in speeches]
-    assert _INVITE in messages and _ACCEPT in messages, [
+    assert INVITE in messages and ACCEPT in messages, [
         (e.tick_no, e.event_type, e.payload.get("message")) for e in events
     ]
-    assert messages.index(_INVITE) < messages.index(_ACCEPT)
+    assert messages.index(INVITE) < messages.index(ACCEPT)
     assert {e.actor_agent_id for e in speeches} == pair
+    inviter = next(e.actor_agent_id for e in speeches if e.payload["message"] == INVITE)
+    assert (
+        invite_skill((await latest_growth(db_session, RUN, [inviter]))[inviter])["state"]
+        == "candidate"
+    )
     assert {e.actor_agent_id for e in events if e.event_type == "move"} == pair
 
 
@@ -257,3 +274,57 @@ async def test_model_cannot_publish_unsupported_claims(db_session, residents, mo
     await service.run_tick(RUN)
     assert len(attempted) == 2
     assert not await db_session.scalar(select(Event).where(Event.event_type == "speech"))
+
+
+async def speak(session, tick, actor, peer, message, cid="pair", visibility="public"):
+    event = make_event(
+        f"speech-{tick}",
+        run_id=RUN,
+        event_type="speech",
+        tick_no=tick,
+        actor_agent_id=actor,
+        target_agent_id=peer,
+        visibility=visibility,
+        payload={"conversation_id": cid, "participant_ids": [actor, peer], "message": message},
+    )
+    session.add(event)
+    await session.flush()
+    await record_social_growth(session, RUN, [event])
+    await session.flush()
+    return event
+
+
+@pytest.mark.asyncio
+async def test_strategy_trial_transfer_and_disabling(db_session, residents, monkeypatch):
+    a, b, c = [f"{RUN}-{name}" for name in ("alice", "neighbor", "bob")]
+
+    async def skills(owner):
+        return (await latest_growth(db_session, RUN, [owner])).get(owner, [])
+
+    await speak(db_session, 1, a, c, TEACH)
+    assert not await skills(c)
+    for i, state in enumerate(["candidate", "trial", "enabled"]):
+        await speak(db_session, 2 + i * 2, a, b, INVITE)
+        reply = await speak(db_session, 3 + i * 2, b, a, ACCEPT)
+        await record_social_growth(db_session, RUN, [reply])
+        skill = invite_skill(await skills(a))
+        assert skill["state"] == state and skill["attempts"] == skill["accepted"] == i + 1
+        assert skill["source_event_id"] == reply.id
+        assert (choose(b, growth=await skills(a)).message == INVITE) == (i > 0)
+    assert choose(c, growth=await skills(a), level="acquaintance").message == TEACH
+    await speak(db_session, 8, a, c, TEACH, visibility="private")
+    assert not await skills(c)
+    await speak(db_session, 9, a, c, TEACH)
+    pupil = invite_skill(await skills(c))
+    assert pupil["state"] == "trial" and pupil["attempts"] == 0
+    await speak(db_session, 10, c, b, INVITE)
+    await speak(db_session, 11, b, c, ACCEPT, cid="unrelated")
+    assert invite_skill(await skills(c)) == pupil
+    await speak(db_session, 12, b, c, DECLINE)
+    assert invite_skill(await skills(c))["state"] == "disabled"
+    assert not focus(await skills(c))
+    assert invite_skill(await skills(a)) == skill
+    monkeypatch.setattr(get_settings(), "agent_learning_enabled", False)
+    await speak(db_session, 13, a, b, INVITE)
+    await speak(db_session, 14, b, a, DECLINE)
+    assert invite_skill(await skills(a)) == skill

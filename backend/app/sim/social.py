@@ -2,6 +2,17 @@
 
 from app.sim.types import RuntimeWorldContext
 
+INVITE = "挺好的。要不要去广场散散步？"
+DECLINE = "这次我就不去了，改天再约吧。"
+ACCEPT = "好啊，咱们在喷泉旁边碰头吧。"
+TEACH = "约熟人散步时，可以直接说去哪儿，也给对方留个拒绝的余地。"
+INVITE_TOPIC = "invite_to_plaza"
+
+
+def invite_skill(rows):
+    return next((r for r in rows if r["kind"] == "skill" and r["topic"] == INVITE_TOPIC), None)
+
+
 WORK_ACCOUNT = "我在这里工作过，有需要可以问我。"
 WORK_RELAY = "听这里工作过的人说，有需要可以请他们帮忙。"
 VERIFY = "我还不确定，想先找当事人核实一下。"
