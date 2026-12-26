@@ -184,6 +184,10 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 
 打包使用 Win64 Development，依赖动态加载的生成资产和引擎基础几何体。输出到 `dist/UE-Demo/Windows/`。当前 Shipping 配置不包含快照与 Live 入口。替换模型、修改场景或更新程序后需重新打包，单独替换 JSON 不会更新已烘焙的模型。
 
+双击 `dist/UE-Demo/Windows/Launch.cmd` 打开图形启动器，可选离线演示、自由导演或 Live。Live 填写后端 API 根地址（默认 `http://127.0.0.1:18080/api`）和已有运行 UUID，连接参数不落盘。发行目录内有独立 Python、Tk、只读地图与桥接脚本，目标电脑无需安装开发环境。启动器可打开本机运行日志目录。
+
+可直接从完整目录运行，也可用 `Install.cmd` 安装到 `%LOCALAPPDATA%\Programs\TrumanWorld` 并添加开始菜单入口。同名目录或入口已存在时会停止，请先核对旧安装。安装不复制调试符号和 Saved。缺少 VC++ 运行库时先安装包中 Engine/Extras/Redist 下的 x64 运行库。分发前保留随包许可证并核对素材授权。
+
 以下命令按需单独运行。默认包路径可用 `--package` 指向另一份完整的 Windows 目录。
 
 ```powershell
@@ -199,6 +203,51 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe、Office、Clinic 和 Mall。固定镜头可以与 Live 配合，和导演、脚本互斥。Live 导演面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
 
 ## 本机性能对照
+
+### P2 多档负载与联调
+
+```powershell
+foreach ($count in 6,48,120) {
+    uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island --residents $count
+    if ($LASTEXITCODE) { throw "基准失败 $count" }
+}
+uv run --project backend --no-sync python tools/unreal/verify_rooms.py
+$backend = '../TrumanWorld-Agent/backend'
+uv run --project $backend --no-sync python tools/unreal/live_demo.py --backend-root $backend --duration 120 --verify-reconnect
+```
+
+只对可信的本地工作树使用 `--backend-root`。省略该参数时用当前仓库后端。联调脚本校验加载来源，使用临时 SQLite 和离线决策，模拟两次 503。检查断开、恢复与同请求号的 UE 消费确认。延长 `--duration` 可做持续运行检查，保留 events.jsonl 和 packaged.log。
+
+压力样例复用六套居民骨架与动画，按道路两侧分布，额外居民仅参与渲染。town.json 中 build_ms 为 UE 构建世界的耗时，lod_tiers 依次为近、中、远三档居民数。每次对照应固定机位、分辨率和显卡。纹理内存不等于进程总显存。
+
+| 日志 | 核对内容 |
+|---|---|
+| `TW_PCG_BLOCK`、`TW_PCG_STREETS` | 后街地块、铺装、花带数和布局散列 |
+| `TW_INTERIOR_LAYOUT`、`TW_ROOM_DETAIL` | 房宽、可达槽位、候位点和装饰组件注册数量。切出后保留房间资产引用、工位和可交互物 |
+| `TW_TOWN_LOAD`、`TW_RESIDENT_BUDGET` | 角色资源路径数、镜头距离分档。近景逐帧更新，中景约 30 Hz，远景约 10 Hz，48 人起远景关闭动态投影 |
+| `TW_TOWN_HEALTH` | 约每 10 秒记录进程驻留内存、纹理内存与角色资源路径数，检查预热后的长期趋势 |
+
+#### P2 实测
+
+RTX 4060 Laptop GPU，D3D12 SM5，UE 5.9 独立游戏进程，Island 日间固定镜头 1920 × 1080。每档预热 240 帧，采样 360 帧，所有居民均处于远景档。各档复用 12 条角色资源路径，纹理内存中位数均为 373.75 MiB。
+
+| 居民 | 帧时间中位数 / P95（ms） | GPU 中位数 / P95（ms） | 绘制调用中位数 | 运行 ID |
+|---:|---:|---:|---:|---|
+| 6 | 7.76 / 9.83 | 7.31 / 8.61 | 816 | `20261226T135643-170255Z` |
+| 48 | 8.00 / 10.00 | 7.51 / 8.84 | 1,277 | `20261226T135729-665324Z` |
+| 120 | 8.34 / 10.88 | 7.79 / 8.95 | 2,140 | `20261226T135812-217278Z` |
+
+首次 120 人采样 `20261226T133208-721446Z` 为 10.78 / 19.68 ms，绘制调用中位数 3,953。复测前调整了密集远景投影并重新导入材质。单次对照无法分离各自贡献，也不能推算 120 人实时仿真的开销。
+
+#### 本机 Win64 验收记录
+
+- UE 5.9 完整检查 `20261226T133727-189365Z` 通过 5 项引擎测试，两次回放最终状态一致。首次导入失败的日志保留在 `20261226T133251-531845Z`。基础导入需运行渲染器编译海面，Demo 增量导入仍使用 NullRHI。
+- 六房间并发 `2c707cd71ad64c868064f551f9700c58` 检查到每间 5 个候位点、无阻塞，切镜恢复咖啡馆 84 个和办公室 91 个装饰组件。60 秒脚本 `b4a325bbc9c94e1ba7c18e4f7bb34ad9` 完成 23 个节点，验证门口过渡与杯子归还。
+- 办公室三次独立启动 `fe991af4775a4512b3abcd79ec401ec4`、`ac116729fac74420b1884b2963ff7d82`、`21ab5684fbbf40fb86e682e7dc407185` 均出图，未复现 Morph 断言。开发包仍记录引擎 CsvProfilerToolset 注册警告。
+- 在本机中文带空格的临时用户目录中安装约 1.57 GiB，限制 PATH 后用随包 Python 和游戏程序成功截取商场。目标机仍需复测。
+- 跨工作树联调 `a49777c4c6e24361925ae05d5889204f` 用 6 人离线决策运行 120 秒，恢复后确认请求号，结束于 tick 11，无未解决阻塞。后端工作树在联调期间有未提交修改，结果只覆盖当次加载的代码。末次采样纹理内存 776.3 MiB，仍高于预热期，需延长观察。
+
+### 历次六人基线
 
 使用 RTX 4060 Laptop GPU、D3D12 SM5，在 UE 编辑器的独立游戏进程中运行 `uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island`。同一日间机位、1920 × 1080、六人、360 个采样帧。表中三次采样均通过海面颜色检查。重编水面材质后若首轮仍显示灰色，等待着色器编译完成后复测，保留失败截图。数据覆盖整批场景和光照变化，无法单独归因到某个资产。
 
