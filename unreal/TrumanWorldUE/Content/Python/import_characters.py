@@ -120,7 +120,7 @@ def build_lods(result):
     names = [str(n) for n in mesh.get_all_morph_target_names()]
     ue.log(f"TW_MORPHS {names}")
     if not {"Blink", "Smile", "Speak", "Surprise", "Frown", "Doubt"}.issubset(names):
-        raise RuntimeError("Missing Alice face morphs")
+        raise RuntimeError(f"Missing face morphs on {result['mesh']}")
     for slot in mesh.get_editor_property("materials"):
         material = slot.material_interface.get_base_material()
         material.set_editor_property("used_with_morph_targets", True)
@@ -150,7 +150,21 @@ def build_lods(result):
     result.update(vertices=vertices, morphs=names)
 
 
-if "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
+args = ue.SystemLibrary.get_command_line().split()
+if "-TWStudioCast" in args:
+    cast = {"alice": json.loads((OUT / "Alice-C/optimized/imported.json").read_text())}
+    for name in ("bob", "neighbor", "friend", "spouse", "truman"):
+        sample = OUT / "StudioCast" / name / "optimized"
+        if json.loads((sample / "manifest.json").read_text())["resident"] != name:
+            raise ValueError(name)
+        result = import_one("studio_" + name, sample)
+        if result["clips"].keys() != cast["alice"]["clips"].keys():
+            raise ValueError(name)
+        build_lods(result)
+        cast[name] = result
+        (sample / "imported.json").write_text(json.dumps(result, indent=2))
+    (OUT / "StudioCast/imported.json").write_text(json.dumps(cast, indent=2))
+elif "-TWAliceSample" in args:
     sample = OUT / "Alice-C/optimized"
     result = import_one("alice_c_v4", sample)
     build_lods(result)

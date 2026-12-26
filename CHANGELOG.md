@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- [微缩小镇精制居民](docs/references/characters/README.md) 新增五份四视图和 Studio 模型处理流程。UE 快照和实时观察可用 `--studio-cast` 预览六位精制角色。
 - 港湾商场、镇中公寓、广场钟楼有了独立外观。UE 全镇视图新增道路边缘、外围树带和补光。
 - 更新六位居民的轻量模型、服装、面部和待机姿势，新增 UE 街景与居民对照关卡。Alice 精细样板仍需显式启用。
 - [Alice 微缩小镇样板](docs/references/characters/alice/README.md) 提供三版概念图、C 版四视图与 Blender 动作映射脚本。在 UE 快照或实时模式使用 `--alice-sample` 可单独预览新角色。

@@ -588,7 +588,14 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         }
     if name in ("live","snapshot"):
         characters = json.loads((OUT / "characters.json").read_text(encoding="utf-8"))
-        if getattr(opts, "alice_sample", False):
+        if getattr(opts, "studio_cast", False):
+            studio = json.loads((OUT / "StudioCast/imported.json").read_text(encoding="utf-8"))
+            if studio.keys() != characters.keys() or any(
+                studio[k]["clips"].keys() != characters[k]["clips"].keys() for k in characters
+            ):
+                raise ValueError("Studio 居民或动作清单不匹配")
+            characters = studio
+        elif getattr(opts, "alice_sample", False):
             sample = json.loads((OUT / "Alice-C/optimized/imported.json").read_text(encoding="utf-8"))
             if set(sample["clips"]) != set(characters["alice"]["clips"]):
                 raise ValueError("Alice C 动作清单不匹配")
@@ -806,6 +813,7 @@ def main():
     parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
+    parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用六位 Studio 居民")
     parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")
     parser.add_argument("--portrait", action="store_true", help="live: 近景跟拍 Alice 样板")
     parser.add_argument(
@@ -841,6 +849,8 @@ def main():
             parser.error("登记候选需要 --task-id")
         if opts.task_id and (opts.references or opts.budget != 200):
             parser.error("登记已有任务与计划参数不可混用")
+    if opts.studio_cast and (opts.command not in ("snapshot", "live") or opts.alice_sample):
+        parser.error("--studio-cast 仅用于 snapshot/live，不能与 --alice-sample 同时使用")
     if opts.portrait and not (opts.film and opts.alice_sample):
         parser.error("--portrait 需要 --film 和 --alice-sample")
     if opts.film and (opts.command != "live" or not 1 <= opts.duration <= 60):

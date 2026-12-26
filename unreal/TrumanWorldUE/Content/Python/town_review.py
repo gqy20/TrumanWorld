@@ -9,27 +9,48 @@ from studio_preview import BASE, box, prop, spawn
 folder = Path(ue.Paths.project_saved_dir()).resolve() / "Automation"
 models = json.loads((folder / "models.json").read_text())
 cast = json.loads((folder / "characters.json").read_text())
-if "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
+studio = "-TWStudioCast" in ue.SystemLibrary.get_command_line().split()
+if studio:
+    cast = json.loads((folder / "StudioCast/imported.json").read_text())
+elif "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
     cast["alice"] = json.loads((folder / "Alice-C/optimized/imported.json").read_text())
 
 maps = ue.EditorLoadingAndSavingUtils
-for view in ("HarborStreet", "Residents"):
+views = (
+    ("StudioResidents", "StudioPortraitA", "StudioPortraitB")
+    if studio
+    else ("HarborStreet", "Residents")
+)
+for view in views:
     world = maps.new_blank_map(False)
     box(0, 0, -6, 3000, 3200, 12, "Sand")
     box(550, 0, 500, 12, 3200, 1200, "Sky")
-    if view == "Residents":
+    if view != "HarborStreet":
         box(195, 0, 330, 14, 2400, 680, "Pine")
-        for i, name in enumerate(("bob", "neighbor", "alice", "friend", "spouse", "truman")):
-            y = (i - 2.5) * 137
-            box(0, y, 3, 125, 125, 6, "Paper", True)
-            actor = spawn(ue.SkeletalMeshActor, 0, y, 6, 90)
+        names = ("bob", "neighbor", "alice", "friend", "spouse", "truman")
+        close = view.startswith("StudioPortrait")
+        if close:
+            names = names[:3] if view.endswith("A") else names[3:]
+        for i, name in enumerate(names):
+            y = (i - (len(names) - 1) / 2) * (106 if studio else 137)
+            size = 96 if studio else 125
+            box(0, y, 3, size, size, 6, "Paper", True)
+            actor = spawn(ue.SkeletalMeshActor, 0, y, 6, 90 + ((i - 1) * 11 if close else 0))
             component = actor.get_component_by_class(ue.SkeletalMeshComponent)
             component.set_skeletal_mesh_asset(ue.load_asset(cast[name]["mesh"]))
+            action = ("talk", "phone", "drink")[i] if close else "idle"
+            clip = ue.load_asset(cast[name]["clips"][action])
+            if not clip:
+                raise RuntimeError((name, action))
             component.override_animation_data(
-                ue.load_asset(cast[name]["clips"]["idle"]), True, True, 0, 1
+                clip, True, True, clip.get_play_length() * 0.55 if close else 0, 0 if close else 1
             )
         cam = spawn(ue.CameraActor, -1100, 0, 168, 0, -3)
-        fov = 43
+        fov = 16 if close else 33 if studio else 43
+        if close:
+            cam.set_actor_location_and_rotation(
+                ue.Vector(-1100, 0, 138), ue.Rotator(pitch=0), False, False
+            )
     else:
         box(-192, 0, 1, 156, 3200, 2, "Slate")
         for y in range(-1400, 1401, 100):

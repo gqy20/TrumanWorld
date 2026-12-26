@@ -10,6 +10,14 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_studio_cast_rejects_mixed_modes(self):
+        for args in (["snapshot", "--alice-sample"], ["build"]):
+            with patch.object(sys, "argv", ["ue.py", *args, "--studio-cast"]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    ue.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("--studio-cast", sys.stderr.write.call_args.args[0])
+
     def test_portrait_requires_film_and_alice(self):
         with patch.object(sys, "argv", ["ue.py", "live", "--portrait"]), patch("sys.stderr"):
             with self.assertRaises(SystemExit) as error:

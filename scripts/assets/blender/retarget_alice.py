@@ -1,4 +1,4 @@
-"""Bake the original resident clips onto the Studio UE5 Alice C sample in Blender 5.2."""
+"""Bake resident clips onto the Studio UE5 cast in Blender 5.2."""
 
 import json
 import math
@@ -7,10 +7,21 @@ from pathlib import Path
 
 import bpy
 import bmesh
-from mathutils import Euler, Quaternion, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_character as source  # noqa: E402
+
+# Measured on the normalized 1.70 m Studio exports: eye height, half spacing,
+# mouth height and depth, wrist X at ear, target stature.
+LANDMARKS = {
+    "alice": (1.409, 0.061, 1.337, -0.215, -0.191, 1.70),
+    "bob": (1.468, 0.051, 1.371, -0.143, -0.169, 1.76),
+    "friend": (1.479, 0.054, 1.400, -0.133, -0.182, 1.84),
+    "neighbor": (1.411, 0.060, 1.325, -0.230, -0.194, 1.66),
+    "spouse": (1.457, 0.060, 1.369, -0.188, -0.182, 1.72),
+    "truman": (1.504, 0.048, 1.425, -0.131, -0.165, 1.80),
+}
 
 
 def ramp(v, lo, hi):
@@ -113,10 +124,21 @@ def grasp(rig, name, frame):
     )
     # Solve elbow on a fixed outward pole in armature space.
     start = upper.bone.head_local
+    if resident != "alice":
+        if name == "drink":
+            wrist.y += mouth_y + 0.215
+            wrist.z += mouth_z - 1.337
+        else:
+            wrist = Vector((ear_x, mouth_y + 0.118, eye_z - 0.167))
+        wrist *= height / 1.7
     offset = wrist - start
     a = (lower.bone.head_local - start).length
     b = (hand.bone.head_local - lower.bone.head_local).length
     d = offset.length
+    if resident != "alice" and d >= a + b:
+        wrist = start + offset.normalized() * (a + b - 0.003)
+        offset = wrist - start
+        d = offset.length
     assert abs(a - b) < d < a + b
     axis = offset.normalized()
     pole = Vector((-0.65, -0.42, -1))
@@ -183,7 +205,7 @@ def optimize(body, rig):
     left, right = (body.vertex_groups["thigh_" + s] for s in "lr")
     for v in body.data.vertices:
         x, y, z = v.co
-        if 0.62 < z < 0.91 and abs(x) < 0.085 and y < -0.155:
+        if resident == "alice" and 0.62 < z < 0.91 and abs(x) < 0.085 and y < -0.155:
             total = sum(g.weight for g in v.groups if g.group in (left.index, right.index))
             if total:
                 w = ramp(x, -0.085, 0.085)
@@ -200,11 +222,16 @@ def optimize(body, rig):
     raise_brow, frown, doubt = [
         body.shape_key_add(name=k, from_mix=False) for k in ("Surprise", "Frown", "Doubt")
     ]
-    # Landmark coordinates are specific to the 170 cm Alice C export.
+    # Map each face onto the original eye and mouth falloff bands.
     for v in body.data.vertices:
         x, y, z = v.co
-        if y > -0.115 or not 1.29 < z < 1.49:
+        if (
+            y > (-0.115 if resident == "alice" else mouth_y + 0.088)
+            or not mouth_z - 0.047 < z < eye_z + 0.081
+        ):
             continue
+        x *= 0.061 / eye_x
+        z = 1.337 + (z - mouth_z) * 0.072 / (eye_z - mouth_z)
         eye = (
             ramp(abs(abs(x) - 0.061), 0.052, 0.034) * ramp(z, 1.452, 1.435) * ramp(z, 1.364, 1.384)
         )
@@ -296,12 +323,16 @@ def motion_poses():
 
 source.require_blender_version()
 folder = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
+resident = folder.name if folder.name in LANDMARKS else "alice"
+eye_z, eye_x, mouth_z, mouth_y, ear_x, height = LANDMARKS[resident]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 source.reset_scene()
 reference = source.build_armature("reference")
 axes = {b.name: b.matrix_local.to_quaternion() for b in reference.data.bones}
 bpy.data.objects.remove(reference, do_unlink=True)
-bpy.ops.import_scene.gltf(filepath=str(folder / "Alice-UE5.glb"))
+bpy.ops.import_scene.gltf(
+    filepath=str(folder / ("Alice-UE5.glb" if resident == "alice" else "rig.glb"))
+)
 (rig,) = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
 (mesh,) = [o for o in rig.children if o.type == "MESH"]
 for o in list(bpy.context.scene.objects):
@@ -321,7 +352,8 @@ for o in (rig, mesh):
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 bpy.context.view_layer.update()
-assert abs(mesh.dimensions.z - 1.7) < 0.01 and len(rig.data.bones) == 66
+joint_count = len(rig.data.bones)
+assert abs(mesh.dimensions.z - 1.7) < 0.01 and 64 <= joint_count <= 66
 assert (
     mesh.dimensions.x > mesh.dimensions.y
     and rig.data.bones["ball_l"].head_local.y < rig.data.bones["foot_l"].head_local.y
@@ -329,6 +361,11 @@ assert (
 folder = folder / "optimized"
 folder.mkdir(exist_ok=True)
 optimize(mesh, rig)
+if height != 1.7:
+    scale = Matrix.Scale(height / 1.7, 4)
+    mesh.data.transform(scale, shape_keys=True)
+    rig.data.transform(scale)
+    bpy.context.view_layer.update()
 mapping = {"pelvis": "pelvis", "spine": "spine_01", "head": "head"}
 for old, new in [
     ("upper_arm", "upperarm"),
@@ -398,7 +435,7 @@ for bone in rig.pose.bones:
 bpy.context.scene.frame_set(1)
 bpy.context.scene.frame_end = 48
 bpy.ops.file.pack_all()
-bpy.ops.wm.save_as_mainfile(filepath=str(folder / "Alice-animated.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=str(folder / (resident.capitalize() + "-animated.blend")))
 source.export_glb(folder / "character.glb", morphs=True)
 with (folder / "character.glb").open("rb") as stream:
     assert stream.read(4) == b"glTF"
@@ -406,11 +443,14 @@ with (folder / "character.glb").open("rb") as stream:
     size = int.from_bytes(stream.read(4), "little")
     assert stream.read(4) == b"JSON"
     exported = json.loads(stream.read(size))
-    assert len(exported["animations"]) == 18 and len(exported["skins"][0]["joints"]) == 68
+    assert (
+        len(exported["animations"]) == 18 and len(exported["skins"][0]["joints"]) == joint_count + 2
+    )
     assert exported["meshes"][0]["weights"] == [0] * 6
 (folder / "manifest.json").write_text(
     json.dumps(
         {
+            "resident": resident,
             "animations": source.ANIMATIONS,
             "stats": {
                 "bones": len(rig.data.bones),
@@ -420,4 +460,4 @@ with (folder / "character.glb").open("rb") as stream:
         }
     )
 )
-print("TW_ALICE_BAKED", len(bpy.data.actions), mesh.dimensions[:])
+print("TW_STUDIO_BAKED", resident, len(bpy.data.actions), mesh.dimensions[:])
