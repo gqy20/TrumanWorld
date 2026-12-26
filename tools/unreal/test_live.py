@@ -92,6 +92,8 @@ class LiveTest(LiveFixture):
         cafe.update(power_outage=True, closed_by_director=True)
         frame = self.poll()
         self.assertTrue(frame["cafe_blackout"] and frame["cafe_closed"])
+        place = next(i for i in frame["items"] if i["id"] == cafe["id"])
+        self.assertTrue(place["power_outage"] and place["closed_by_director"])
         cafe.update(power_outage=False)
         self.assertFalse(self.poll()["cafe_blackout"])
 
@@ -211,6 +213,7 @@ class LiveTest(LiveFixture):
         self.assertTrue(rows[a["id"]]["jogging"])
         self.assertEqual(rows[a["id"]]["walk_clip"], "fast")
         self.assertEqual(rows[a["id"]]["location_id"], "fixture-office")
+        self.assertEqual(rows[a["id"]]["current_location_id"], a["current_location_id"])
         self.assertEqual(rows[a["id"]]["intent"], "move")
         self.assertEqual(rows[a["id"]]["interaction_id"], "trip")
         self.assertEqual(rows[b["id"]]["interaction"], "")

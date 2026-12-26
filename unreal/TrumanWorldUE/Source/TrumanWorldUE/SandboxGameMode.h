@@ -22,6 +22,26 @@ class ASandboxGameMode : public AGameModeBase
 {
     GENERATED_BODY()
 
+    struct FPublicResident
+    {
+        FString Name, Occupation, LocationId, Action;
+    };
+    struct FPublicPlace
+    {
+        FString Name, Asset;
+        bool bClosed = false;
+        bool bPowerOutage = false;
+    };
+    struct FPublicSpeech
+    {
+        FString ActorId, TargetId, Message;
+        int32 Tick = 0;
+    };
+    TMap<FString, FPublicResident> PublicResidents;
+    TMap<FString, FPublicPlace> PublicPlaces;
+    TArray<FPublicSpeech> PublicSpeech;
+    void UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene);
+
     struct FWorldAgentState
     {
         FVector Position = FVector::ZeroVector;

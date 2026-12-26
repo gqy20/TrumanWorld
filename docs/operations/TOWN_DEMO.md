@@ -208,13 +208,22 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 | 操作 | 效果 |
 |---|---|
-| 点击居民或右下角「居民」列表 | 跟随目标，Tab 切换到下一位 |
-| 全景中点击建筑标记或选择「地点」 | 查看六处室内，或定位钟楼广场。用全景返回 |
+| 点击居民或右下角「居民」列表 | 跟随目标并打开人物卡，Tab 切换到下一位。点所在地点或近期对话对象可以跳转 |
+| 全景中点击建筑标记或选择「地点」 | 查看六处室内或定位广场。面板显示临时关闭、停电与在场居民，点姓名可跟拍 |
+| 右上角或地点面板「导演工作台」 | 选择目标地点、临时关闭或区域停电，持续 1、2 或 4 个模拟步。核对后再确认提交 |
 | 室外右键拖动、中键拖动、滚轮 | 旋转、平移、缩放。拖动进入自由镜头 |
 | 1 到 8 或底栏 | 全景、自由、跟随、特写、对话、室内、街景、自动 |
 | H | 隐藏或恢复界面 |
 
-在仓库根目录用 `uv run --project backend --frozen python tools/unreal/ue.py snapshot --studio-cast --director-check` 进行编辑器离屏检查。使用默认全镇样例，模拟 UMG 鼠标输入，核对跟随、切换咖啡馆、返回全景及自由镜头。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`。打包版可用 `launch --director --capture` 保留界面截图。
+人物卡按居民 ID 展示公开姓名、职业、当前位置、动作和最近两条相关公开对话。移动目标不算在场，缺失位置显示未知。地点卡按同一地点 ID 统计在场人数，最多列出六人。旧版快照缺少公开资料时需重新生成场景才能补齐。
+
+只有 `tools/unreal/LiveDemo.cmd` 启动的临时世界允许从 UE 提交。离线快照、普通 `launch --run-id` 和断线时只读。一次只等待一条指令，超时或结果未知时请核对地点状态，系统不会自动重试。已受理仅代表后端排队，观察地点卡或工作台上方的实时状态确认变化。
+
+在仓库根目录用 `uv run --project backend --frozen python tools/unreal/ue.py snapshot --studio-cast --director-check` 进行编辑器离屏检查。模拟 UMG 鼠标输入，核对跟随、咖啡馆、自由镜头和离线只读。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`、`Workbench.png`。
+
+更新 Win64 Development 游戏程序后运行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 45 --verify-workbench`。在临时世界内自动点击工作台并提交咖啡馆关闭两步。用请求 ID 对照 `TW_ORDER_SENT`、`director.receipt` 和 `TW_ORDER_RESULT`，再以 `director.observed` 的帧 ID 对照 `live.acknowledged`，检查 `TW_WORKBENCH_CHECK_OK` 和 `Closed.png`。单独运行断线测试，避免故障注入干扰干预验证。
+
+本机 P3.3 复验记录：编辑器 1600 × 900 使用 `p33b`，完成 Alice → 街角咖啡馆 → Alice 的点击检查和离线只读检查。Win64 Development 1920 × 1080 使用 `ad563357238a44b5915a3a40f4ce834e`，第 1 步提交咖啡馆关闭两步，第 2 步确认地点已关闭。截图为运行目录的 `Closed.png`。本地更新了程序、快照与 Python 桥接，沿用已烘焙资源。
 
 本机 P3.1 / P3.2 复验记录：编辑器 960 × 540 使用 `20261226T163325-033008Z`，1600 × 900 使用 `p3-desk02`。Win64 Development 1920 × 1080 导演截图为 `1a9d8473c06146c0bb49f75ea5d6c1b8`。这些是本地运行 ID，截图不入库。自动化调用 UMG 事件处理器，实体鼠标、触控和不同系统缩放比例仍需单独验收。
 

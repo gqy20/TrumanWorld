@@ -159,6 +159,43 @@ def add_cafe(scene, snapshot, world, characters, meshes):
     scene["cafe"] = dict(meshes=meshes, slots=list(slots.values()), entrance=zones["cafe.entrance"])
 
 
+def public_label(value, limit=40):
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())[:limit]
+    return text if text.isprintable() else ""
+
+
+def public_speech(snapshot, agents):
+    """Keep public turns across conversations independently of the active camera story."""
+    turns = {}
+    for event in snapshot.get("recent_events", []):
+        if event.get("event_type") != "speech":
+            continue
+        key, tick = event.get("id"), event.get("tick_no")
+        actor, target = event.get("actor_agent_id"), event.get("target_agent_id")
+        payload = event.get("payload")
+        if (
+            not isinstance(key, str)
+            or not key
+            or key in turns
+            or type(tick) is not int
+            or not 0 <= tick <= snapshot["tick"]
+            or not isinstance(actor, str)
+            or actor not in agents
+            or not isinstance(payload, dict)
+        ):
+            continue
+        if text := public_label(payload.get("message"), 160):
+            turns[key] = dict(
+                actor_id=actor,
+                target_id=target if isinstance(target, str) and target in agents else "",
+                message=text,
+                tick=tick,
+            )
+    return sorted(turns.values(), key=lambda row: row["tick"], reverse=True)[:32]
+
+
 def project(snapshot, world, models, characters, cafe_models=None, *, allow_empty=False):
     tick = snapshot["tick"]
     if type(tick) is not int or tick < 0:
@@ -190,6 +227,9 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
             dict(
                 id=key,
                 kind="place",
+                name=public_label(loc.get("name")),
+                closed_by_director=loc.get("closed_by_director") is True,
+                power_outage=loc.get("power_outage") is True,
                 interior=cafe_models is not None and place["type"] == "cafe",
                 asset=asset,
                 mesh=models[asset],
@@ -219,10 +259,16 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         facing = a.get("facing_radians", 0)
         if type(facing) not in (int, float) or not math.isfinite(facing) or abs(facing) > 1000:
             raise ValueError(f"{key}: 无效朝向")
+        current = a.get("current_location_id")
         items.append(
             dict(
                 id=key,
                 kind="agent",
+                name=public_label(a.get("name")),
+                occupation=public_label(a.get("occupation")),
+                current_location_id=(
+                    current if isinstance(current, str) and current in locations else ""
+                ),
                 asset=config,
                 mesh=info["mesh"],
                 position=pos,
@@ -247,6 +293,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         map_id=world["map_id"],
         map_content_hash=world["content_hash"],
         items=items,
+        public_speech=public_speech(snapshot, agents),
         roads=roads,
     )
     if cafe_models is None and "park.old-oak" in models:

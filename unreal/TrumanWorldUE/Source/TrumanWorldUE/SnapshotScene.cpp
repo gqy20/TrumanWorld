@@ -254,6 +254,69 @@ bool ASandboxGameMode::ReadScene(const FString &RelativePath, TSharedPtr<FJsonOb
     return true;
 }
 
+void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
+{
+    PublicResidents.Reset();
+    PublicPlaces.Reset();
+    PublicSpeech.Reset();
+    auto Label = [](const FRow &Row, const TCHAR *Key, int32 Max = 128) {
+        FString Text;
+        if (!Row->TryGetStringField(Key, Text) || Text.Len() > Max || Text.Contains(TEXT("\n")) ||
+            Text.Contains(TEXT("\r")))
+            return FString();
+        return Text;
+    };
+    for (const auto &Value : Scene->GetArrayField(TEXT("items")))
+    {
+        const FRow Row = Value->AsObject();
+        if (!Row)
+            continue;
+        const FString Id = Row->GetStringField(TEXT("id"));
+        const FString Kind = Row->GetStringField(TEXT("kind"));
+        if (Kind == TEXT("agent"))
+        {
+            auto &Person = PublicResidents.Add(Id);
+            Person.Name = Label(Row, TEXT("name"));
+            Person.Occupation = Label(Row, TEXT("occupation"));
+            Person.LocationId = Label(Row, TEXT("current_location_id"), 320);
+            Person.Action = Label(Row, TEXT("action"));
+        }
+        else if (Kind == TEXT("place"))
+        {
+            auto &Place = PublicPlaces.Add(Id);
+            Place.Name = Label(Row, TEXT("name"));
+            Place.Asset = Label(Row, TEXT("asset"));
+            Row->TryGetBoolField(TEXT("closed_by_director"), Place.bClosed);
+            Row->TryGetBoolField(TEXT("power_outage"), Place.bPowerOutage);
+        }
+    }
+    for (auto &Pair : PublicResidents)
+        if (!PublicPlaces.Contains(Pair.Value.LocationId))
+            Pair.Value.LocationId.Reset();
+
+    const TArray<TSharedPtr<FJsonValue>> *Turns;
+    if (!Scene->TryGetArrayField(TEXT("public_speech"), Turns) || Turns->Num() > 32)
+        return;
+    const int32 Tick = Scene->GetIntegerField(TEXT("tick"));
+    for (const auto &Value : *Turns)
+    {
+        const FRow *Row;
+        double At;
+        if (!Value->TryGetObject(Row) || !(*Row)->TryGetNumberField(TEXT("tick"), At) ||
+            !(At >= 0 && At <= Tick) || At != int32(At))
+            continue;
+        FPublicSpeech Turn;
+        Turn.Tick = int32(At);
+        Turn.ActorId = Label(*Row, TEXT("actor_id"), 320);
+        Turn.TargetId = Label(*Row, TEXT("target_id"), 320);
+        Turn.Message = Label(*Row, TEXT("message"), 320);
+        if (!PublicResidents.Contains(Turn.TargetId))
+            Turn.TargetId.Reset();
+        if (PublicResidents.Contains(Turn.ActorId) && !Turn.Message.IsEmpty())
+            PublicSpeech.Add(MoveTemp(Turn));
+    }
+}
+
 bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                                   TMap<FString, ASkeletalMeshActor *> &OutAgents)
 {
@@ -994,6 +1057,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Fill->GetLightComponent()->SetIntensity(1.6f);
         }
     }
+    if (Town && !CafeDefinition && !Data->HasField(TEXT("live_version")))
+        UpdatePublicDetails(Data);
     if (Town && !CafeDefinition && (!InitInteriors(Data, Camera) || !InitDirector(Data, Camera, OutAgents)))
         return false;
     if (Town && !CafeDefinition)
@@ -1563,6 +1628,7 @@ bool ASandboxGameMode::ConsumeLive()
     }
     SetTownHour(Hour);
     LiveTick = Tick;
+    UpdatePublicDetails(Data);
     if (auto *Player = GetWorld()->GetFirstPlayerController())
         if (auto *Director = Player->GetHUD<ATownDirector>())
             Director->ApplyLiveFrame(Data);

@@ -6,7 +6,7 @@ from snapshot import FIXTURE, MAP, VISUALS, add_layout, centimeters, project, to
 
 class SnapshotTest(unittest.TestCase):
     def setUp(self):
-        self.source = json.loads(FIXTURE.read_text())
+        self.source = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.map = json.loads(MAP.read_text(encoding="utf-8"))
         self.characters = {
             a["config_id"]: {
@@ -18,6 +18,45 @@ class SnapshotTest(unittest.TestCase):
 
     def plan(self):
         return project(self.source, self.map, {v: v for v in VISUALS.values()}, self.characters)
+
+    def test_public_identity_is_independent_of_rig_and_destination(self):
+        agent = self.source["agents"][0]
+        agent.update(
+            name="另一个居民", occupation="咖啡师", current_location_id=None,
+            movement=dict(state="in_transit", to_location_id="fixture-office"),
+            private_memory="never-render", trust_score=42,
+        )
+        scene = self.plan()
+        rows = {i["id"]: i for i in scene["items"]}
+        resident = rows[agent["id"]]
+        self.assertEqual((resident["name"], resident["occupation"]), ("另一个居民", "咖啡师"))
+        self.assertEqual(resident["current_location_id"], "")
+        self.assertEqual(rows["fixture-office"]["name"], "港务办公室")
+        self.assertNotIn("never-render", str(scene))
+        self.assertNotIn("trust_score", str(scene))
+        del agent["name"], agent["occupation"]
+        agent["current_location_id"] = "another-run-office"
+        legacy = next(i for i in self.plan()["items"] if i["id"] == agent["id"])
+        self.assertFalse(legacy["name"] or legacy["occupation"] or legacy["current_location_id"])
+
+    def test_public_speech_is_scoped_sorted_deduplicated_and_bounded(self):
+        speaker, listener = [row["id"] for row in self.source["agents"][:2]]
+        speech = dict(
+            id="one", event_type="speech", tick_no=1, actor_agent_id=speaker,
+            target_agent_id=listener, payload={"message": "  早上\n好 ", "memory": "private"},
+        )
+        self.source.update(tick=2, recent_events=[
+            speech, speech, speech | dict(id="future", tick_no=3),
+            speech | dict(id="unknown", actor_agent_id="foreign"),
+            speech | dict(id="second", tick_no=2, target_agent_id="foreign"),
+            speech | dict(id="secret", event_type="reflection"),
+        ])
+        self.assertEqual(self.plan()["public_speech"], [
+            dict(actor_id=speaker, target_id="", message="早上 好", tick=2),
+            dict(actor_id=speaker, target_id=listener, message="早上 好", tick=1),
+        ])
+        self.source["recent_events"] = [speech | dict(id=str(i)) for i in range(40)]
+        self.assertEqual(len(self.plan()["public_speech"]), 32)
 
     def test_axes_and_overlap(self):
         self.assertEqual(centimeters([1, 2, 3]), [-300, 100, 200])

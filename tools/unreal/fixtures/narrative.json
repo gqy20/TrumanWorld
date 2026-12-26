@@ -185,36 +185,45 @@
   "locations": [
     {
       "id": "fixture-plaza",
+      "name": "小镇广场",
       "location_type": "plaza"
     },
     {
       "id": "fixture-hospital",
+      "name": "海湾医院",
       "location_type": "hospital"
     },
     {
       "id": "fixture-apartment",
+      "name": "海滨公寓",
       "location_type": "home"
     },
     {
       "id": "fixture-office",
+      "name": "港务办公室",
       "location_type": "office"
     },
     {
       "id": "fixture-mall",
+      "name": "港湾商场",
       "location_type": "shop"
     },
     {
       "id": "fixture-cafe",
+      "name": "街角咖啡馆",
       "location_type": "cafe"
     },
     {
       "id": "fixture-bachelor-apt",
+      "name": "镇中公寓",
       "location_type": "home"
     }
   ],
   "agents": [
     {
       "id": "fixture-alice",
+      "name": "Alice",
+      "occupation": "咖啡师",
       "visual_asset_id": "narrative_world/alice",
       "config_id": "alice",
       "position_meters": [
@@ -229,6 +238,8 @@
     },
     {
       "id": "fixture-bob",
+      "name": "Bob",
+      "occupation": "居民",
       "visual_asset_id": "narrative_world/bob",
       "config_id": "bob",
       "position_meters": [
@@ -243,6 +254,8 @@
     },
     {
       "id": "fixture-neighbor",
+      "name": "Lauren",
+      "occupation": "常客",
       "visual_asset_id": "narrative_world/neighbor",
       "config_id": "neighbor",
       "position_meters": [
@@ -257,6 +270,8 @@
     },
     {
       "id": "fixture-friend",
+      "name": "Marlon",
+      "occupation": "办公室同事",
       "visual_asset_id": "narrative_world/friend",
       "config_id": "friend",
       "position_meters": [
@@ -271,6 +286,8 @@
     },
     {
       "id": "fixture-spouse",
+      "name": "Meryl",
+      "occupation": "医院职员",
       "visual_asset_id": "narrative_world/spouse",
       "config_id": "spouse",
       "position_meters": [
@@ -285,6 +302,8 @@
     },
     {
       "id": "fixture-truman",
+      "name": "Truman",
+      "occupation": "保险文员",
       "visual_asset_id": "narrative_world/truman",
       "config_id": "truman",
       "position_meters": [

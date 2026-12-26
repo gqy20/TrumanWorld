@@ -47,6 +47,16 @@ FString Label(const FString &Value)
 }
 } // namespace
 
+FString UDirectorDesk::LocationId() const
+{
+    const auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
+    if (D && D->Town.IsValid())
+        for (const auto &Pair : D->Town->PublicPlaces)
+            if (Pair.Value.Asset == DeskPlaces[SelectedRoom].Asset)
+                return Pair.Key;
+    return {};
+}
+
 const UDirectorDesk::FTarget *UDirectorDesk::Hit(const FVector2D &Point) const
 {
     for (int32 I = Targets.Num() - 1; I >= 0; --I)
@@ -123,6 +133,17 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         return P.X > 0 && P.X < W && P.Y > 0 && P.Y < H;
     };
     const bool Live = Town->LiveTick >= 0;
+    auto DisplayName = [&](const FString &Id) -> FString {
+        const auto *Profile = Town->PublicResidents.Find(Id);
+        return Profile && !Profile->Name.IsEmpty() ? Profile->Name : FString(TEXT("未具名居民"));
+    };
+    auto PlaceName = [&](int32 Index) -> FString {
+        const auto &Site = DeskPlaces[Index];
+        for (const auto &Pair : Town->PublicPlaces)
+            if (Pair.Value.Asset == Site.Asset && !Pair.Value.Name.IsEmpty())
+                return Pair.Value.Name;
+        return Site.Title;
+    };
     const FString Room = Town->ActiveInterior();
     const bool Wide = Room.IsEmpty() && (D->Mode == 1 || D->Mode == 2 || D->Mode == 7);
     if (Wide)
@@ -138,7 +159,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
             if (Hover || Panel == EAction::Places)
             {
                 Box(P.X - 49, P.Y - 33, 98, 26, Gold, true);
-                Text(P.X - 49, P.Y - 33, 98, 26, Place.Title, Ink, 10, true);
+                Text(P.X - 49, P.Y - 33, 98, 26, PlaceName(I), Ink, 10, true);
             }
             Box(P.X - 4, P.Y - 4, 8, 8, Gold, true);
         }
@@ -159,7 +180,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         if (Hover || Current)
         {
             Box(Head.X - 41, Head.Y - 34, 82, 24, Gold, true);
-            Text(Head.X - 41, Head.Y - 34, 82, 24, Label(D->CastList[I].Name), Ink, 10, true);
+            Text(Head.X - 41, Head.Y - 34, 82, 24, DisplayName(D->CastList[I].Id), Ink, 10, true);
         }
         else if (Wide && D->CastList.Num() <= 12)
             Box(Head.X - 3, Head.Y - 7, 6, 6, Mint, true);
@@ -182,6 +203,8 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
               : FString::Printf(TEXT("%d 位居民"), D->CastList.Num()),
          Muted, 11, true);
     Card(W - 137, 16, 119, 42);
+    Card(W - 269, 16, 124, 42);
+    Button(W - 264, 21, 114, 32, TEXT("导演工作台"), EAction::Workbench, Panel == EAction::Workbench);
     Button(W - 132, 21, 109, 32, TEXT("操作指南  ?"), EAction::Help, Panel == EAction::Help);
     const float Y = H - 65, X = W / 2 - 241;
     Card(X, Y, 482, 47);
@@ -202,13 +225,18 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         else if (D->CastList.IsValidIndex(D->Selected))
         {
             const auto &R = D->CastList[D->Selected];
-            Rows.Add(Label(R.Name) + TEXT("   /   ") + Label(R.Action));
+            Rows.Add(DisplayName(R.Id) + TEXT("   /   ") + Label(R.Action));
             Rows.Add(Live ? TEXT("暂无公开动态") : TEXT("快照仅供观察，世界未推进"));
         }
         for (int32 I = 0; I < 3 && I < Rows.Num(); ++I)
             Text(32, NY + 42 + 24 * I, 225, 23, Rows[FMath::Max(0, Rows.Num() - 3) + I], I ? Muted : White, 10);
     }
-    if (Panel != EAction::Close)
+#include "DirectorDetails.inl"
+    if (Panel == EAction::Workbench)
+    {
+#include "DirectorWorkbench.inl"
+    }
+    else if (Panel != EAction::Close)
     {
         const float L = W - 278, Top = 76;
         const bool People = Panel == EAction::People, Help = Panel == EAction::Help;
@@ -245,7 +273,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
                 Box(L + 11, Row, 238, 42, Hover ? Gold : FLinearColor(1, .80f, .35f));
             Box(L + 20, Row + 7, 28, 28, Teal, true);
             Text(L + 20, Row + 7, 28, 28, FString::FromInt(Index + 1), Gold, 10, true);
-            Text(L + 57, Row, 107, 42, People ? Label(D->CastList[Index].Name) : FString(DeskPlaces[Index].Title),
+            Text(L + 57, Row, 107, 42, People ? DisplayName(Id) : PlaceName(Index),
                  Ink, 12);
             Text(L + 166, Row, 74, 42,
                  People ? Label(D->CastList[Index].Action)
@@ -270,15 +298,22 @@ void UDirectorDesk::Activate(const FTarget &Target)
     auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
     if (!D || !D->Town.IsValid())
         return;
+    if (Target.Action != EAction::Submit && Target.Action != EAction::Review &&
+        Target.Action != EAction::Block && Target.Action != EAction::News)
+        bReview = false;
     switch (Target.Action)
     {
     case EAction::Lens:
         D->SelectMode(Target.Index);
         break;
     case EAction::Room: {
+        if (Target.Index < 0 || Target.Index >= UE_ARRAY_COUNT(DeskPlaces))
+            break;
         const auto &Place = DeskPlaces[Target.Index];
         if (!D->PlaceTargets.Contains(Place.Asset))
             break;
+        Panel = EAction::Room;
+        SelectedRoom = Target.Index;
         if (*Place.Room)
         {
             if (D->Town->ShowInterior(Place.Room))
@@ -298,10 +333,29 @@ void UDirectorDesk::Activate(const FTarget &Target)
         if (Index != INDEX_NONE)
         {
             D->Selected = Index;
+            SelectedId = Target.Id;
+            Panel = EAction::Resident;
             D->SelectMode(3);
         }
         break;
     }
+    case EAction::Destination:
+        SelectedRoom = (SelectedRoom + UE_ARRAY_COUNT(DeskPlaces) + Target.Index) % UE_ARRAY_COUNT(DeskPlaces);
+        break;
+    case EAction::Intervention:
+        bOutage = Target.Index == 1;
+        break;
+    case EAction::Duration:
+        DurationTicks = Target.Index;
+        break;
+    case EAction::Review:
+        bReview = !bReview && CanSubmit();
+        ReviewLocation = bReview ? LocationId() : FString();
+        break;
+    case EAction::Submit:
+        Submit();
+        break;
+    case EAction::Workbench:
     case EAction::People:
     case EAction::Places:
     case EAction::Help:

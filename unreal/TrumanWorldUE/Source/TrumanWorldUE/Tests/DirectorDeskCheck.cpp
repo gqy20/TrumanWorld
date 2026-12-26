@@ -70,7 +70,8 @@ void UDirectorDesk::CheckControls()
                         Ok = Click(EAction::People) && Panel == EAction::People && D->Mode == 1;
                         break;
                     case 2:
-                        Ok = Click(EAction::Resident) && D->Mode == 3 && D->Selected == 0;
+                        Ok = Click(EAction::Resident) && D->Mode == 3 && D->Selected == 0 &&
+                             Panel == EAction::Resident && SelectedId == D->CastList[0].Id;
                         break;
                     case 3:
                         Capture(TEXT("Follow.png"));
@@ -79,7 +80,8 @@ void UDirectorDesk::CheckControls()
                         Ok = Click(EAction::Places) && Panel == EAction::Places;
                         break;
                     case 5:
-                        Ok = Click(EAction::Room) && D->Town->ActiveInterior() == TEXT("Cafe");
+                        Ok = Click(EAction::Room) && D->Town->ActiveInterior() == TEXT("Cafe") &&
+                             Panel == EAction::Room && SelectedRoom == 0;
                         break;
                     case 6:
                         Capture(TEXT("Cafe.png"));
@@ -106,6 +108,34 @@ void UDirectorDesk::CheckControls()
                         Ok = Click(EAction::Resident) && D->Mode == 3;
                         break;
                     case 11:
+                        Ok = Click(EAction::Workbench) && Panel == EAction::Workbench;
+                        break;
+                    case 12:
+                        Ok = !CanSubmit() && !Click(EAction::Review) && !Click(EAction::Submit) &&
+                             Click(EAction::Destination, -1) && SelectedRoom == 6 &&
+                             Click(EAction::Destination, 1) && SelectedRoom == 0 &&
+                             Click(EAction::Duration, 4) && DurationTicks == 4 &&
+                             Click(EAction::Intervention, 1) && bOutage;
+                        break;
+                    case 13:
+                        Capture(TEXT("Workbench.png"));
+                        break;
+                    case 14:
+                        Ok = Click(EAction::Close) && Click(EAction::People);
+                        break;
+                    case 15:
+                        Ok = Click(EAction::Resident);
+                        break;
+                    case 16:
+                        if (SelectedId == TEXT("fixture-alice"))
+                            Ok = Click(EAction::Room) && LocationId() == TEXT("fixture-cafe");
+                        break;
+                    case 17:
+                        if (SelectedId == TEXT("fixture-alice"))
+                            Ok = Panel == EAction::Room && Click(EAction::Resident) &&
+                                 Panel == EAction::Resident && SelectedId == TEXT("fixture-alice");
+                        break;
+                    case 18:
                         UE_LOG(LogTemp, Display, TEXT("TW_DESK_CHECK_OK"));
                         FGenericPlatformMisc::RequestExit(false);
                         return;

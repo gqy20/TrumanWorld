@@ -1,4 +1,4 @@
-"""Read-only HTTP bridge. UE acknowledges a scene by consuming live.json."""
+"""HTTP world reader with optional isolated demo controls. UE consumes live.json."""
 
 import http.client
 import json
@@ -186,8 +186,7 @@ def story(data, previous=()):
             if isinstance(trip, str) and trip:
                 travelers.setdefault(trip, set()).add(event.get("actor_agent_id"))
 
-    def label(value, limit=40):
-        return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+    label = snapshot.public_label
 
     for event in reversed(events):
         kind = event["event_type"]
@@ -310,6 +309,7 @@ class Live:
         self.sent = None
         self.pending_request_id = None
         self.recovering = False
+        self.workbench = None
 
     def connect(self):
         """Retry only transport failures, before handing the first scene to UE."""
@@ -363,7 +363,12 @@ class Live:
 
     @staticmethod
     def places(scene):
-        return {i["id"]: i for i in scene["items"] if i["kind"] == "place"}
+        dynamic = {"name", "closed_by_director", "power_outage"}
+        return {
+            i["id"]: {k: v for k, v in i.items() if k not in dynamic}
+            for i in scene["items"]
+            if i["kind"] == "place"
+        }
 
     def poll(self):
         now = time.monotonic()
@@ -407,6 +412,8 @@ class Live:
         if now < self.next_poll:
             return
         self.next_poll = now + 1
+        if self.workbench and self.ready is not None:
+            self.workbench.consume()
         request_id = uuid.uuid4().hex
         fields = dict(simulation_run_id=self.run, request_id=request_id)
         conn = self.connection(self.host, timeout=3)
@@ -455,6 +462,8 @@ class Live:
         finally:
             conn.close()
         self.last_success = time.monotonic()
+        if self.workbench:
+            self.workbench.observe(data, request_id)
         duplicate = scene == self.last and not self.failures
         recovering = bool(self.failures)
         self.event(

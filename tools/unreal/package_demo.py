@@ -11,6 +11,7 @@ from uuid import uuid4
 import snapshot
 import ue
 from live import Live
+from workbench import Workbench
 
 ARCHIVE = ue.ROOT.parents[1] / "dist/UE-Demo"
 ENTRY = "/Engine/Maps/Entry"
@@ -130,9 +131,20 @@ def run_game(opts, root, exe, user, run):
             ue.event,
             opts.duration,
         )
-        bridge.connect()
         args.append("-TWLive")
         markers = ["TW_LIVE_APPLIED"]
+        # Only the isolated launcher opts its own ephemeral API and run into writes.
+        demo = os.environ.pop("TRUMANWORLD_DEMO_RUN", None)
+        if (
+            opts.director
+            and opts.api.startswith("http://127.0.0.1:")
+            and demo == f"{opts.api}/runs/{bridge.run}"
+        ):
+            bridge.workbench = Workbench(bridge)
+            if os.environ.pop("TRUMANWORLD_VERIFY_WORKBENCH", "") == "1":
+                args.append("-TWWorkbenchCheck")
+                markers.append("TW_WORKBENCH_CHECK_OK")
+        bridge.connect()
         if opts.duration:
             markers.append("TW_LIVE_DONE")
     else:

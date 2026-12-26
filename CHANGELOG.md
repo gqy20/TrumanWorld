@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- UE P3.3 新增可互相跳转的居民与地点详情，按真实 ID 展示公开职业、位置、对话和在场居民。导演工作台可在隔离 Live 小镇提交临时关闭或停电，分开展示受理回执与地点状态。离线与已有运行保持只读。操作见[小镇演示手册](docs/operations/TOWN_DEMO.md)。
 - [UE 中文导演视角](docs/operations/TOWN_DEMO.md#中文导演视角)提供世界状态、居民与地点列表、动态面板、八个镜头入口和鼠标操作。新增 `snapshot --studio-cast --director-check` 离屏验收，保存全景、人物跟随和咖啡馆截图。
 - 新增 [项目缓存管理](docs/operations/TOWN_DEMO.md#查看和清理缓存)。支持容量统计、按保留天数预览和清理、录制合成及校验后回收。开发版 UE 录制、临时文件和 Zen 数据默认放在项目盘。
 - 合入智能体 A–D 阶段。按运行冻结场景和种子，隔离记忆可见性，统一手动与调度推进的事务边界。新增决策诊断、技能授权、信念修订和跨天承诺记录。升级前备份数据库，执行 Alembic 迁移至 `20261226_000002`，详见[智能体架构](docs/engineering/AGENT_WORLD_ARCHITECTURE.md)。

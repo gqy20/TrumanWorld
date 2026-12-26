@@ -118,7 +118,7 @@ def diagnostic(line):
                 "live_version", "previous_tick", "angle", "rooms",
                 "residents", "resident_assets", "near", "mid", "far", "lots", "tiles",
                 "beds", "roads", "visible", "changed", "total", "standby", "seats",
-                "barriers", "reachable",
+                "barriers", "reachable", "duration",
             )
             and value.isdecimal()
         ):
@@ -139,6 +139,7 @@ def diagnostic(line):
         elif key in (
             "id", "request_id", "status", "from", "to", "reason", "clip", "view", "slot", "layout",
             "phase", "intent", "interaction", "location_id", "resource_id", "prop", "leg", "focus", "origin",
+            "event_type",
         ):
             fields[key] = value
     return fields

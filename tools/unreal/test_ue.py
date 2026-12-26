@@ -10,6 +10,12 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_director_command_preserves_correlation_and_duration(self):
+        fields = ue.diagnostic("TW_ORDER_SENT request_id=abc event_type=shutdown duration=2 tick=9")
+        self.assertEqual(fields["request_id"], "abc")
+        self.assertEqual(fields["event_type"], "shutdown")
+        self.assertEqual(fields["duration"], 2)
+
     def test_director_check_requires_unlocked_snapshot(self):
         for args in (["live"], ["snapshot", "--town-view", "Cafe"], ["snapshot", "--lod-run", "demo"]):
             with patch.object(sys, "argv", ["ue.py", *args, "--director-check"]), patch("sys.stderr"):
@@ -237,7 +243,9 @@ print('TW_FRAME_APPLIED tick=4 seconds=1.50 index=0',end='')
     def test_timeout_records_failure_and_closes_process(self):
         self.enterContext(patch.object(ue, "RUN", ue.OUT))
         with self.assertRaises(subprocess.TimeoutExpired):
-            ue.execute("slow", [sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.1)
+            # The Windows venv launcher leaves a child holding slow.log when killed.
+            python = getattr(sys, "_base_executable", None) or sys.executable
+            ue.execute("slow", [python, "-c", "import time; time.sleep(5)"], timeout=0.1)
         events = [json.loads(line) for line in (ue.OUT / "events.jsonl").read_text().splitlines()]
         self.assertEqual([e["event"] for e in events[-2:]], ["process.timeout", "process.end"])
         self.assertNotEqual(events[-1]["exit_code"], 0)

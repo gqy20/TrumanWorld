@@ -9,7 +9,8 @@ class UDirectorDesk : public UUserWidget
 {
     GENERATED_BODY()
 
-    enum class EAction { Block, Lens, People, Places, Resident, Room, Close, News, Help, Page };
+    enum class EAction { Block, Lens, People, Places, Resident, Room, Close, News, Help, Page,
+                         Workbench, Destination, Intervention, Duration, Review, Submit };
     struct FTarget
     {
         FBox2D Rect;
@@ -20,6 +21,23 @@ class UDirectorDesk : public UUserWidget
     };
     mutable TArray<FTarget> Targets;
     EAction Panel = EAction::Close;
+    FString SelectedId;
+    int32 SelectedRoom = 0;
+    int32 DurationTicks = 2;
+    bool bOutage = false;
+    bool bReview = false;
+    bool bWritable = false;
+    FString ReviewLocation, Pending, Receipt, LastOrder;
+    double SentAt = 0;
+    FString LocationId() const;
+    bool CanSubmit() const;
+    void Submit();
+    void PollDesk();
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+    FTimerHandle DeskTimer;
+    int32 CheckStage = 0;
+    void CheckWorkbench();
     bool News = true;
     int32 Page = 0;
     FVector2D Pointer = {-1, -1};
@@ -33,8 +51,13 @@ class UDirectorDesk : public UUserWidget
     virtual FReply NativeOnMouseMove(const FGeometry &, const FPointerEvent &) override;
     virtual FReply NativeOnMouseWheel(const FGeometry &, const FPointerEvent &) override;
     virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent &) override;
-#if WITH_EDITOR
 public:
+    void FollowSelection(const FString &Id)
+    {
+        if (Panel == EAction::Resident)
+            SelectedId = Id;
+    }
+#if WITH_EDITOR
     void CheckControls();
 #endif
 };

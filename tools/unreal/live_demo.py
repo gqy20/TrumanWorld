@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 import httpx
 import uvicorn
+from workbench import verify_workbench
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,7 +40,9 @@ def verify_reconnect(trace):
     )
 
 
-async def run(folder, duration, check_reconnect=False, backend_root=ROOT / "backend"):
+async def run(
+    folder, duration, check_reconnect=False, backend_root=ROOT / "backend", check_workbench=False
+):
     backend_root = backend_root.resolve()
     if not (backend_root / "app/main.py").is_file():
         raise ValueError(f"Missing backend app in {backend_root}")
@@ -124,15 +127,24 @@ async def run(folder, duration, check_reconnect=False, backend_root=ROOT / "back
                 run_id,
                 "--duration",
                 str(duration),
-                stdout=asyncio.subprocess.PIPE if check_reconnect else None,
+                env=dict(
+                    os.environ,
+                    TRUMANWORLD_DEMO_RUN=f"{api}/runs/{run_id}",
+                    TRUMANWORLD_VERIFY_WORKBENCH=str(int(check_workbench)),
+                ),
+                stdout=asyncio.subprocess.PIPE if check_reconnect or check_workbench else None,
             )
             output, _ = await process.communicate()
             if output:
                 print(output.decode().strip(), flush=True)
             if process.returncode:
                 raise RuntimeError("Packaged Live director failed")
-            if check_reconnect:
-                verify_reconnect(Path(output.decode().splitlines()[0]) / "events.jsonl")
+            if check_reconnect or check_workbench:
+                trace = Path(output.decode().splitlines()[0]) / "events.jsonl"
+                if check_reconnect:
+                    verify_reconnect(trace)
+                if check_workbench:
+                    verify_workbench(trace)
         finally:
             server.should_exit = True
             await task
@@ -151,7 +163,13 @@ if __name__ == "__main__":
         action="store_true",
         help="Interrupt two world polls and check the packaged client recovers",
     )
+    parser.add_argument(
+        "--verify-workbench", action="store_true",
+        help="Exercise the isolated director and verify a cafe closure in the world",
+    )
     args = parser.parse_args()
+    if args.verify_workbench and args.duration < 15:
+        parser.error("--verify-workbench needs --duration of at least 15 seconds")
     if args.verify_reconnect and args.duration < 10:
         parser.error("--verify-reconnect needs --duration of at least 10 seconds")
     if args.duration < 0:
@@ -159,4 +177,12 @@ if __name__ == "__main__":
     temp = ROOT / "build/temp"
     temp.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="TrumanWorld-", dir=temp) as tmp:
-        asyncio.run(run(Path(tmp).resolve(), args.duration, args.verify_reconnect, args.backend_root))
+        asyncio.run(
+            run(
+                Path(tmp).resolve(),
+                args.duration,
+                args.verify_reconnect,
+                args.backend_root,
+                args.verify_workbench,
+            )
+        )

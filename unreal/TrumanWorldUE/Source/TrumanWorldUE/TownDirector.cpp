@@ -182,6 +182,8 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         if (CastList.IsEmpty())
             return;
         Selected = (Selected + 1) % CastList.Num();
+        if (Desk)
+            Desk->FollowSelection(CastList[Selected].Id);
         SelectMode(3);
     });
     Bind(EKeys::H, [this] {
@@ -337,7 +339,10 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
             (*Event)->TryGetStringField(TEXT("location_name"), Location);
             (*Event)->TryGetStringField(TEXT("text"), Words);
             if (Name.IsEmpty())
-                Name = Resident->Name;
+            {
+                const auto *Profile = Town->PublicResidents.Find(Actor);
+                Name = Profile && !Profile->Name.IsEmpty() ? Profile->Name : TEXT("未具名居民");
+            }
             FString Detail = Kind.Replace(TEXT("_"), TEXT(" "));
             if (Kind == TEXT("speech") && !Words.IsEmpty())
                 Detail = Words;
