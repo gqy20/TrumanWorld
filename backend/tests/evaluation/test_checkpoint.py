@@ -1,12 +1,13 @@
 import pytest
-from sqlalchemy import select, func
-from app.experiments.checkpoint import capture, fork, Checkpoint
-from app.store.models import Agent, SimulationRun, Memory, Event
-from app.store.repositories import RunRepository
-from app.sim.service import SimulationService
+from sqlalchemy import func, select
+
+from app.experiments.checkpoint import Checkpoint, capture, fork
 from app.sim.action_resolver import ActionIntent
 from app.sim.errors import TickInProgressError
+from app.sim.service import SimulationService
 from app.sim.tick_lock import acquire_run_tick_lock
+from app.store.models import Agent, Event, Memory, SimulationRun
+from app.store.repositories import RunRepository
 from tests.factories import make_run
 
 
@@ -61,9 +62,10 @@ async def test_capture_busy_and_atomic_restore(db_session, source, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_checkpoint_keeps_director_state_and_nested_identity(db_session, source):
+    import json
+
     from app.director.service import DirectorEventService
     from app.store.models import DirectorMemory
-    import json
 
     await DirectorEventService(db_session).inject_event(
         run_id=source,
@@ -83,3 +85,44 @@ async def test_checkpoint_keeps_director_state_and_nested_identity(db_session, s
     assert all(i.startswith(b.run_id) for i in json.loads(plan.target_agent_ids))
     assert run.metadata_json["branch"]["checkpoint"] == cp.digest
     assert run.status == "paused" and "duration_ticks" not in repr(cp)
+
+
+@pytest.mark.asyncio
+async def test_paired_replay_and_director_delta(db_session, source, monkeypatch):
+    from app.experiments.replay import compare, run_trial
+    from app.infra.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "director_auto_intervention_enabled", False)
+    engine = db_session.bind
+    cp = await capture(engine, source)
+    baseline = await run_trial(engine, cp, version="original", steps=2, subject="origin-truman")
+
+    async def never(*args, **kwargs):
+        pytest.fail("replay called a decision backend")
+
+    monkeypatch.setattr("app.agent.runtime.AgentRuntime.react", never)
+    again = await run_trial(
+        engine, cp, version="replay", steps=2, replay=baseline, subject="origin-truman"
+    )
+    assert compare(baseline, again)["changes"] == []
+    location = baseline.frames[0]["intents"][0]["agent_id"]
+    agent = await db_session.get(Agent, location)
+    intervention = {
+        0: dict(
+            event_type="shutdown",
+            location_id=agent.current_location_id,
+            payload={"duration_ticks": 2},
+        )
+    }
+    changed = await run_trial(
+        engine,
+        cp,
+        version="closure",
+        steps=2,
+        replay=baseline,
+        commands=intervention,
+        subject="origin-truman",
+    )
+    assert "rules" in compare(baseline, changed)["changes"][0]["fields"]
+    with pytest.raises(ValueError):
+        await run_trial(engine, cp, version="bad", steps=1, replay=baseline)
