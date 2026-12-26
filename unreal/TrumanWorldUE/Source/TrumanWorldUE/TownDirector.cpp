@@ -144,6 +144,8 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         Bind(Key, [this,LensIndex] { SelectMode(LensIndex); });
     }
     Bind(EKeys::Tab, [this] {
+        if (CastList.IsEmpty())
+            return;
         Selected = (Selected + 1) % CastList.Num();
         SelectMode(3);
     });
@@ -166,6 +168,39 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     return true;
 }
 
+void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
+{
+    LiveStatus = Scene->GetStringField(TEXT("status")).ToUpper();
+    LiveClock = TEXT("--:--");
+    double Hour;
+    if (Scene->TryGetNumberField(TEXT("hour"), Hour) && Hour >= 0 && Hour < 24)
+    {
+        const int32 Minutes = FMath::RoundToInt(Hour * 60.) % 1440;
+        LiveClock = FString::Printf(TEXT("%02d:%02d"), Minutes / 60, Minutes % 60);
+    }
+
+    // Follow the accepted simulation frame even in free camera and interior views.
+    FString Focus = CastList.IsValidIndex(Selected) ? CastList[Selected].Id : FString();
+    TArray<FResident> Next;
+    for (const auto &Value : Scene->GetArrayField(TEXT("items")))
+    {
+        const auto Row = Value->AsObject();
+        if (Row->GetStringField(TEXT("kind")) != TEXT("agent"))
+            continue;
+        const FString Id = Row->GetStringField(TEXT("id"));
+        const FString Action = Row->GetStringField(TEXT("action"));
+        if (Mode == 8 && Action != TEXT("idle"))
+        {
+            const auto *Old = CastList.FindByPredicate([&](const FResident &R) { return R.Id == Id; });
+            if (!Old || Old->Action != Action)
+                Focus = Id;
+        }
+        Next.Add(FResident{Id, Row->GetStringField(TEXT("asset")), Action, nullptr, FTransform::Identity});
+    }
+    CastList = MoveTemp(Next);
+    Selected = FMath::Max(0, CastList.IndexOfByPredicate([&](const FResident &R) { return R.Id == Focus; }));
+}
+
 void ATownDirector::SelectMode(int32 Next)
 {
     Mode = Next;
@@ -176,7 +211,8 @@ void ATownDirector::SelectMode(int32 Next)
     }
     else if (!Town->ActiveInterior().IsEmpty())
         Town->ShowInterior(TEXT(""));
-    UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_SHOT lens=%d id=%s"), Mode, *CastList[Selected].Id);
+    if (CastList.IsValidIndex(Selected))
+        UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_SHOT lens=%d id=%s"), Mode, *CastList[Selected].Id);
 }
 
 bool ATownDirector::Play(int32 I, const TCHAR *Action)
@@ -220,7 +256,7 @@ bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR
         if (Key == TEXT("home") || Key == TEXT("garden"))
             Point = Places.FindRef(TEXT("home.row")) + FVector(-30, Key == TEXT("home") ? -57 : 77, 3);
         else if (Key == TEXT("plaza") || Key == TEXT("east"))
-            Point = Places.FindRef(TEXT("civic.clock")) + FVector(-92, Key == TEXT("plaza") ? -58 : 76, 3);
+            Point = Places.FindRef(TEXT("civic.clock")) + FVector(-244, Key == TEXT("plaza") ? -58 : 76, 3);
         else if (Key == TEXT("cafe"))
             Point = Places.FindRef(TEXT("cafe.corner")) + FVector(-55, 0, 3);
         else if (Key == TEXT("shore") || Key == TEXT("bench"))
@@ -357,15 +393,8 @@ void ATownDirector::Frame()
         Camera->SetActorLocationAndRotation(Eye,Turn);
         return;
     }
-    for (int32 I = 0; I < CastList.Num(); ++I)
-        if (const auto *Person = ActorAt(I))
-            if (const auto *Motion = Cast<UResidentMotion>(Person->GetSkeletalMeshComponent()->GetAnimInstance()))
-            {
-                const FString Action = Motion->Route.IsEmpty() ? Motion->Action : TEXT("walk");
-                if (Mode == 8 && Action != CastList[I].Action && Action != TEXT("idle"))
-                    Selected = I;
-                CastList[I].Action = Action;
-            }
+    if (!CastList.IsValidIndex(Selected))
+        return;
     auto *Avatar = ActorAt(Selected);
     if (!Avatar)
         return;
@@ -380,9 +409,9 @@ void ATownDirector::Frame()
     }
     else if (Mode == 4)
     {
-        Aim.Z += 43;
-        Eye = Aim + Avatar->GetActorRightVector() * 174 + FVector(-42,0,45);
-        Fov = 39;
+        Aim.Z += 54;
+        Eye = Aim + Avatar->GetActorRightVector() * 214 + FVector(-42,0,39);
+        Fov = 45;
     }
     else if (Mode == 5)
     {
@@ -402,7 +431,7 @@ void ATownDirector::Frame()
         if (Side.IsNearlyZero())
             Side = FVector(-1,0,0);
         Aim = (Aim+Other)*.5;
-        Eye = Aim + Side * FMath::Max(332.,Nearest*1.5) + FVector(0,0,129);
+        Eye = Aim + Side * FMath::Max(412.,Nearest*1.5) + FVector(0,0,138);
     }
     else if (Mode == 7)
     {
@@ -423,19 +452,24 @@ void ATownDirector::Frame()
 void ATownDirector::DrawHUD()
 {
     Super::DrawHUD();
-    if (!Canvas || !Town.IsValid() || !CastList.IsValidIndex(Selected))
+    if (!Canvas || !Town.IsValid())
         return;
-    const auto &Person = CastList[Selected];
     const float Scale = FMath::Clamp(Canvas->SizeX / 1250.f, .75f, 1.65f);
     const FLinearColor Gold(.98f,.71f,.36f), Ink(.016f,.033f,.043f,.86f);
     const int32 Time = FMath::FloorToInt(360+Seconds*1.7f);
-    const FString Heading = Script
+    FString Heading = Script
         ? FString::Printf(TEXT("SCRIPTED DEMO    %02d:%02d     %s%s"), Time/60,Time%60,*Caption,
                           Paused ? TEXT("   /   PAUSED") : TEXT(""))
-        : TEXT("DIRECTOR    1-8 Camera     TAB Resident     CTRL 1-4 Rooms");
+        : TEXT("SNAPSHOT    1-8 Camera     TAB Resident     CTRL 1-4 Rooms");
+    if (Town->LiveTick >= 0)
+        Heading = FString::Printf(TEXT("LIVE    %s     TICK %d     %s"), *LiveClock, Town->LiveTick,
+            Town->bLiveStale ? TEXT("DISCONNECTED") : *LiveStatus);
     DrawRect(Ink,18*Scale,18*Scale,458*Scale,62*Scale);
     DrawRect(Gold,18*Scale,18*Scale,3*Scale,62*Scale);
     DrawText(Heading,Gold,32*Scale,27*Scale,GEngine->GetMediumFont(),.95f*Scale);
+    if (!CastList.IsValidIndex(Selected))
+        return;
+    const auto &Person = CastList[Selected];
     const FString Label = FString::Printf(TEXT("%s     /     %s     /     %s   %s"),
         *Person.Name.ToUpper(), *Person.Action, ShotNames[Mode], *Town->ActiveInterior());
     DrawText(Label,FLinearColor::White,32*Scale,51*Scale,GEngine->GetMediumFont(),Scale);

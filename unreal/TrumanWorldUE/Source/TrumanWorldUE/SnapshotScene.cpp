@@ -1,6 +1,7 @@
 #include "SandboxGameMode.h"
 #include "ResidentMotion.h"
 #include "TownExterior.h"
+#include "TownDirector.h"
 #include "SmartObjectSubsystem.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
@@ -437,6 +438,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             }
             const int PierBay = Side > 0 ? 3 : 7;
             const double PierX = -1100 + PierBay * 280;
+            LightAnchors.Add(FVector(PierX - 91, Side * 2280., 230));
+            LightAnchors.Add(FVector(PierX + 85, Side * 2570., 196));
             Exterior.Place(TEXT("A04"), {PierX + 198, Side * 2190., 0}, 132, Side * -90.f, 71);
             for (int I = 0; I < 12; ++I)
                 Exterior.Module(TEXT("A03"), {-1226.25 + I * 277.5, Side * 2298., -80},
@@ -1348,6 +1351,9 @@ bool ASandboxGameMode::ConsumeLive()
     if (Data->TryGetNumberField(TEXT("hour"), Hour))
         SetTownHour(Hour);
     LiveTick = Tick;
+    if (auto *Player = GetWorld()->GetFirstPlayerController())
+        if (auto *Director = Player->GetHUD<ATownDirector>())
+            Director->ApplyLiveFrame(Data);
     UE_LOG(LogTrumanSnapshot, Display,
            TEXT("TW_LIVE_APPLIED tick=%d request_id=%s status=%s speed=%.2f agents=%d"),
            Tick, *Data->GetStringField(TEXT("request_id")), *Status, Speed, States.Num());

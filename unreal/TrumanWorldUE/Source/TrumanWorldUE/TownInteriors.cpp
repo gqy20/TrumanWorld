@@ -257,8 +257,8 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
         Light->SetupAttachment(Root);
         Light->SetRelativeLocation({30,Y,235});
         Light->SetUseInverseSquaredFalloff(false);
-        Light->SetAttenuationRadius(430);
-        Light->SetIntensity(1.7f);
+        Light->SetAttenuationRadius(610);
+        Light->SetIntensity(4.5f);
         Light->SetLightColor(FLinearColor(1.f,.73f,.45f));
         Light->SetCastShadows(false);
         Light->RegisterComponent();
@@ -308,7 +308,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
             Shape({68,Y,82}, {12,12,12}, TEXT("Paper"), false, TEXT("cup"), 180, true);
             Shape({135,Y,252}, {39,39,50}, TEXT("Brass"), false, TEXT("E07"), 180, true);
         }
-        Slot(TEXT("service"), 174, 289, 180);
+        Slot(TEXT("service"), 174, 51, 180);
         Slot(TEXT("queue"), -23, 51, 0);
         Slot(TEXT("queue2"), -126, 52, 0);
     }
@@ -386,7 +386,7 @@ bool ASandboxGameMode::ShowInterior(const FString &View)
     }), 1.f/30.f, true);
     const FVector Eye = Center + FVector(-890,-98,745);
     Camera->SetActorLocationAndRotation(Eye, (Center + FVector(0,0,63) - Eye).Rotation());
-    Camera->GetCameraComponent()->SetFieldOfView(64.f);
+    Camera->GetCameraComponent()->SetFieldOfView(69.f);
     UE_LOG(LogTownInteriors, Display, TEXT("TW_INTERIOR_READY view=%s slots=%d props=%d"),
            *View, S.Slots.Num(), Loaded);
     return true;

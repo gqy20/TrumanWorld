@@ -68,9 +68,9 @@ void ASandboxGameMode::SetTownHour(float Hour)
     auto *Fill = FillLight->GetLightComponent();
     KeyLight->SetActorRotation(FRotator(-9 - 37 * FMath::Abs(Arc), 30 + (Hour - 12) * 13, 0));
     Sun->SetLightColor(FMath::Lerp(FLinearColor(.24f,.39f,.84f), Gold, Day));
-    Sun->SetIntensity((.32f + Day * (1.7f + Noon * .73f)) * (Overcast ? .45f : 1.f));
-    Fill->SetLightColor(FMath::Lerp(FLinearColor(.2f,.31f,.75f), FLinearColor(.9f,.95f,1), Day));
-    Fill->SetIntensity(.23f + Day * (.54f + Noon * 1.48f));
+    Sun->SetIntensity((.57f + Day * (1.45f + Noon * .73f)) * (Overcast ? .45f : 1.f));
+    Fill->SetLightColor(FMath::Lerp(FLinearColor(.38f,.51f,.88f), FLinearColor(.9f,.95f,1), Day));
+    Fill->SetIntensity(.62f + Day * (.15f + Noon * 1.48f));
     for (const auto &Lamp : Lanterns)
         if (Lamp.IsValid())
             Lamp->GetLightComponent()->SetIntensity(1300 * Lamps);

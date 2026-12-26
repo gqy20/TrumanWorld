@@ -30,6 +30,7 @@ class ATownDirector : public AHUD
     int32 FilmFrame = -1;
     TArray<FVector> Route;
     FString Caption;
+    FString LiveClock, LiveStatus;
     ASkeletalMeshActor *ActorAt(int32 Index) const;
     void SelectMode(int32 Next);
     void Advance();
@@ -40,5 +41,6 @@ class ATownDirector : public AHUD
 
   public:
     bool Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const TSharedPtr<FJsonObject> &Scene);
+    void ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene);
     virtual void DrawHUD() override;
 };
