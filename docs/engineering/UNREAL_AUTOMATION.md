@@ -26,7 +26,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py check
 |`characters`|调用已有 Blender 角色构建器，按骨架合并并检查角色与动作，输出 `Saved/Automation/characters.json`|
 |`generate`|独立 Python Commandlet 重建 `/Game/Generated/Automation/Sandbox` 和两个基础体材质实例，再加载检查|
 |`inspect`|另起进程读取已保存关卡，校验标签、几何体位置、网格与材质，导出 `Saved/Automation/world.json`；不生成资产|
-|`test`|以 `-game -NullRHI` 运行 `TrumanWorld.` 下的测试。Sandbox 检查标签、碰撞、机位与寻路，Interaction.StationClaims 检查后端指定座位优先、竞争者候位和释放后重新分配|
+|`test`|以 `-game -NullRHI` 运行 `TrumanWorld.` 下的测试。Sandbox 检查标签、碰撞、机位与窄路让行，Interaction.StationClaims 检查资源竞争、工位与道具归还，LiveEnvelope 检查版本、运行隔离和时步回退|
 |`capture`|使用 `-RenderOffscreen` 离屏渲染，固定机位请求截图后退出，检查 `Saved/Automation/runs/<ID>/Sandbox.png` 为新 PNG；需要桌面及 GPU|
 |`snapshot`|读取 narrative_world 快照，在空关卡中运行时生成地点、道路和居民，输出 `Saved/Automation/runs/<ID>/Snapshot.png`|
 |`replay`|以合成相遇脚本驱动同一批 Actor 多帧移动，内部连跑两次并逐字节比对 `replay-final.json`，每次输出三张 `Replay*.png`；详见下方 M2.1|
@@ -121,7 +121,8 @@ C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FR
 
 联调时运行 `cd backend; uv run --no-sync python -m pytest -q tests/tools/test_unreal_snapshot.py`，再从仓库根执行 `uv run --project backend --no-sync python -m unittest discover -s tools/unreal`。涉及动态表现时，还应让 Win64 Live 消费真实快照，核对下列事件。
 
-- 按同一 `simulation_run_id` 和 `request_id` 查找 `live.received`、`live.published`、`TW_LIVE_BEGIN`、`TW_LIVE_APPLIED`。重复投影只接收，不发布。文件删除表示已消费，人物到达要另查 `TW_ARRIVED`。
+- 按同一 `simulation_run_id` 和 `request_id` 查找 `live.received`、`live.published`、`TW_LIVE_BEGIN`、`TW_LIVE_APPLIED` 和 `live.acknowledged`。重复投影只接收，不发布。文件删除表示已消费，人物到达要另查 `TW_ARRIVED`。确认事件的 `recovered=true` 表示本次重连的完整投影已消费。
+- 本地 `live.json` 通过 `live_version=1` 标识桥接到 UE 的协议，与后端 API 和日志版本分别演进。兼容未标版本的旧投影。UE 在修改场景前校验版本、运行、地图、时步和播放状态，拒绝原因查 `TW_LIVE_REJECTED`。
 - 首次网络失败查 `live.fetch_failed`，拒绝响应查 `live.rejected` 的 `stage`、`http_status` 和 `error_type`。已发布但 UE 未确认查 `live.ack_timeout`，沿用原请求号和时步。连接中断查 `live.disconnected`。
 
 ## M2.2 实时观察
@@ -139,7 +140,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py live --run-id $runI
 
 - Python 每约一秒请求一次世界快照，沿用 snapshot 投影与本地角色清单。只将表现数据原子发布到本轮 `live.json`。UE 应用成功后删除该文件，消费前不覆盖。首帧等待上限 120 秒，之后每帧 15 秒。
 - 完全重复的投影只记接收事件。同 tick 的状态、倍速或成员变化仍会应用。首次加载按快照落位，之后按[居民寻路与动作过渡](#居民寻路与动作过渡)追踪最新位置。全局暂停冻结动画，单人移动暂停仍可交谈。
-- 首次连接失败退出；建连后网络错误、429、5xx 或旧帧触发过期提示并保留画面，按 1/2/4/8 秒退避。恢复后重发完整投影。Run、地图哈希、路网、地点或资产不兼容时终止。离屏计时结束仍断线判失败。
+- 首帧遇到网络错误、429 或 5xx 时，依次等待 1、2、4 秒重试，仍不成功则退出。建连后网络错误、429、5xx 或旧帧触发过期提示并保留画面，按 1/2/4/8 秒退避。恢复后重发完整投影。Run、地图哈希、路网、地点或资产不兼容时终止。离屏计时结束仍断线判失败。
 - 在 Web 暂停、调整倍速、恢复，并短时中断连接。按 request_id 核对 `live.received` 与 `TW_LIVE_APPLIED`，按 tick 和 agent_id 核对动画。检查 `TW_LIVE_CONNECTION` 的 stale 从 1 恢复到 0。静止的 Run 也可通过离屏截图检查，验收世界推进时须另确认 tick 增长。
 
 排障时检查本次 `live.log`。若前一次 CLI 异常终止且其 UE 仍在运行，按进程命令行的 `-TWEvidence=<ID>` 确认归属，在对应的运行目录创建空文件 `stop` 请求该实例截图并退出。多个编辑器实例可能争用插件监听端口，不要忽略错误日志。
