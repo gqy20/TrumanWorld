@@ -85,10 +85,17 @@ class SimulationScheduler:
         scheduled = self._scheduled.pop(run_id, None)
         if scheduled is not None:
             scheduled.stop_requested = True
-        if scheduled and scheduled.callback_task and not scheduled.callback_task.done():
-            scheduled.callback_task.cancel()
         if scheduled and scheduled.task:
             info(f"Stopping scheduler for run {run_id}, remaining_runs={len(self._scheduled)}")
+            # Let short SQLite writes finish before cancellation can interrupt the only writer.
+            callback = scheduled.callback_task
+            if (
+                callback
+                and not callback.done()
+                and (get_settings().database_url or "").startswith("sqlite")
+            ):
+                await asyncio.wait({callback}, timeout=0.5)
+            # The loop awaits the callback directly, so cancellation propagates to it.
             scheduled.task.cancel()
             # Await the task to properly handle cancellation
             # Use timeout to avoid blocking forever if LLM call is stuck

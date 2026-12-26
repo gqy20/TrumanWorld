@@ -37,6 +37,27 @@ async def test_stop_run_cancels_inflight_callback_and_prevents_next_tick() -> No
 
 
 @pytest.mark.asyncio
+async def test_sqlite_stop_allows_short_tick_to_finish_without_another_tick(monkeypatch):
+    from app.infra.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "database_url", "sqlite+aiosqlite:///:memory:")
+    scheduler = SimulationScheduler()
+    started = asyncio.Event()
+    finished = []
+
+    async def callback(run_id: str) -> None:
+        started.set()
+        await asyncio.sleep(0.02)
+        finished.append(run_id)
+
+    await scheduler.start_run("local", interval_seconds=0.01, callback=callback)
+    await asyncio.wait_for(started.wait(), timeout=1)
+    await scheduler.stop_run("local")
+    assert finished == ["local"]
+    assert not scheduler.is_running("local")
+
+
+@pytest.mark.asyncio
 async def test_stop_run_before_first_tick_prevents_auto_advance() -> None:
     scheduler = SimulationScheduler()
     ticks: list[str] = []
