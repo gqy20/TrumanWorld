@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
+from app.sim.social import work_message
 from app.sim.types import RuntimeWorldContext
 
 _HELLO = "嗨，刚好碰到你，聊两句吧。"
@@ -138,6 +139,16 @@ def build_bundle_world_decision(
             for m in world.get("recent_memories", [])
         ):
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+        if (
+            not conversation
+            or (
+                conversation.get("active_speaker_id") == nearby_agent_id
+                and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+            )
+        ) and (message := work_message(world, nearby_agent_id)):
+            return RuntimeDecision(
+                action_type="talk", target_agent_id=nearby_agent_id, message=message
+            )
     if autonomous:
         choice = _continue_day(world, nearby_agent_id)
         if choice:

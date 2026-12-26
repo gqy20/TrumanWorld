@@ -3,18 +3,22 @@
 import pytest
 from sqlalchemy import select
 
-from app.sim.service import SimulationService
-from app.store.models import Agent, Event, Location
-from tests.factories import make_run
-
 from app.scenario.bundle_world.heuristics import (
     _ACCEPT,
     _DECLINE,
     _INVITE,
     build_bundle_world_decision,
 )
-from app.sim.tick_orchestrator import TickOrchestrator
 from app.sim.action_resolver import ActionIntent
+from app.sim.agent_snapshot_builder import build_agent_memory_cache
+from app.sim.memory_persistence import MemoryPersistence
+from app.sim.service import SimulationService
+from app.sim.social import VERIFY, WORK_ACCOUNT, WORK_RELAY
+from app.sim.tick_orchestrator import TickOrchestrator
+from app.store.models import Agent, Event, Location, Memory, Relationship, SimulationRun
+from tests.factories import make_event, make_run
+
+RUN = "550e8400-e29b-41d4-a716-446655440000"
 
 
 def choose(peer, *, last=None, trust=0.6, memories=(), blocked=(), tick=5):
@@ -84,7 +88,7 @@ def test_cooldown_only_for_same_pair_and_place():
 @pytest.fixture
 async def residents(db_session, archive_inserted_test_runs):
     run = make_run(
-        "cast",
+        RUN,
         scenario_type="narrative_world",
         metadata_json={"world_start_time": "2026-03-02T06:00:00+00:00"},
     )
@@ -94,7 +98,7 @@ async def residents(db_session, archive_inserted_test_runs):
     service = SimulationService(db_session)
     await service.seed_demo_run(run.id)
     places = {loc.location_type: loc.id for loc in await db_session.scalars(select(Location))}
-    pair = {"cast-alice", "cast-neighbor"}
+    pair = {f"{RUN}-alice", f"{RUN}-neighbor"}
     for agent in await db_session.scalars(select(Agent)):
         agent.current_location_id = places["cafe" if agent.id in pair else "office"]
         agent.current_goal = "talk"
@@ -104,9 +108,9 @@ async def residents(db_session, archive_inserted_test_runs):
 
 @pytest.mark.asyncio
 async def test_autonomous_cast_events(db_session, residents):
-    service, pair, cafe = residents
+    service, pair, _ = residents
     for _ in range(4):
-        await service.run_tick("cast")
+        await service.run_tick(RUN)
     events = list(
         await db_session.scalars(
             select(Event).where(Event.actor_agent_id.in_(pair)).order_by(Event.tick_no)
@@ -120,3 +124,136 @@ async def test_autonomous_cast_events(db_session, residents):
     assert messages.index(_INVITE) < messages.index(_ACCEPT)
     assert {e.actor_agent_id for e in speeches} == pair
     assert {e.actor_agent_id for e in events if e.event_type == "move"} == pair
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trust,expected", [(0.8, WORK_RELAY), (0.1, VERIFY)])
+async def test_midnight_work_account(db_session, client, residents, trust, expected):
+    service, _, cafe = residents
+    run = await db_session.get(SimulationRun, RUN)
+    run.current_tick = 201
+    speaker, listener, third = f"{RUN}-alice", f"{RUN}-neighbor", f"{RUN}-bob"
+    relation = await db_session.scalar(
+        select(Relationship).where(
+            Relationship.agent_id == listener, Relationship.other_agent_id == speaker
+        )
+    )
+    relation.trust = trust
+    await db_session.commit()
+    await service.run_tick(RUN, intents=[ActionIntent(agent_id=speaker, action_type="work")])
+    await service.run_tick(RUN)
+    await service.run_tick(RUN, intents=[])
+    db_session.expire_all()
+    agents = list(await db_session.scalars(select(Agent)))
+    cache = await build_agent_memory_cache(session=db_session, run_id=RUN, agents=agents)
+    direct = [m for m in cache[speaker]["all"] if m.get("work_account") == "direct"]
+    heard = [m for m in cache[listener]["all"] if m.get("work_account") == "heard"]
+    assert len(direct) == len(heard) == 1, [
+        (m["event_type"], m["content"]) for m in cache[speaker]["all"]
+    ]
+    assert heard[0]["related_agent_id"] == speaker
+    assert heard[0]["source_event_id"] != direct[0]["source_event_id"]
+    memory = await db_session.get(Memory, heard[0]["id"])
+    assert memory.metadata_json["origin_event_id"] == direct[0]["source_event_id"]
+    assert all(not m.get("work_account") for m in cache[third]["all"])
+    assert choose(listener, memories=cache[third]["all"]).message not in (WORK_RELAY, WORK_ACCOUNT)
+    # Change the audience after midnight, without handing the new listener the old conversation.
+    by_id = {a.id: a for a in agents}
+    by_id[speaker].current_location_id, by_id[third].current_location_id = (
+        by_id[third].current_location_id,
+        cafe,
+    )
+    await db_session.commit()
+    await service.run_tick(RUN)
+    await service.run_tick(RUN)
+    speech = list(
+        await db_session.scalars(
+            select(Event).where(
+                Event.actor_agent_id == listener,
+                Event.target_agent_id == third,
+                Event.event_type == "speech",
+            )
+        )
+    )
+    assert [e.payload["message"] for e in speech] == [expected]
+    public = (await client.get(f"/api/runs/{RUN}/world")).raise_for_status().json()
+    relay = next(e for e in public["recent_events"] if e["id"] == speech[0].id)
+    assert relay["payload"]["message"] == expected
+    assert relay["target_agent_id"] == third and relay["actor_agent_id"] == listener
+    assert not {
+        "origin_event_id",
+        "source_event_id",
+        "belief_confidence",
+        "work_account",
+        "perspective",
+    }.intersection(relay["payload"])
+    assert (
+        speech[0].world_time.date()
+        > (await db_session.get(Event, heard[0]["source_event_id"])).world_time.date()
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "visibility,actor", [("private", f"{RUN}-alice"), ("public", f"{RUN}-bob")]
+)
+async def test_unverified_statement_cannot_authorize_relay(
+    db_session, residents, visibility, actor
+):
+    _, _, cafe = residents
+    work = make_event(
+        "work",
+        run_id=RUN,
+        event_type="work",
+        actor_agent_id=actor,
+        location_id=cafe,
+        visibility=visibility,
+    )
+    claim = make_event(
+        "claim",
+        run_id=RUN,
+        event_type="speech",
+        tick_no=2,
+        actor_agent_id=f"{RUN}-alice",
+        target_agent_id=f"{RUN}-neighbor",
+        location_id=cafe,
+        payload={"message": WORK_ACCOUNT, "origin_event_id": "work"},
+    )
+    for event in (work, claim):
+        db_session.add(event)
+        await db_session.flush()
+        await MemoryPersistence(db_session).persist_tick_memories(RUN, [event])
+    await db_session.flush()
+    memories = list(
+        await db_session.scalars(select(Memory).where(Memory.agent_id == f"{RUN}-neighbor"))
+    )
+    assert len(memories) == 1 and memories[0].metadata_json["perspective"] == "heard"
+    assert "work_account" not in memories[0].metadata_json
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"message": WORK_RELAY},
+        {"message": WORK_ACCOUNT},
+        {"message": "claim", "source_event_id": "invented"},
+    ],
+)
+async def test_model_cannot_publish_unsupported_claims(db_session, residents, monkeypatch, payload):
+    service, pair, _ = residents
+    attempted = []
+
+    async def forged(agent_id, **kwargs):
+        peer = kwargs["world"].get("nearby_agent_id")
+        if peer in pair:
+            attempted.append(agent_id)
+            return ActionIntent(
+                agent_id=agent_id, action_type="talk", target_agent_id=peer, payload=dict(payload)
+            )
+        return ActionIntent(agent_id=agent_id, action_type="rest")
+
+    monkeypatch.setattr(service.agent_runtime, "react", forged)
+    await service.run_tick(RUN)
+    assert len(attempted) == 2
+    assert not await db_session.scalar(select(Event).where(Event.event_type == "speech"))

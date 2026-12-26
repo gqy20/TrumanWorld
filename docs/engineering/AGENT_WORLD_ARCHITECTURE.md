@@ -1,6 +1,6 @@
 # TrumanWorld 多智能体世界架构与分阶段开发计划
 
-**状态**　阶段 A 已在共同基线 `2571b07` 完成离线验证（见 §10.4），阶段 B 至 D 的后端实现和验证范围见 §10.5 至 §10.9。阶段 E、F 仍为提案。本文说明目标边界和交付顺序，[当前架构](CURRENT_ARCHITECTURE.md) 记录已有实现，[世界规则专题](world_design/README.md) 记录规则细节。除明确标为已有的路径、表和接口外，下文的名称均为设计用语。
+**状态**　阶段 A 已在共同基线 `2571b07` 完成离线验证（见 §10.4），阶段 B 至 D 的后端实现和验证范围见 §10.5 至 §10.9。阶段 E 第一轮的配角互动和来源验证见 §10.10，E3 至 E6 和阶段 F 尚待实施。本文说明目标边界和交付顺序，[当前架构](CURRENT_ARCHITECTURE.md) 记录已有实现，[世界规则专题](world_design/README.md) 记录规则细节。除明确标为已有的路径、表和接口外，下文的名称均为设计用语。
 
 ## 1. 设计目标与取舍
 
@@ -341,6 +341,25 @@ uv run --directory backend --no-sync python -m scripts.inspect_agent cafe cafe-t
 使用 §10.8 的检查器，对照 `growth_timeline` 和调用中的 `decision.growth_ids`，可以从某次输入追到旧版本、证据、状态及置信度变化。时间线截止到指定 Tick，默认不显示个人正文和主题。来源进入上下文只能说明模型有机会利用这条信息。
 
 [离线验收](../../backend/tests/evaluation/test_agent_growth.py) 覆盖跨天约定、修正与关闭、重复反思、学习关闭、跨人和跨 Run 隔离、裁剪后的证据拒绝、反思失败回滚、两种推进路径的最终请求、删除及迁移往返。自主学习的准确率、长期行为变化和策略传授留待真实模型对照实验及阶段 E 验证。
+
+### 10.10 阶段 E 第一轮 · 配角社交与信息传播
+
+[专项测试](../../backend/tests/evaluation/test_social_choices.py) 在独立 SQLite 中固定种子 42，使用 narrative_world、每 Tick 五分钟和 heuristic 后端。复现命令为 `uv run --directory backend --no-sync pytest -q tests/evaluation/test_social_choices.py`。这是规则路径的可重复验收，真实模型的自由对白质量尚未评测。
+
+**E1 配角邀约**　夹具将 Alice 和邻居放在咖啡馆，其余人放在办公区。前四次自动推进覆盖问候、邀约、接受和双方出发，不注入对白或主角行动。双人对话中，朋友、亲友或家人对对方的信任达到 0.4，且广场可用时可以邀约。接收方独立判断，信任不足或广场已关闭会拒绝。拒绝后停止自动接话。对话结束后，最近六条记忆内同一地点、同一对象的发言触发四 Tick 冷却。导演明确指定的对话走原有指令路径。
+
+**E2 跨日转述**　从 Tick 201 开始，只注入一次 Alice 的工作动作。随后她主动说明自己曾在此工作。经过 23 点到次日 6 点的睡眠跳转，重新读取数据库，夹具交换 Alice 和 Bob 的位置。邻居听取说明时对 Alice 的信任为 0.8 时会向 Bob 转述，为 0.1 时会先核实。阈值为 0.5。Bob 在听到转述前没有相关记忆。转述不能继续作为亲历证明。
+
+- 工作记录的 `Memory.source_event_id` 指向工作事件。听者的同一字段指向发言，`related_agent_id` 指向说话人，`belief_confidence` 保存听取时的有向信任度。仅经过同 Run、同地点、同说话人、较早公开工作事件及本人记忆核对后，才在听者的 `metadata_json.origin_event_id` 留下内部依据。私人工作和他人经历均不授权传播。
+- 当前只处理上述工作经历及其一跳转述。近期记忆窗口之外不会自动重述。规则和模型共用发言检查，拒绝没有依据的两种受控话术和携带来源字段的发言。自由文本的改写与语义真伪不在此保证内。旧记忆不回填证据，无需迁移。
+- [对接清单](INTEGRATION_BACKLOG.md) 对应的公开样例来自 `GET /api/runs/{run_id}/world`。本轮未新增响应字段。
+
+| 对接项 | 已有公开样例 | 保持未知 |
+|---|---|---|
+| INT-004 | recent_events 的 id、tick_no、event_type 和 actor_agent_id | 决策报告、模型输入、决策与事件的公开关联 |
+| INT-010 | 同一 Run 中先有 speech，次日出现新的 speech，按事件 Tick 排序 | 约定 ID、履约状态和跨日因果，不能凭两条发言推断 |
+| INT-012 | agents 的 id、name、occupation、current_location_id，位置为空时保持未知 | 私人信任分数、记忆和未公开的关系 |
+| INT-013 | 邻居向 Bob 的 speech 含 target_agent_id 与 payload.message，例如“听这里工作过的人说，有需要可以请他们帮忙。” | 来源事件、传播链、置信度和旁观者是否知情 |
 
 ## 11. 设计依据与关联文档
 

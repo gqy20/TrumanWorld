@@ -8,6 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sim.memory_constants import calculate_memory_importance, determine_memory_category
+from app.sim.social import WORK_ACCOUNT
 from app.store.models import Event, Memory, Relationship
 from app.store.repositories import (
     AgentRepository,
@@ -50,12 +51,36 @@ class MemoryPersistence:
             run_id=run_id,
             items=memory_inputs,
         )
-        relationship_strength_map = await self._preload_relationship_strengths(
+        relationships = await self._preload_relationships(
             session=session,
             run_id=run_id,
             items=memory_inputs,
         )
         for event, records in memory_inputs:
+            evidence = None
+            if (
+                event.event_type in {"speech", "talk"}
+                and event.visibility == "public"
+                and (event.payload or {}).get("message") == WORK_ACCOUNT
+                and event.location_id
+            ):
+                # A quote or a model-supplied event id cannot create firsthand evidence.
+                evidence = await session.scalar(
+                    select(Event.id)
+                    .join(Memory, Memory.source_event_id == Event.id)
+                    .where(
+                        Event.run_id == run_id,
+                        Event.visibility == "public",
+                        Event.event_type == "work",
+                        Event.actor_agent_id == event.actor_agent_id,
+                        Event.location_id == event.location_id,
+                        Event.tick_no < event.tick_no,
+                        Memory.agent_id == event.actor_agent_id,
+                        Memory.run_id == run_id,
+                    )
+                    .order_by(Event.tick_no.desc(), Event.id)
+                    .limit(1)
+                )
             for agent_id, content, summary, related_agent_id in records:
                 routine_memory = routine_memory_map.get((agent_id, summary, event.location_id))
                 if routine_memory is not None:
@@ -63,9 +88,21 @@ class MemoryPersistence:
                     updated_routine_memory = True
                     continue
                 perspective = self._determine_perspective(event, agent_id)
-                relationship_strength = relationship_strength_map.get(
-                    (agent_id, related_agent_id), 0.0
+                relationship_strength, trust = relationships.get(
+                    (agent_id, related_agent_id), (0.0, 0.0)
                 )
+                metadata = {"event_type": event.event_type}
+                heard = event.event_type in {"speech", "talk"} and agent_id != event.actor_agent_id
+                if event.event_type in {"speech", "talk", "work"}:
+                    metadata["perspective"] = "heard" if heard else "direct"
+                if (
+                    event.event_type == "work"
+                    and event.visibility == "public"
+                    and agent_id == event.actor_agent_id
+                ):
+                    metadata["work_account"] = "direct"
+                if heard and evidence:
+                    metadata.update(work_account="heard", origin_event_id=evidence)
                 memory_importance = calculate_memory_importance(
                     event_importance=event.importance,
                     perspective=perspective,
@@ -96,7 +133,8 @@ class MemoryPersistence:
                         related_agent_id=related_agent_id,
                         location_id=event.location_id,
                         source_event_id=event.id,
-                        metadata_json={"event_type": event.event_type},
+                        metadata_json=metadata,
+                        belief_confidence=trust if heard else 1.0,
                     )
                 )
 
@@ -475,13 +513,13 @@ class MemoryPersistence:
             routine_map.setdefault(key, memory)
         return routine_map
 
-    async def _preload_relationship_strengths(
+    async def _preload_relationships(
         self,
         *,
         session: AsyncSession,
         run_id: str,
         items: Sequence[tuple[Event, list[tuple[str, str, str, str | None]]]],
-    ) -> dict[tuple[str, str | None], float]:
+    ) -> dict[tuple[str, str | None], tuple[float, float]]:
         pair_requests = {
             (agent_id, related_agent_id)
             for _event, records in items
@@ -497,17 +535,16 @@ class MemoryPersistence:
         ]
         stmt = select(Relationship).where(Relationship.run_id == run_id, or_(*pair_conditions))
         result = await session.execute(stmt)
-        strength_map: dict[tuple[str, str | None], float] = {
-            (agent_id, related_agent_id): 0.0 for agent_id, related_agent_id in pair_requests
-        }
+        strength_map = {}
         for relation in result.scalars():
             components = [
                 relation.familiarity,
                 max(relation.trust, 0.0),
                 max(relation.affinity, 0.0),
             ]
-            strength_map[(relation.agent_id, relation.other_agent_id)] = sum(components) / len(
-                components
+            strength_map[(relation.agent_id, relation.other_agent_id)] = (
+                sum(components) / len(components),
+                min(1.0, components[1]),
             )
         return strength_map
 
