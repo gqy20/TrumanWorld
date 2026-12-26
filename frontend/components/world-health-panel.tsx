@@ -193,6 +193,8 @@ export function WorldHealthPanel({ metrics, runId, world, headerAction }: WorldH
           onClick={() => replaceSearchParams({ modal: "director" })}
         />
         <DirectorInterventionModal
+          key={runId}
+          world={world}
           isOpen={isDirectorExpanded}
           onClose={() => replaceSearchParams({ modal: null })}
           stats={metrics.directorStats}

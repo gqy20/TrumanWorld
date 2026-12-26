@@ -1,5 +1,6 @@
 #include "SandboxGameMode.h"
 #include "ResidentMotion.h"
+#include "TownExterior.h"
 #include "SmartObjectSubsystem.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
@@ -345,6 +346,10 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         auto *Boulder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
         if (!Ocean || !Dune || !Boulder)
             return false;
+        FTownExterior Exterior{SpawnMesh, {}};
+        if (!Exterior.Load(Data))
+            return false;
+        Exterior.Dress(Boulder, Water);
         Detail(Cube, Ocean, {0, 0, -101}, {80000, 80000, 10});
         Detail(Cube, Wood, {300, 0, -63}, {3310, 4610, 86});
         Detail(Cube, Sand, {300, 0, -24}, {3330, 4630, 16});
@@ -424,32 +429,50 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     }
                 }
                 const FVector Bin(X + 122, Side * BenchY, 0);
+                if (Exterior.Place(TEXT("A05"), Bin, 73, Side * 90.f, 52))
+                    continue;
                 Detail(Disc, Road, Bin + FVector(0, 0, 33), {42, 42, 66});
                 Detail(Disc, Gold, Bin + FVector(0, 0, 67), {47, 47, 7});
                 Detail(Disc, Road, Bin + FVector(0, 0, 71), {29, 29, 2});
             }
             const int PierBay = Side > 0 ? 3 : 7;
             const double PierX = -1100 + PierBay * 280;
+            Exterior.Place(TEXT("A04"), {PierX + 198, Side * 2190., 0}, 132, Side * -90.f, 71);
+            for (int I = 0; I < 12; ++I)
+                Exterior.Module(TEXT("A03"), {-1226.25 + I * 277.5, Side * 2298., -80},
+                                {278, 29, 80}, Side > 0 ? 0 : 180);
+            const bool Rail = Exterior.Meshes.Contains(TEXT("A02"));
             for (int I = 0; I < 12; I++)
             {
+                if (Rail)
+                {
+                    if (I < 11 && I != PierBay)
+                        Exterior.Module(TEXT("A02"), {-1100. + I * 280, Side * 2240., 0},
+                                        {280, 20, 77}, Side > 0 ? 0 : 180);
+                    continue;
+                }
                 Detail(Cube, Paper, {-1240. + I * 280, Side * 2240., 32}, {15, 15, 64});
                 Detail(Disc, Gold, {-1240. + I * 280, Side * 2240., 65}, {24, 24, 7});
                 if (I < 11 && I != PierBay)
                     Detail(Cube, Paper, {-1100. + I * 280, Side * 2240., 47}, {280, 8, 9});
             }
-            for (int I = 0; I < 19; ++I)
-                Detail(Cube, Wood, {PierX, Side * (2180. + I * 25), -3}, {265, 24, 12});
-            for (int Edge : {-1, 1})
-                for (double Y : {2350., 2480., 2610.})
-                {
-                    const FVector Post(PierX + Edge * 119, Side * Y, 0);
-                    Detail(Disc, Wood, Post + FVector(0, 0, -31), {28, 28, 150});
-                    Detail(Disc, Paper, Post + FVector(0, 0, 42), {31, 31, 9});
-                }
+            if (!Exterior.Module(TEXT("A01"), {PierX, Side * 2405., -119}, {475, 265, 178}, Side * 90.f))
+            {
+                for (int I = 0; I < 19; ++I)
+                    Detail(Cube, Wood, {PierX, Side * (2180. + I * 25), -3}, {265, 24, 12});
+                for (int Edge : {-1, 1})
+                    for (double Y : {2350., 2480., 2610.})
+                    {
+                        const FVector Post(PierX + Edge * 119, Side * Y, 0);
+                        Detail(Disc, Wood, Post + FVector(0, 0, -31), {28, 28, 150});
+                        Detail(Disc, Paper, Post + FVector(0, 0, 42), {31, 31, 9});
+                    }
+            }
             for (auto P : {FVector(-145, 315, 0), FVector(-837, 617, 0), FVector(1260, 326, 0),
                            FVector(-1045, 1210, 0), FVector(-270, 927, 0)})
             {
                 P.Y *= Side;
+                LightAnchors.Add(P + FVector(0, 0, 186));
                 if (Props.IsEmpty())
                     Detail(Garden, nullptr, P, {82, 82, 82}, 90);
                 else
@@ -512,16 +535,19 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 return false;
             Stall.Y *= Side;
             Detail(Cube, Sand, Stall, {202, 216, 3});
-            Detail(Cube, Wood, Stall + FVector(0, 0, 42), {85, 164, 84});
-            for (int Edge : {-1, 1})
-                Detail(Cube, Wood, Stall + FVector(0, Edge * 75., 98), {9, 9, 196});
-            for (int I = -4; I <= 4; ++I)
+            if (!Exterior.Place(Side > 0 ? TEXT("B02") : TEXT("B03"), Stall, 215, 0, 215))
             {
-                const FVector Strip = Stall + FVector(0, I * 22., 192);
-                auto *Fabric = I % 2 ? Paper : (Side > 0 ? Petal : Water);
-                Detail(Cube, Fabric, Strip, {147, 22, 10});
-                Detail(Cube, Fabric, Strip - FVector(0, 0, 9), {147, 22, 16});
-                Detail(Boulder, I % 2 ? Gold : Petal, Stall + FVector(0, I * 17., 90), {55, 19, 20});
+                Detail(Cube, Wood, Stall + FVector(0, 0, 42), {85, 164, 84});
+                for (int Edge : {-1, 1})
+                    Detail(Cube, Wood, Stall + FVector(0, Edge * 75., 98), {9, 9, 196});
+                for (int I = -4; I <= 4; ++I)
+                {
+                    const FVector Strip = Stall + FVector(0, I * 22., 192);
+                    auto *Fabric = I % 2 ? Paper : (Side > 0 ? Petal : Water);
+                    Detail(Cube, Fabric, Strip, {147, 22, 10});
+                    Detail(Cube, Fabric, Strip - FVector(0, 0, 9), {147, 22, 16});
+                    Detail(Boulder, I % 2 ? Gold : Petal, Stall + FVector(0, I * 17., 90), {55, 19, 20});
+                }
             }
             Detail(Cube, Sand, Stall + FVector(136, 0, 0), {146, 118, 1.5});
             if (!Props.IsEmpty())
@@ -665,13 +691,18 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             if (!Mesh || Mesh->GetBoundingBox().GetSize().Z <= 0)
                 return false;
             const FBox Box = Mesh->GetBoundingBox();
-            const double Size = Height / Box.GetSize().Z;
+            double Yaw = 180;
+            if (Row->HasField(TEXT("yaw")) && (!Row->TryGetNumberField(TEXT("yaw"), Yaw) ||
+                                              (Yaw != 0 && Yaw != 180)))
+                return false;
+            const double Size = FMath::Min(Height / Box.GetSize().Z, 325. / FMath::Max(Box.GetSize().X, Box.GetSize().Y));
             const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
-            SpawnMesh(Mesh, Lot - FRotator(0, 180, 0).RotateVector(Base) * Size, 180)
+            SpawnMesh(Mesh, Lot - FRotator(0, Yaw, 0).RotateVector(Base) * Size, Yaw)
                 ->SetActorScale3D(FVector(Size));
-            Detail(Cube, Sand, Lot + FVector(-60, 0, 0), {410, 334, 1});
+            const double Front = Yaw == 0 ? 1 : -1;
+            Detail(Cube, Sand, Lot + FVector(Front * 36, 0, 0), {410, 334, 1});
             if (!Props.IsEmpty())
-                PlaceProp(TEXT("shrub"), Lot + FVector(-180, 103, 1), 61, 180);
+                PlaceProp(TEXT("shrub"), Lot + FVector(Front * 192, 103, 1), 61, Yaw);
         }
         UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_BACKLOTS_READY count=%d"), Lots->Num());
     }
@@ -865,6 +896,10 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         {
             Fill->GetLightComponent()->SetLightColor(FLinearColor(0.9f, 0.95f, 1.f));
             Fill->GetLightComponent()->SetSpecularScale(0.f);
+            double StartHour = 12;
+            Data->TryGetNumberField(TEXT("hour"), StartHour);
+            InitTownWeather(Sun, LightAnchors, Data);
+            InitDaylight(Sun, Fill, StartHour);
             auto &Post = Camera->GetCameraComponent()->PostProcessSettings;
             Post.bOverride_ReflectionMethod = true;
             Post.ReflectionMethod = EReflectionMethod::ScreenSpace;
@@ -914,6 +949,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Fill->GetLightComponent()->SetIntensity(1.6f);
         }
     }
+    if (Town && !CafeDefinition && (!InitInteriors(Data, Camera) || !InitDirector(Data, Camera, OutAgents)))
+        return false;
     UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_WORLD_BUILT tick=%d agents=%d places=%d roads=%d"), Tick,
            Agents, Items->Num() - Agents, Roads->Num());
     return true;
@@ -1163,7 +1200,14 @@ bool ASandboxGameMode::ConsumeLive()
     }
     const FString Status = Data->GetStringField(TEXT("status"));
     const float Speed = Data->GetNumberField(TEXT("speed"));
-    TMap<FString, FWorldAgentState> States;
+    struct FLiveAgent : FWorldAgentState
+    {
+        UAnimSequence *Wait = nullptr;
+        UAnimSequence *Upper = nullptr;
+        bool Jogging = false;
+        FString FacePeer;
+    };
+    TMap<FString, FLiveAgent> States;
     TMap<FString, USkeletalMesh *> Meshes;
     TMap<FString, UAnimSequence *> Walks;
     for (const auto &Value : Data->GetArrayField(TEXT("items")))
@@ -1175,7 +1219,7 @@ bool ASandboxGameMode::ConsumeLive()
             continue;
         const FString Id = Row->GetStringField(TEXT("id"));
         auto *Mesh = GeneratedAsset<USkeletalMesh>(Row->GetStringField(TEXT("mesh")), TEXT("Characters/"));
-        FWorldAgentState State;
+        FLiveAgent State;
         State.Action = Row->GetStringField(TEXT("action"));
         Row->TryGetBoolField(TEXT("seated"), State.bSeated);
         State.ClipPath = Row->GetStringField(TEXT("clip"));
@@ -1183,6 +1227,16 @@ bool ASandboxGameMode::ConsumeLive()
         auto *Walk = GeneratedAsset<UAnimSequence>(Row->GetStringField(TEXT("walk_clip")), TEXT("Characters/"));
         if (!Walk || !Mesh || Walk->GetSkeleton() != Mesh->GetSkeleton())
             return false;
+        auto OptionalClip = [&](const TCHAR *Key, UAnimSequence *&Clip) {
+            if (!Row->HasField(Key))
+                return true;
+            Clip = GeneratedAsset<UAnimSequence>(Row->GetStringField(Key), TEXT("Characters/"));
+            return Clip && Clip->GetSkeleton() == Mesh->GetSkeleton() && Clip->GetPlayLength() > 0;
+        };
+        if (!OptionalClip(TEXT("wait_clip"), State.Wait) || !OptionalClip(TEXT("upper_clip"), State.Upper))
+            return false;
+        Row->TryGetStringField(TEXT("face_peer"), State.FacePeer);
+        Row->TryGetBoolField(TEXT("jogging"), State.Jogging);
         Walks.Add(Id, Walk);
         if (!Mesh || !State.Clip || Mesh->GetSkeleton() != State.Clip->GetSkeleton() ||
             !ReadPoint(Row, TEXT("position"), State.Position) || States.Contains(Id))
@@ -1234,6 +1288,15 @@ bool ASandboxGameMode::ConsumeLive()
                 return false;
         }
         Motion->Walk = Walks[Pair.Key];
+        Motion->Wait = State.Wait;
+        Motion->Jogging = State.Jogging;
+        Motion->FacePeer = State.FacePeer;
+        Motion->UseUpper = State.Upper != nullptr;
+        if (State.Upper && Motion->Upper != State.Upper)
+        {
+            Motion->Upper = State.Upper;
+            Motion->UpperTime = Motion->UpperWeight = 0;
+        }
         Motion->Goal = State.Clip;
         Motion->Facing = State.Yaw;
         Motion->Paused = State.bPaused;
@@ -1261,7 +1324,8 @@ bool ASandboxGameMode::ConsumeLive()
             FVector Start = Motion->Expected;
             if (Motion->Seat > 0)
                 Start.Z = 3;
-            TArray<FBox> Barriers = Footprints;
+            auto &Barriers = Motion->Barriers;
+            Barriers = Footprints;
             for (const FVector &Chair : Chairs)
             {
                 FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(58,58,1));
@@ -1280,6 +1344,9 @@ bool ASandboxGameMode::ConsumeLive()
         }
         Motion->Target = Goal;
     }
+    double Hour;
+    if (Data->TryGetNumberField(TEXT("hour"), Hour))
+        SetTownHour(Hour);
     LiveTick = Tick;
     UE_LOG(LogTrumanSnapshot, Display,
            TEXT("TW_LIVE_APPLIED tick=%d request_id=%s status=%s speed=%.2f agents=%d"),
@@ -1347,7 +1414,25 @@ void ASandboxGameMode::StepLive()
         if (Drift > 1.0)
             UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"),
                    LiveTick, *Pair.Key, Drift);
-        Motion->Advance(*Actor, MotionRate / 30.f);
+        TArray<FResidentPeer, TInlineAllocator<8>> Peers;
+        for (const auto &Other : WorldAgents)
+        {
+            auto *Neighbor = Other.Value.Get();
+            if (!Neighbor || Neighbor == Actor)
+                continue;
+            const FVector Position = Neighbor->GetActorLocation();
+            const FVector Relative = Position - Motion->Expected;
+            if (Other.Key == Motion->FacePeer && !Motion->Seated && Relative.SizeSquared2D() > 1)
+                Motion->Facing = Relative.Rotation().Yaw - 90;
+            if (Motion->Route.IsEmpty() || Relative.SizeSquared2D() > 140 * 140)
+                continue;
+            auto *Peer = CastChecked<UResidentMotion>(Neighbor->GetSkeletalMeshComponent()->GetAnimInstance());
+            FVector Direction = FVector::ZeroVector;
+            if (!Peer->Paused && !Peer->Route.IsEmpty())
+                Direction = (Peer->Route.Last() - Position).GetSafeNormal2D();
+            Peers.Add(FResidentPeer{Position, Direction});
+        }
+        Motion->Advance(*Actor, MotionRate / 30.f, Peers);
         if (bFilm && Motion->HasExpressions && FParse::Param(FCommandLine::Get(), TEXT("TWPortrait")))
         {
             auto *Controller = GetWorld()->GetFirstPlayerController();

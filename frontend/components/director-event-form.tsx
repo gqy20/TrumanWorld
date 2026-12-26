@@ -10,6 +10,7 @@ type DirectorEventFormProps = {
   onInjected?: () => void;
   compact?: boolean;
   locations?: Array<{ id: string; name: string; location_type: string }>;
+  participants?: Array<{ id: string; name: string }>;
 };
 
 const EVENT_OPTIONS = [
@@ -67,10 +68,10 @@ const EVENT_OPTIONS = [
 
 const PRESET_MESSAGES: Record<string, string[]> = {
   broadcast: ["广场集合", "停电通知", "市集营业", "电影放映"],
-  activity: ["广场演出", "咖啡馆活动", "海边集市"],
-  shutdown: ["医院临时关闭", "码头暂停开放", "广场维护中"],
+  activity: ["临时花市，来看看吧。", "广场演出", "咖啡馆活动"],
+  shutdown: ["临时关闭，请绕行。", "咖啡馆临时关闭", "广场维护中"],
   weather_change: ["突发大雨", "海风增强", "傍晚降温"],
-  power_outage: ["广场停电", "咖啡馆停电", "街区停电"],
+  power_outage: ["临时停电，正在检修。", "咖啡馆停电", "街区停电"],
 };
 
 export function DirectorEventForm({
@@ -78,18 +79,24 @@ export function DirectorEventForm({
   onInjected,
   compact,
   locations = [],
+  participants = [],
 }: DirectorEventFormProps) {
   const { adminAuthorized, writeProtected } = useDemoAccess();
   const [eventType, setEventType] = useState<(typeof EVENT_OPTIONS)[number]["value"]>("broadcast");
   const [message, setMessage] = useState("Town hall at plaza");
   const [locationId, setLocationId] = useState("");
-  const [statusMessage, setStatusMessage] = useState("");
+  const [targets, setTargets] = useState<string[]>([]);
+  const [duration, setDuration] = useState("2");
+  const [status, setStatus] = useState<{ ok: boolean; message: string }>();
   const [isPending, startTransition] = useTransition();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const eventOption = EVENT_OPTIONS.find((item) => item.value === eventType) ?? EVENT_OPTIONS[0];
   const presets = PRESET_MESSAGES[eventType] ?? PRESET_MESSAGES.broadcast;
   const selectedLocation = locations.find((l) => l.id === locationId);
-  const isSubmitDisabled = isPending || (eventOption.needsLocation && !locationId);
+  const timed = eventType === "shutdown" || eventType === "power_outage";
+  const targeted = eventType === "activity" && targets.length > 0;
+  const isSubmitDisabled = isPending || !message.trim() || (eventOption.needsLocation && !selectedLocation)
+    || (targeted && (targets.length !== 2 || targets.some(id => !participants.some(p => p.id === id))));
   const canWrite = adminAuthorized || !writeProtected;
 
   if (!canWrite) {
@@ -105,24 +112,26 @@ export function DirectorEventForm({
       className={compact ? "space-y-3" : "space-y-5"}
       onSubmit={(event) => {
         event.preventDefault();
+        if (isSubmitDisabled) return;
+        setStatus(undefined);
         startTransition(async () => {
           const result = await injectDirectorEventResult(runId, {
             event_type: eventType,
-            payload: { message },
+            payload: {
+              message: message.trim(),
+              ...(targeted && { target_agent_ids: targets }),
+              ...(timed && { duration_ticks: Number(duration) }),
+            },
             location_id: locationId || undefined,
             importance: 0.8,
           });
-          setStatusMessage(
-            result.data
-              ? "已注入"
-              : result.error === "network_error"
-                ? "后端不可达"
-                : "注入失败",
-          );
-          if (result.data) {
+          if (result.data?.status === "queued") {
+            setStatus({ ok: true, message: `${eventOption.label}已入队，执行情况见干预明细。` });
             onInjected?.();
+          } else {
+            setStatus({ ok: false, message: result.error === "network_error" ? "后端不可达"
+              : result.errorDetail || "未收到入队确认" });
           }
-          setTimeout(() => setStatusMessage(""), 3000);
         });
       }}
     >
@@ -266,6 +275,33 @@ export function DirectorEventForm({
             </div>
           </div>
         )}
+        {eventType === "activity" && participants.length > 0 && (
+          <fieldset className="space-y-2 text-xs text-slate-600">
+            <legend>邀请两名配角 · 不选则由系统安排</legend>
+            <div className="flex flex-wrap gap-2">
+              {participants.map(({ id, name }) => (
+                <label key={id} className="inline-flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={targets.includes(id)}
+                    disabled={targets.length === 2 && !targets.includes(id)}
+                    onChange={(e) => setTargets(e.target.checked
+                      ? [...targets, id] : targets.filter(target => target !== id))}
+                  />
+                  {name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {timed && (
+          <label className="flex items-center justify-between text-xs text-slate-600">
+            持续时间步
+            <input type="number" min="1" step="1" required value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+              className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1" />
+          </label>
+        )}
         <div className="relative">
           {compact && (
             <span className="absolute left-3 top-2 text-[10px] font-medium text-slate-400 select-none pointer-events-none">
@@ -276,6 +312,7 @@ export function DirectorEventForm({
             <label className="mb-1.5 block text-xs font-medium text-slate-500">事件内容</label>
           )}
           <textarea
+            aria-label="事件内容"
             ref={textareaRef}
             value={message}
             onChange={(event) => setMessage(event.target.value)}
@@ -315,14 +352,13 @@ export function DirectorEventForm({
         >
           {isPending ? "注入中..." : "注入事件"}
         </button>
-        {statusMessage && (
-          <span className={`text-xs font-medium ${
-            statusMessage === "已注入" ? "text-emerald-600" : "text-red-500"
-          }`}>
-            {statusMessage === "已注入" ? "✓ " : "✗ "}{statusMessage}
-          </span>
-        )}
       </div>
+      {status && (
+        <p role={status.ok ? "status" : "alert"}
+          className={`text-xs font-medium ${status.ok ? "text-emerald-700" : "text-red-600"}`}>
+          {status.message}
+        </p>
+      )}
     </form>
   );
 }

@@ -575,7 +575,8 @@ async def revoke_rule_overlay(
 作为导演向模拟世界注入事件，影响 agent 行为和世界走向。
 
 支持的事件类型：
-- `activity`: 举办活动（如"咖啡馆派对"）
+- `activity`: 举办活动（如"咖啡馆派对"）。指定地点时可用 `payload.target_agent_ids`
+  邀请本次运行中可用的配角，省略时沿用全体可用配角。活动不保证居民一定交谈。
 - `shutdown`: 临时关闭地点
 - `broadcast`: 全服广播消息
 - `weather_change`: 天气变化

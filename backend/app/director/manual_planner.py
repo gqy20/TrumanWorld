@@ -61,6 +61,19 @@ class ManualDirectorPlanner:
             if get_world_role(agent.profile) in self._semantics.support_role_set()
             and (eligible_agent_ids is None or agent.id in eligible_agent_ids)
         ]
+        if "target_agent_ids" in payload:
+            targets = payload["target_agent_ids"]
+            if event_type != "activity" or not location_id:
+                raise ValueError("target_agent_ids requires a location-specific activity")
+            if (
+                not isinstance(targets, list)
+                or not targets
+                or not all(isinstance(key, str) for key in targets)
+                or len(set(targets)) != len(targets)
+                or not set(targets).issubset(agent.id for agent in support_agents)
+            ):
+                raise ValueError("Expected distinct, available support agents from this run")
+            support_agents = [agent for agent in support_agents if agent.id in targets]
         if not support_agents:
             return None
 

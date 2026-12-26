@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/error-state";
 import { LoadingState } from "@/components/loading-state";
 import { Modal, WorkspaceModalShell } from "@/components/modal";
 import { ScrollArea } from "@/components/scroll-area";
+import { getWorldAgents } from "@/lib/world-utils";
 import {
   getDirectorGovernanceRecordsResult,
   getDirectorMemoriesResult,
@@ -18,6 +19,8 @@ import type {
   DirectorGovernanceRecord,
   DirectorMemory,
   DirectorObservation,
+  WorldSnapshot,
+  AgentSummary,
 } from "@/lib/types";
 
 interface DirectorStatsProps {
@@ -30,6 +33,7 @@ interface DirectorStatsProps {
 }
 
 interface DirectorInterventionModalProps {
+  world?: WorldSnapshot;
   isOpen: boolean;
   onClose: () => void;
   stats: {
@@ -101,6 +105,7 @@ export function DirectorStats({ stats, onClick }: DirectorStatsProps) {
 }
 
 export function DirectorInterventionModal({
+  world,
   isOpen,
   onClose,
   stats,
@@ -110,6 +115,12 @@ export function DirectorInterventionModal({
   locations = [],
   agentNameMap = {},
 }: DirectorInterventionModalProps) {
+  const agents = world ? getWorldAgents(world) : [];
+  const tick = world?.tick ?? world?.run.current_tick;
+  const [revision, setRevision] = useState(0);
+  const latestEvents = world?.recent_events.filter(({event_type}) =>
+    ["director_shutdown", "director_power_outage", "director_activity"].includes(event_type)
+  ).sort((a, b) => b.tick_no - a.tick_no).slice(0, 3);
   const [selectedView, setSelectedView] = useState<DirectorView>("memories");
   const [selectedFilter, setSelectedFilter] = useState<DirectorFilter>("all");
   const [selectedGovernanceFilter, setSelectedGovernanceFilter] =
@@ -124,7 +135,7 @@ export function DirectorInterventionModal({
   const [isLoadingGovernance, setIsLoadingGovernance] = useState(false);
   const [governanceError, setGovernanceError] = useState<string | null>(null);
   const queuedCount = memories.filter((memory) => memory.delivery_status === "queued").length;
-  const consumedCount = memories.filter((memory) => memory.delivery_status === "consumed").length;
+  const consumedCount = memories.filter((memory) => memory.was_executed).length;
   const expiredCount = memories.filter((memory) => memory.delivery_status === "expired").length;
   const recordOnlyCount = governanceRecords.filter((record) => record.decision === "record_only").length;
   const warnCount = governanceRecords.filter((record) => record.decision === "warn").length;
@@ -150,6 +161,13 @@ export function DirectorInterventionModal({
       setIsLoadingMemories(false);
     }
 
+    void loadMemories();
+    return () => { cancelled = true; };
+  }, [isOpen, runId, maxMemories, tick, revision]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
     async function loadGovernanceRecords() {
       setIsLoadingGovernance(true);
       setGovernanceError(null);
@@ -180,21 +198,20 @@ export function DirectorInterventionModal({
       setIsLoadingObservation(false);
     }
 
-    void loadMemories();
     void loadGovernanceRecords();
     void loadObservation();
 
     return () => {
       cancelled = true;
     };
-  }, [isOpen, runId, maxMemories]);
+  }, [isOpen, runId, maxMemories, revision]);
 
   const filteredMemories = useMemo(() => {
     if (selectedFilter === "queued") {
       return memories.filter((memory) => memory.delivery_status === "queued");
     }
     if (selectedFilter === "consumed") {
-      return memories.filter((memory) => memory.delivery_status === "consumed");
+      return memories.filter((memory) => memory.was_executed);
     }
     if (selectedFilter === "expired") {
       return memories.filter((memory) => memory.delivery_status === "expired");
@@ -211,22 +228,9 @@ export function DirectorInterventionModal({
 
   const handleInjected = () => {
     onInjected();
-    void (async () => {
-      const [memoriesResult, governanceResult, observationResult] = await Promise.all([
-        getDirectorMemoriesResult(runId, maxMemories ?? 100),
-        getDirectorGovernanceRecordsResult(runId, { limit: maxMemories ?? 100 }),
-        getDirectorObservationResult(runId),
-      ]);
-      if (memoriesResult.data) {
-        setMemories(memoriesResult.data.memories);
-      }
-      if (governanceResult.data) {
-        setGovernanceRecords(governanceResult.data.records);
-      }
-      if (observationResult.data) {
-        setObservation(observationResult.data);
-      }
-    })();
+    setSelectedView("memories");
+    setSelectedFilter("all");
+    setRevision(value => value + 1);
   };
 
   const modal = (
@@ -241,17 +245,18 @@ export function DirectorInterventionModal({
         >
           <WorkspaceModalShell
             sidebar={
-              <>
+              <ScrollArea className="min-h-0 overflow-auto">
                 <div className="border-b border-slate-100 p-4">
                   <DirectorEventForm
                     runId={runId}
                     onInjected={handleInjected}
                     compact
                     locations={locations}
+                    participants={agents.filter(agent => agent.id !== world?.subject_agent_id)}
                   />
                 </div>
 
-                <ScrollArea className="flex-1 overflow-auto p-4">
+                <div className="p-4">
                   <div className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
                     运营视图
                   </div>
@@ -346,7 +351,7 @@ export function DirectorInterventionModal({
                       </>
                     )}
                   </div>
-                </ScrollArea>
+                </div>
 
                 <div className="border-t border-slate-100 p-4">
                   <div className="rounded-2xl bg-white p-4 shadow-xs">
@@ -367,7 +372,7 @@ export function DirectorInterventionModal({
                     {hasIssue && <p className="mt-2.5 text-xs text-amber-600">⚠️ 消费率较低</p>}
                   </div>
                 </div>
-              </>
+              </ScrollArea>
             }
           >
             <div className="mb-4">
@@ -395,6 +400,17 @@ export function DirectorInterventionModal({
               />
             </div>
 
+            {latestEvents?.length ? (
+              <section className="mb-4 space-y-1 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+                <h3 className="font-medium text-slate-800">最近的世界事件</h3>
+                {latestEvents.map(event => (
+                  <p key={event.id}>时间步 {event.tick_no} · {event.location_name} · {
+                    event.event_type === "director_shutdown" ? "地点关闭" :
+                    event.event_type === "director_power_outage" ? "停电" : "活动"
+                  } {typeof event.payload.message === "string" && event.payload.message}</p>
+                ))}
+              </section>
+            ) : null}
             <div className="mb-4 flex items-center gap-2">
               <span className="text-lg font-semibold text-ink">
                 {selectedView === "memories" && selectedFilter === "all" && "全部干预"}
@@ -417,24 +433,12 @@ export function DirectorInterventionModal({
 
             <div className="space-y-3">
               {selectedView === "memories" ? (
-                isLoadingMemories ? (
+                isLoadingMemories && memories.length === 0 ? (
                   <LoadingState message="正在加载导演明细..." size="sm" />
                 ) : memoryError ? (
                   <ErrorState
                     message={memoryError}
-                    onRetry={() => {
-                      void (async () => {
-                        setIsLoadingMemories(true);
-                        setMemoryError(null);
-                        const result = await getDirectorMemoriesResult(runId, maxMemories ?? 100);
-                        if (result.data) {
-                          setMemories(result.data.memories);
-                        } else {
-                          setMemoryError(result.error === "network_error" ? "后端不可达" : "明细加载失败");
-                        }
-                        setIsLoadingMemories(false);
-                      })();
-                    }}
+                    onRetry={() => setRevision(value => value + 1)}
                     size="sm"
                   />
                 ) : filteredMemories.length === 0 ? (
@@ -442,7 +446,7 @@ export function DirectorInterventionModal({
                     暂无{selectedFilter === "all" ? "" : "此类"}干预记录
                   </div>
                 ) : (
-                  filteredMemories.map((memory) => <DirectorMemoryCard key={memory.id} memory={memory} />)
+                  filteredMemories.map((memory) => <DirectorMemoryCard key={memory.id} memory={memory} agents={agents} />)
                 )
               ) : isLoadingGovernance ? (
                 <LoadingState message="正在加载治理记录..." size="sm" />
@@ -547,29 +551,26 @@ function NavItem({
   );
 }
 
-function DirectorMemoryCard({ memory }: { memory: DirectorMemory }) {
-  const statusMeta =
-    memory.delivery_status === "consumed"
-      ? {
-          label: "已消费",
-          tone: "bg-emerald-50 text-emerald-700 border-emerald-100",
-        }
-      : memory.delivery_status === "expired"
-        ? {
-            label: "已过期",
-            tone: "bg-slate-100 text-slate-700 border-slate-200",
-          }
-        : {
-            label: "待消费",
-            tone: "bg-amber-50 text-amber-700 border-amber-100",
-          };
+const deliveryLabels = {
+  queued: "待消费", consumed: "已消费", expired: "已过期", active: "执行中",
+  evaluating: "评估中", succeeded: "已成功", failed: "执行失败", cancelled: "已取消",
+};
+
+function DirectorMemoryCard({ memory, agents }: { memory: DirectorMemory; agents: AgentSummary[] }) {
+  const present = agents.filter(agent => memory.target_agent_ids.includes(agent.id)
+    && agent.current_location_id === memory.location_hint);
+  const tone = ["consumed", "succeeded"].includes(memory.delivery_status)
+    ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+    : ["expired", "cancelled", "failed"].includes(memory.delivery_status)
+      ? "bg-slate-100 text-slate-700 border-slate-200"
+      : "bg-amber-50 text-amber-700 border-amber-100";
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${statusMeta.tone}`}>
-            {statusMeta.label}
+          <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${tone}`}>
+            {deliveryLabels[memory.delivery_status] ?? memory.delivery_status}
           </span>
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
             时间步 {memory.tick_no}
@@ -582,7 +583,9 @@ function DirectorMemoryCard({ memory }: { memory: DirectorMemory }) {
       </div>
 
       <div className="mt-3 space-y-2 text-sm text-slate-600">
-        <p><span className="font-medium text-slate-700">状态：</span>{statusMeta.label}</p>
+        {memory.scene_goal === "activity" && memory.location_hint && agents.length > 0 && (
+          <p>当前在场 {present.length}/{memory.target_agent_ids.length} {present.map(agent => agent.name).join("、")}</p>
+        )}
         {memory.message_hint ? <p><span className="font-medium text-slate-700">内容：</span>{memory.message_hint}</p> : null}
         {memory.reason ? <p><span className="font-medium text-slate-700">原因：</span>{memory.reason}</p> : null}
         {memory.location_name || memory.location_hint ? (

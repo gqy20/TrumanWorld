@@ -1,0 +1,444 @@
+#include "TownDirector.h"
+#include "SandboxGameMode.h"
+#include "ResidentMotion.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/SkeletalMeshActor.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InputComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "UnrealClient.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Json.h"
+#include "TimerManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogTownDirector, Log, All);
+
+namespace
+{
+const TCHAR *ShotNames[] = {TEXT(""), TEXT("Island"), TEXT("Free camera"), TEXT("Follow"),
+    TEXT("Portrait"), TEXT("Dialogue"), TEXT("Cutaway"), TEXT("Street"), TEXT("Activity")};
+
+struct FDemoCue
+{
+    int32 Start, Shot;
+    const TCHAR *Label, *Room, *Action, *Mark;
+    const TCHAR *Partner = nullptr, *Reply = nullptr, *SecondMark = nullptr;
+};
+
+// Authored shots only. This sequence never sends messages to the simulation.
+constexpr FDemoCue Story[] = {
+    {0,1,TEXT("First light"),TEXT(""),TEXT("idle"),TEXT("home")},
+    {40,6,TEXT("A morning at home"),TEXT("Home"),TEXT("think"),TEXT("bed")},
+    {57,6,TEXT("Breakfast"),TEXT("Home"),TEXT("use_object"),TEXT("kitchen"),TEXT("spouse"),TEXT("sit"),TEXT("table")},
+    {80,6,TEXT("See you tonight"),TEXT("Home"),TEXT("wave"),TEXT("entry"),TEXT("spouse"),TEXT("talk"),TEXT("kitchen")},
+    {100,5,TEXT("A familiar face"),TEXT(""),TEXT("wave"),TEXT("home"),TEXT("neighbor"),TEXT("talk"),TEXT("garden")},
+    {126,3,TEXT("Across town"),TEXT(""),TEXT("walk"),TEXT("home")},
+    {150,6,TEXT("The corner cafe"),TEXT("Cafe"),TEXT("queue"),TEXT("queue"),TEXT("alice"),TEXT("use_object"),TEXT("service")},
+    {179,6,TEXT("The usual"),TEXT("Cafe"),TEXT("talk"),TEXT("queue"),TEXT("alice"),TEXT("carry"),TEXT("service")},
+    {202,6,TEXT("A coffee break"),TEXT("Cafe"),TEXT("drink"),TEXT("entry"),TEXT("alice"),TEXT("wave"),TEXT("service")},
+    {221,6,TEXT("A seat by the window"),TEXT("Cafe"),TEXT("sit"),TEXT("window"),TEXT("bob"),TEXT("sit"),TEXT("chair")},
+    {240,3,TEXT("To the harbor office"),TEXT(""),TEXT("walk"),TEXT("cafe")},
+    {260,6,TEXT("Desk duty"),TEXT("Office"),TEXT("sit"),TEXT("desk"),TEXT("bob"),TEXT("sit"),TEXT("chair")},
+    {283,6,TEXT("An incoming call"),TEXT("Office"),TEXT("phone"),TEXT("phone"),TEXT("bob"),TEXT("use_object"),TEXT("printer")},
+    {300,4,TEXT("A note in the square"),TEXT(""),TEXT("read"),TEXT("plaza")},
+    {334,5,TEXT("Comparing notes"),TEXT(""),TEXT("talk"),TEXT("plaza"),TEXT("friend"),TEXT("think"),TEXT("east")},
+    {360,7,TEXT("A change of plans"),TEXT(""),TEXT("phone"),TEXT("cafe")},
+    {386,4,TEXT("Something feels different"),TEXT(""),TEXT("surprised"),TEXT("cafe")},
+    {420,5,TEXT("A second encounter"),TEXT(""),TEXT("think"),TEXT("plaza"),TEXT("neighbor"),TEXT("talk"),TEXT("east")},
+    {450,6,TEXT("A visit downtown"),TEXT("Flat"),TEXT("talk"),TEXT("entry"),TEXT("friend"),TEXT("read"),TEXT("sofa")},
+    {480,5,TEXT("On the promenade"),TEXT(""),TEXT("talk"),TEXT("shore"),TEXT("friend"),TEXT("wave"),TEXT("bench")},
+    {508,3,TEXT("Last light on the water"),TEXT(""),TEXT("think"),TEXT("pier")},
+    {540,6,TEXT("Back home"),TEXT("Home"),TEXT("sit"),TEXT("sofa"),TEXT("spouse"),TEXT("read"),TEXT("table")},
+    {570,1,TEXT("Night falls"),TEXT(""),TEXT("idle"),TEXT("home")}
+};
+static_assert([] {
+    int32 Previous = -1;
+    for (const auto &Beat : Story)
+    {
+        if (Beat.Start <= Previous || Beat.Start >= 600 || Beat.Shot < 1 || Beat.Shot > 8)
+            return false;
+        Previous = Beat.Start;
+    }
+    return true;
+}());
+}
+
+bool ASandboxGameMode::InitDirector(const TSharedPtr<FJsonObject> &Scene, ACameraActor *Camera,
+                                    const TMap<FString, ASkeletalMeshActor *> &Agents)
+{
+    if (!FParse::Param(FCommandLine::Get(), TEXT("TWDemo")) &&
+        !FParse::Param(FCommandLine::Get(), TEXT("TWDirector")))
+        return true;
+    auto *Player = GetWorld()->GetFirstPlayerController();
+    if (!Player || Agents.IsEmpty())
+        return false;
+    for (const auto &Pair : Agents)
+        WorldAgents.Add(Pair.Key, Pair.Value);
+    Player->ClientSetHUD(ATownDirector::StaticClass());
+    auto *Director = Player->GetHUD<ATownDirector>();
+    return Director && Director->Start(this, Camera, Scene);
+}
+
+ASkeletalMeshActor *ATownDirector::ActorAt(int32 Index) const
+{
+    return Town->WorldAgents.FindRef(CastList[Index].Id).Get();
+}
+
+bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const TSharedPtr<FJsonObject> &Scene)
+{
+    Town = OwnerTown;
+    Camera = Lens;
+    Script = FParse::Param(FCommandLine::Get(), TEXT("TWDemo"));
+    if (Script && FParse::Param(FCommandLine::Get(), TEXT("TWStoryFilm")))
+        FilmFrame = 0;
+    if (Script && (FParse::Param(FCommandLine::Get(), TEXT("TWLive")) ||
+                   FParse::Param(FCommandLine::Get(), TEXT("TWReplay"))))
+        return false;
+    FParse::Value(FCommandLine::Get(), TEXT("TWDemoSeconds="), Duration);
+    if (!(Duration >= 1 && Duration <= 3600))
+        return false;
+    for (const auto &Value : Scene->GetArrayField(TEXT("items")))
+    {
+        auto Row = Value->AsObject();
+        const FString Asset = Row->GetStringField(TEXT("asset"));
+        if (Row->GetStringField(TEXT("kind")) == TEXT("place"))
+        {
+            const auto &P = Row->GetArrayField(TEXT("position"));
+            Places.Add(Asset, FVector(P[0]->AsNumber(), P[1]->AsNumber(), P[2]->AsNumber()));
+            continue;
+        }
+        const TSharedPtr<FJsonObject> *Clips = nullptr;
+        if (!Row->TryGetObjectField(TEXT("clips"), Clips) && Script)
+            return false;
+        if (Asset == TEXT("truman"))
+            Selected = CastList.Num();
+        const FString Id = Row->GetStringField(TEXT("id"));
+        const auto Avatar = Town->WorldAgents.FindRef(Id);
+        if (!Avatar.IsValid())
+            return false;
+        CastList.Add(FResident{Id, Asset, Row->GetStringField(TEXT("action")),
+                               Clips ? *Clips : nullptr, Avatar->GetActorTransform()});
+    }
+    if (CastList.IsEmpty())
+        return false;
+    HeroIndex = Selected;
+    if (Script && CastList[HeroIndex].Name != TEXT("truman"))
+        return false;
+    EnableInput(GetOwningPlayerController());
+    auto Bind = [&](FKey Key, auto Callback) {
+        FInputKeyBinding Binding(FInputChord(Key), IE_Pressed);
+        Binding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, Callback);
+        InputComponent->KeyBindings.Add(MoveTemp(Binding));
+    };
+    int32 LensIndex = 0;
+    for (const FKey &Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four,
+                             EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight})
+    {
+        ++LensIndex;
+        Bind(Key, [this,LensIndex] { SelectMode(LensIndex); });
+    }
+    Bind(EKeys::Tab, [this] {
+        Selected = (Selected + 1) % CastList.Num();
+        SelectMode(3);
+    });
+    Bind(EKeys::SpaceBar, [this] {
+        if (Script)
+        {
+            Paused = !Paused;
+            for (int32 I = 0; I < CastList.Num(); ++I)
+                if (auto *Avatar = ActorAt(I))
+                    Avatar->GetSkeletalMeshComponent()->bPauseAnims = Paused;
+        }
+    });
+    UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_READY scripted=%d residents=%d duration=%.1f"),
+           Script, CastList.Num(), Duration);
+    if (Script && !Stage(0))
+        return false;
+    if (!Town->ActiveInterior().IsEmpty())
+        Mode = 6;
+    GetWorldTimerManager().SetTimer(Clock, this, &ATownDirector::Advance, 1.f / 30, true);
+    return true;
+}
+
+void ATownDirector::SelectMode(int32 Next)
+{
+    Mode = Next;
+    if (Mode == 6)
+    {
+        if (Town->ActiveInterior().IsEmpty())
+            Town->ShowInterior(TEXT("Home"));
+    }
+    else if (!Town->ActiveInterior().IsEmpty())
+        Town->ShowInterior(TEXT(""));
+    UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_SHOT lens=%d id=%s"), Mode, *CastList[Selected].Id);
+}
+
+bool ATownDirector::Play(int32 I, const TCHAR *Action)
+{
+    if (I == INDEX_NONE || !ActorAt(I) || !CastList[I].Clips)
+        return false;
+    FString Path;
+    if (!CastList[I].Clips->TryGetStringField(Action, Path) ||
+        !Path.StartsWith(TEXT("/Game/Generated/Automation/Characters/")) || Path.Contains(TEXT("..")))
+        return false;
+    auto *Clip = LoadObject<UAnimSequence>(nullptr, *Path);
+    auto *Avatar = ActorAt(I);
+    auto *Mesh = Avatar->GetSkeletalMeshComponent();
+    if (!Clip || !Mesh->GetSkeletalMeshAsset() || Clip->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton())
+        return false;
+    const bool Sit = FCString::Strcmp(Action, TEXT("sit")) == 0;
+    Mesh->bPauseAnims = false;
+    Mesh->PlayAnimation(Clip, !Sit);
+    if (Sit)
+        Mesh->SetPosition(Clip->GetPlayLength() - .001f, false);
+    CastList[I].Action = Action;
+    return true;
+}
+
+bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark)
+{
+    const int32 I = CastList.IndexOfByPredicate([&](const FResident &R) { return R.Name == CastName; });
+    if (!Play(I, Action))
+        return false;
+    FVector Point;
+    float Yaw = 90;
+    if (!Town->ActiveInterior().IsEmpty())
+    {
+        if (!Town->InteriorSlot(Mark, Point, Yaw))
+            return false;
+        Yaw -= 90;
+    }
+    else
+    {
+        const FString Key(Mark);
+        if (Key == TEXT("home") || Key == TEXT("garden"))
+            Point = Places.FindRef(TEXT("home.row")) + FVector(-30, Key == TEXT("home") ? -57 : 77, 3);
+        else if (Key == TEXT("plaza") || Key == TEXT("east"))
+            Point = Places.FindRef(TEXT("civic.clock")) + FVector(-92, Key == TEXT("plaza") ? -58 : 76, 3);
+        else if (Key == TEXT("cafe"))
+            Point = Places.FindRef(TEXT("cafe.corner")) + FVector(-55, 0, 3);
+        else if (Key == TEXT("shore") || Key == TEXT("bench"))
+            Point = FVector(Key == TEXT("shore") ? -335 : -201, 2100, 3);
+        else if (Key == TEXT("pier"))
+            Point = FVector(-260, 2510, 5);
+        else
+            return false;
+    }
+    const bool Sit = FCString::Strcmp(Action, TEXT("sit")) == 0;
+    Point.Z -= Sit ? 32 : 0;
+    ActorAt(I)->SetActorLocationAndRotation(Point, FRotator(0, Yaw, 0));
+    return true;
+}
+
+bool ATownDirector::Stage(int32 Index)
+{
+    Cue = Index;
+    const auto &Beat = Story[Cue];
+    Caption = Beat.Label;
+    Route.Reset();
+    Selected = HeroIndex;
+    if (!Town->ShowInterior(Beat.Room) ||
+        !Pose(TEXT("truman"), Beat.Action, Beat.Mark) ||
+        (Beat.Partner && !Pose(Beat.Partner, Beat.Reply, Beat.SecondMark)))
+        return false;
+    Mode = Beat.Shot;
+    if (Mode == 6)
+        Town->SetInteriorDoor(Beat.Start == 80 || Beat.Start == 150 || Beat.Start == 450);
+    for (int32 I = 0; I < CastList.Num(); ++I)
+    {
+        auto *Avatar = ActorAt(I);
+        if (!Avatar || I == Selected)
+            continue;
+        auto *Hero = ActorAt(Selected);
+        if (Beat.Partner && CastList[I].Name == Beat.Partner)
+        {
+            Avatar->SetActorHiddenInGame(false);
+            if (Mode == 5)
+            {
+                const float Yaw = (Avatar->GetActorLocation() - Hero->GetActorLocation()).Rotation().Yaw;
+                Hero->SetActorRotation(FRotator(0,Yaw-90,0));
+                Avatar->SetActorRotation(FRotator(0,Yaw+90,0));
+            }
+        }
+        else if (Mode == 1)
+        {
+            Avatar->SetActorTransform(CastList[I].Start);
+            Avatar->SetActorHiddenInGame(false);
+        }
+        else
+            Avatar->SetActorHiddenInGame(true);
+    }
+    if (FCString::Strcmp(Beat.Action, TEXT("walk")) == 0)
+    {
+        const FVector End = Beat.Start == 126
+            ? Places.FindRef(TEXT("cafe.corner")) + FVector(-55,0,3)
+            : Places.FindRef(TEXT("office.midrise")) + FVector(-180,-420,3);
+        if (!ResidentRoute(ActorAt(Selected)->GetActorLocation(), End, Town->Footprints, Route))
+            return false;
+    }
+    UE_LOG(LogTownDirector, Display, TEXT("TW_DEMO_CUE source=script index=%d time=%d location=%s action=%s"),
+           Cue, Beat.Start, Beat.Room, Beat.Action);
+    return true;
+}
+
+void ATownDirector::Advance()
+{
+    if (!Town.IsValid() || !Camera.IsValid())
+        return;
+    if (Script && !Paused)
+    {
+        const float Step = 20.f / Duration;
+        Seconds += Step;
+        if (Seconds >= 600)
+        {
+            GetWorldTimerManager().ClearTimer(Clock);
+            UE_LOG(LogTownDirector, Display, TEXT("TW_DEMO_DONE source=script cues=%d"), Cue+1);
+            if (FParse::Param(FCommandLine::Get(), TEXT("TWDemoExit")))
+                FGenericPlatformMisc::RequestExit(false);
+            return;
+        }
+        while (Cue+1 < UE_ARRAY_COUNT(Story) && Seconds >= Story[Cue+1].Start)
+            if (!Stage(Cue+1))
+            {
+                UE_LOG(LogTownDirector, Error, TEXT("TW_DEMO_FAILED index=%d"), Cue);
+                GetWorldTimerManager().ClearTimer(Clock);
+                if (FParse::Param(FCommandLine::Get(), TEXT("TWDemoExit")))
+                    FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+                return;
+            }
+        Town->SetTownHour(6.f + 17.f * Seconds / 600.f);
+        if (!Route.IsEmpty())
+        {
+            auto *Hero = ActorAt(HeroIndex);
+            const FVector Offset = Route.Last() - Hero->GetActorLocation();
+            const double Distance = Offset.Size();
+            Hero->SetActorRotation(FRotator(0, Offset.Rotation().Yaw - 90, 0));
+            Hero->AddActorWorldOffset(Offset.GetSafeNormal() * FMath::Min(Distance, 145. * Step));
+            if (Distance <= 145. * Step)
+            {
+                Route.Pop();
+                if (Route.IsEmpty() && !Play(HeroIndex, TEXT("idle")))
+                    UE_LOG(LogTownDirector, Error, TEXT("TW_DEMO_FAILED idle index=%d"), Cue);
+            }
+        }
+    }
+    Frame();
+    if (FilmFrame >= 0 && !FScreenshotRequest::IsScreenshotRequested())
+        FScreenshotRequest::RequestScreenshot(
+            Town->EvidenceDir() / FString::Printf(TEXT("Frame%04d.png"), FilmFrame++), false, false);
+}
+
+void ATownDirector::Frame()
+{
+    if (!Town->ActiveInterior().IsEmpty())
+    {
+        Mode = 6;
+        return;
+    }
+    if (Mode == 6)
+        Mode = 1;
+    if (Mode == 2)
+    {
+        auto *PC = GetOwningPlayerController();
+        auto Axis = [&](FKey A, FKey B) { return int(PC->IsInputKeyDown(A))-int(PC->IsInputKeyDown(B)); };
+        auto Turn = Camera->GetActorRotation();
+        Turn.Yaw += Axis(EKeys::Right,EKeys::Left) * 2.;
+        Turn.Pitch = FMath::Clamp(Turn.Pitch + Axis(EKeys::Up,EKeys::Down)*2., -89., -5.);
+        FVector Eye = Camera->GetActorLocation() +
+            FRotator(0,Turn.Yaw,0).RotateVector(FVector(Axis(EKeys::W,EKeys::S),
+                Axis(EKeys::D,EKeys::A), Axis(EKeys::E,EKeys::Q))) * 16.;
+        Eye.Z = FMath::Clamp(Eye.Z, 40., 4800.);
+        Camera->SetActorLocationAndRotation(Eye,Turn);
+        return;
+    }
+    for (int32 I = 0; I < CastList.Num(); ++I)
+        if (const auto *Person = ActorAt(I))
+            if (const auto *Motion = Cast<UResidentMotion>(Person->GetSkeletalMeshComponent()->GetAnimInstance()))
+            {
+                const FString Action = Motion->Route.IsEmpty() ? Motion->Action : TEXT("walk");
+                if (Mode == 8 && Action != CastList[I].Action && Action != TEXT("idle"))
+                    Selected = I;
+                CastList[I].Action = Action;
+            }
+    auto *Avatar = ActorAt(Selected);
+    if (!Avatar)
+        return;
+    FVector Aim = Avatar->GetActorLocation() + FVector(0,0,87);
+    FVector Eye;
+    float Fov = 55;
+    if (Mode == 1)
+    {
+        Aim = {80,0,0};
+        Eye = FRotator(0,Script ? 10 * FMath::Sin(Seconds*.07f) : 0,0).RotateVector({-2420,0,3550});
+        Fov = 90;
+    }
+    else if (Mode == 4)
+    {
+        Aim.Z += 43;
+        Eye = Aim + Avatar->GetActorRightVector() * 174 + FVector(-42,0,45);
+        Fov = 39;
+    }
+    else if (Mode == 5)
+    {
+        double Nearest = 800.;
+        FVector Other = Aim;
+        for (int32 I = 0; I < CastList.Num(); ++I)
+            if (const auto *Partner = ActorAt(I); I != Selected && Partner && !Partner->IsHidden())
+            {
+                const FVector Point = Partner->GetActorLocation()+FVector(0,0,87);
+                if (const double D = FVector::Distance(Point,Aim); D < Nearest)
+                {
+                    Nearest = D;
+                    Other = Point;
+                }
+            }
+        FVector Side = FVector::CrossProduct(FVector::UpVector, Other-Aim).GetSafeNormal2D();
+        if (Side.IsNearlyZero())
+            Side = FVector(-1,0,0);
+        Aim = (Aim+Other)*.5;
+        Eye = Aim + Side * FMath::Max(332.,Nearest*1.5) + FVector(0,0,129);
+    }
+    else if (Mode == 7)
+    {
+        Aim = Places.FindRef(TEXT("cafe.corner")) + FVector(0,0,94);
+        Eye = Aim + FVector(-670,-272,490);
+        Fov = 68;
+    }
+    else
+    {
+        Eye = Aim + (Mode == 8 ? FVector(-495,204,436) : FVector(-359,-126,238));
+        if (Mode == 3 && Camera->GetActorLocation().Equals(Eye, 140))
+            Eye = FMath::VInterpTo(Camera->GetActorLocation(), Eye, 1.f/30, 9.f);
+    }
+    Camera->GetCameraComponent()->SetFieldOfView(Fov);
+    Camera->SetActorLocationAndRotation(Eye, (Aim-Eye).Rotation());
+}
+
+void ATownDirector::DrawHUD()
+{
+    Super::DrawHUD();
+    if (!Canvas || !Town.IsValid() || !CastList.IsValidIndex(Selected))
+        return;
+    const auto &Person = CastList[Selected];
+    const float Scale = FMath::Clamp(Canvas->SizeX / 1250.f, .75f, 1.65f);
+    const FLinearColor Gold(.98f,.71f,.36f), Ink(.016f,.033f,.043f,.86f);
+    const int32 Time = FMath::FloorToInt(360+Seconds*1.7f);
+    const FString Heading = Script
+        ? FString::Printf(TEXT("SCRIPTED DEMO    %02d:%02d     %s%s"), Time/60,Time%60,*Caption,
+                          Paused ? TEXT("   /   PAUSED") : TEXT(""))
+        : TEXT("DIRECTOR    1-8 Camera     TAB Resident     CTRL 1-4 Rooms");
+    DrawRect(Ink,18*Scale,18*Scale,458*Scale,62*Scale);
+    DrawRect(Gold,18*Scale,18*Scale,3*Scale,62*Scale);
+    DrawText(Heading,Gold,32*Scale,27*Scale,GEngine->GetMediumFont(),.95f*Scale);
+    const FString Label = FString::Printf(TEXT("%s     /     %s     /     %s   %s"),
+        *Person.Name.ToUpper(), *Person.Action, ShotNames[Mode], *Town->ActiveInterior());
+    DrawText(Label,FLinearColor::White,32*Scale,51*Scale,GEngine->GetMediumFont(),Scale);
+    if (Script)
+        DrawRect(Gold,18*Scale,80*Scale,458*Scale*Seconds/600,2*Scale);
+}

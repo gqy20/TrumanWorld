@@ -1,0 +1,44 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/HUD.h"
+#include "TownDirector.generated.h"
+
+class ASandboxGameMode;
+class ACameraActor;
+class ASkeletalMeshActor;
+class FJsonObject;
+UCLASS()
+class ATownDirector : public AHUD
+{
+    GENERATED_BODY()
+
+    struct FResident
+    {
+        FString Id, Name, Action;
+        TSharedPtr<FJsonObject> Clips;
+        FTransform Start;
+    };
+    TWeakObjectPtr<ASandboxGameMode> Town;
+    TWeakObjectPtr<ACameraActor> Camera;
+    TArray<FResident> CastList;
+    TMap<FString, FVector> Places;
+    FTimerHandle Clock;
+    int32 Selected = 0, HeroIndex = 0, Mode = 1, Cue = -1;
+    float Seconds = 0, Duration = 600;
+    bool Script = false, Paused = false;
+    int32 FilmFrame = -1;
+    TArray<FVector> Route;
+    FString Caption;
+    ASkeletalMeshActor *ActorAt(int32 Index) const;
+    void SelectMode(int32 Next);
+    void Advance();
+    void Frame();
+    bool Stage(int32 Index);
+    bool Play(int32 Index, const TCHAR *Action);
+    bool Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark);
+
+  public:
+    bool Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const TSharedPtr<FJsonObject> &Scene);
+    virtual void DrawHUD() override;
+};
