@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from snapshot import FIXTURE, MAP, VISUALS, centimeters, project
+from snapshot import FIXTURE, MAP, VISUALS, add_layout, centimeters, project, town_layout
 
 
 class SnapshotTest(unittest.TestCase):
@@ -47,6 +47,30 @@ class SnapshotTest(unittest.TestCase):
         del models["street.car"]
         self.assertNotIn("street_props", project(self.source, self.map, models, self.characters))
         self.assertEqual(scene["roads"], self.plan()["roads"])
+
+    def test_town_layout_is_visual_only(self):
+        models = {k: "/Game/Generated/Automation/LOD/Classic_" + k for k in VISUALS.values()}
+        models.update({"park.old-oak": "oak", "garden.lantern": "garden"})
+        scene = project(self.source, self.map, models, self.characters)
+        self.assertEqual(len(scene["backlots"]), 5)
+        self.assertEqual(scene["backlots"][0]["position"], [1680, -1320, 0])
+        self.assertEqual(scene["stall"], [-1105, 856, 0])
+        self.assertEqual(scene["tree_belt"][0]["position"], [-1110, 1690, 0])
+        office = next(row for row in scene["items"] if row["asset"] == "office.midrise")
+        self.assertEqual(office["display_offset"], [100, -175, 0])
+        self.assertEqual(scene["roads"], self.plan()["roads"])
+        self.assertEqual(
+            [(row["id"], row["position"]) for row in scene["items"]],
+            [(row["id"], row["position"]) for row in self.plan()["items"]],
+        )
+        layout = town_layout()
+        for change in (
+            {"map_id": "wrong-map"},
+            {"backlots": [dict(layout["backlots"][0], height_cm=-1)]},
+            {"stall": [False, 0, 0]},
+        ):
+            with self.assertRaises(ValueError):
+                add_layout(scene, models, layout | change)
 
     def test_motion_overrides_activity_and_pause(self):
         a = self.source["agents"][0]

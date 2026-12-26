@@ -295,6 +295,22 @@ else:
     if all((OUT / "StreetProps" / k / "LOD2/pbr.json").is_file() for k in nature):
         props += nature
     import_group(OUT / "StreetProps", {k: "street." + k for k in props}, models)
+    demo = OUT / "Demo"
+    ready = {}
+    for row in rows:
+        if row["source"] != "demo":
+            continue
+        name = row["id"].removeprefix("demo.")
+        if not re.fullmatch(r"[A-G][0-9]{2}", name):
+            raise ValueError(f"invalid demo ID: {name}")
+        plan = demo / name / "pbr.json"
+        if not (demo / name / "LOD2/pbr.json").is_file():
+            continue
+        if json.loads(plan.read_text(encoding="utf-8"))["sha256"] != row["sha256"]:
+            raise ValueError(f"stale Demo LODs: {name}")
+        ready[name] = row["id"]
+    if ready:
+        import_group(demo, ready, models)
     pending = OUT / "models.tmp"
     pending.write_text(json.dumps(models, indent=2), encoding="utf-8")
     pending.replace(OUT / "models.json")

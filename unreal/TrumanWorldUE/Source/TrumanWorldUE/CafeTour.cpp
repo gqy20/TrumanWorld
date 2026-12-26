@@ -51,6 +51,7 @@ void BatchFurniture(UWorld *World)
 
 void ASandboxGameMode::StartTour(ACameraActor *Camera)
 {
+    const bool Fixed = FParse::Param(FCommandLine::Get(), TEXT("TWSnapshot"));
     const bool Lean = FParse::Param(FCommandLine::Get(), TEXT("TWLean"));
     const FString Dir = EvidenceDir();
     if (Dir.IsEmpty())
@@ -65,12 +66,20 @@ void ASandboxGameMode::StartTour(ACameraActor *Camera)
     const FString File = Dir / (Lean ? (FParse::Param(FCommandLine::Get(), TEXT("TWMips")) ?
         TEXT("lean.csv") : TEXT("ism.csv")) : TEXT("baseline.csv"));
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
-        [Camera, Start, Rotation, File, Frame = -120, Last = 0.0,
+        [Camera, Start, Rotation, File, Fixed, Frame = Fixed ? -240 : -120, Last = 0.0,
          Csv = FString(TEXT("frame,ms,gpu_ms,draws,primitives,texture_mib\n"))](float) mutable
         {
             const double Now = FPlatformTime::Seconds();
             if (Frame >= 360)
             {
+                if (Fixed)
+                {
+                    FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([] {
+                        FGenericPlatformMisc::RequestExit(false);
+                    });
+                    FScreenshotRequest::RequestScreenshot(File.LeftChop(4) + TEXT(".png"), false, false);
+                    return false;
+                }
                 // Capture the route again outside the measured interval.
                 int32 Step = (Frame - 360) / 30;
                 if (Step == 5)
@@ -103,6 +112,8 @@ void ASandboxGameMode::StartTour(ACameraActor *Camera)
                     FGenericPlatformMisc::RequestExitWithStatus(false, 1);
                 return Saved;
             }
+            if (Fixed)
+                return true;
             const double Alpha = FMath::Clamp(Frame / 359., 0., 1.);
             Camera->SetActorLocationAndRotation(FMath::Lerp(Start, FVector(-109,-103,157),Alpha),
                 FMath::Lerp(Rotation, FRotator(-9,23,0),Alpha));

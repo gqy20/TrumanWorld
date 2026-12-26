@@ -1,7 +1,9 @@
 """把 API 快照投影为仅包含渲染所需字段的本地场景计划。"""
 
+import json
 import math
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 FIXTURE = Path(__file__).parent / "fixtures/narrative.json"
@@ -44,6 +46,33 @@ def index(rows):
             raise ValueError(f"无效或重复 ID: {key!r}")
         result[key] = row
     return result
+
+
+@cache
+def town_layout():
+    return json.loads(MAP.with_name("ue-layout.json").read_text(encoding="utf-8"))
+
+
+def add_layout(scene, models, layout):
+    if scene["map_id"] != layout["map_id"]:
+        raise ValueError("UE 布局与地图不匹配")
+    for row in scene["items"]:
+        if row["kind"] == "place" and row["asset"] in layout["display_offsets"]:
+            row["display_offset"] = centimeters(layout["display_offsets"][row["asset"]])
+    if "garden_mesh" not in scene:
+        return
+    scene["stall"] = centimeters(layout["stall"])
+    scene["tree_belt"] = [dict(position=centimeters(p)) for p in layout["tree_belt"]]
+    scene["backlots"] = []
+    for key, lot in index(layout["backlots"]).items():
+        height = lot["height_cm"]
+        if type(height) is not int or not 0 < height <= 2000:
+            raise ValueError(f"{key}: 无效建筑高度")
+        mesh = models[lot["asset"]]
+        if mesh.startswith("/Game/Generated/Automation/LOD/Classic_"):
+            scene["backlots"].append(
+                dict(id=key, mesh=mesh, position=centimeters(lot["position"]), height_cm=height)
+            )
 
 
 def add_cafe(scene, snapshot, world, characters, meshes):
@@ -224,6 +253,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
                 if all("street." + key in models for key in nature):
                     props += nature
                 scene["street_props"] = {key: models["street." + key] for key in props}
+    add_layout(scene, models, town_layout())
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)
     return scene

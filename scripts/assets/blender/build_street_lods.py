@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / "tools/unreal"
 sys.path.insert(0, str(TOOLS))
+from catalog import demo_plan  # noqa: E402
 from pbr import batch, prepare  # noqa: E402
 from ue import blender_path  # noqa: E402
 
@@ -29,12 +30,11 @@ BUDGETS = {
 }
 
 
-def build(source, output, names):
+def build(source, output, names, budgets):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as staging:
         run = Path(staging)
         rows = batch(source, run, names)
-        budgets = {name: BUDGETS.get(name, (32000, 12000, 4000)) for name in names}
         (run / "budgets.json").write_text(json.dumps(budgets))
         subprocess.run(
             [
@@ -72,13 +72,31 @@ def build(source, output, names):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("--props", action="store_true")
-    parser.add_argument("--names", choices=(*NAMES, *BUDGETS), nargs="+")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--props", action="store_true")
+    mode.add_argument(
+        "--demo", action="store_true", help="Build all available Demo models or --names"
+    )
+    parser.add_argument(
+        "--plan", action="store_true", help="Offline Demo budget and availability only"
+    )
+    parser.add_argument("--names", nargs="+")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    group = "StreetProps" if args.props else "Buildings"
-    names = tuple(BUDGETS) if args.props else NAMES
-    if args.names and not set(args.names) <= set(names):
-        parser.error("Use --props only for street props")
+    if args.demo:
+        group = "Demo"
+        catalog, plan = demo_plan(args.source)
+        if args.plan:
+            print(json.dumps(plan, indent=2))
+            sys.exit(0)
+        available = {k: catalog["assets"][k]["lod"] for k in plan["ready"]}
+    else:
+        if args.plan:
+            parser.error("--plan requires --demo")
+        group = "StreetProps" if args.props else "Buildings"
+        available = BUDGETS if args.props else {k: (32000, 12000, 4000) for k in NAMES}
+    names = args.names or list(available)
+    if not names or len(names) != len(set(names)) or not set(names) <= available.keys():
+        parser.error(f"Select distinct, available {group} IDs: {', '.join(available)}")
     output = args.output or ROOT / "unreal/TrumanWorldUE/Saved/Automation" / group
-    build(args.source, output.resolve(), args.names or names)
+    build(args.source, output.resolve(), names, {k: available[k] for k in names})

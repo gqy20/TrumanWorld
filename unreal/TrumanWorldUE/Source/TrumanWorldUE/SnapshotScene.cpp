@@ -507,7 +507,10 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 }
             }
             // Two striped farmers' stalls on the lawn beside the promenade.
-            const FVector Stall(-1105, Side * 856., 0);
+            FVector Stall(-1105, 856, 0);
+            if (Data->HasField(TEXT("stall")) && !ReadPoint(Data, TEXT("stall"), Stall))
+                return false;
+            Stall.Y *= Side;
             Detail(Cube, Sand, Stall, {202, 216, 3});
             Detail(Cube, Wood, Stall + FVector(0, 0, 42), {85, 164, 84});
             for (int Edge : {-1, 1})
@@ -547,11 +550,17 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             return false;
         const FBox Box = Oak->GetBoundingBox();
         const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+        const TArray<TSharedPtr<FJsonValue>> *Belt = nullptr;
+        if (Data->HasField(TEXT("tree_belt")) && !Data->TryGetArrayField(TEXT("tree_belt"), Belt))
+            return false;
         for (int32 Side : {-1, 1})
-            for (int32 I = 0; I < 8; ++I)
+            for (int32 I = 0; I < (Belt ? Belt->Num() : 8); ++I)
             {
                 // Leave the waterfront approach at X = -890 free of trunks.
-                const FVector Point(Town && I == 0 ? -1110 : -850 + 345 * I, Side * (1690 + 137 * (I % 2)), 0);
+                FVector Point(Town && I == 0 ? -1110 : -850 + 345 * I, 1690 + 137 * (I % 2), 0);
+                if (Belt && (!(*Belt)[I]->AsObject() || !ReadPoint((*Belt)[I]->AsObject(), TEXT("position"), Point)))
+                    return false;
+                Point.Y *= Side;
                 const double Scale = (200 + (I * 41) % 115) / Box.GetSize().Z;
                 const float Yaw = Side * I * 53.f;
                 if (HasNature)
@@ -630,6 +639,42 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         Strip->SetActorScale3D(FVector((B - A).Size() / 100 + 1, 1.6, 0.01));
         Strip->GetStaticMeshComponent()->SetMaterial(0, Road);
     }
+    // Rear lots dress the lane without creating new destinations or simulation obstacles.
+    if (Town && Data->HasField(TEXT("backlots")))
+    {
+        const TArray<TSharedPtr<FJsonValue>> *Lots;
+        if (!Data->TryGetArrayField(TEXT("backlots"), Lots))
+            return false;
+        if (!Lots->IsEmpty())
+        {
+            Detail(Cube, Mortar, {1410, -527, 0}, {120, 2010, 1.6});
+            for (int I = 0; I < 34; ++I)
+                Detail(Cube, I % 3 ? Sand : Paver, {1410, -1502. + I * 59, 1}, {116, 57, .6});
+            Detail(Cube, Sand, {1240, -705, 0}, {330, 96, 1.3});
+        }
+        for (const auto &Value : *Lots)
+        {
+            const auto Row = Value->AsObject();
+            FVector Lot;
+            double Height;
+            FString Path;
+            if (!Row || !ReadPoint(Row, TEXT("position"), Lot) || !Row->TryGetStringField(TEXT("mesh"), Path) ||
+                !Row->TryGetNumberField(TEXT("height_cm"), Height) || !(Height > 0 && Height <= 2000))
+                return false;
+            auto *Mesh = GeneratedAsset<UStaticMesh>(Path, TEXT("LOD/Classic_"));
+            if (!Mesh || Mesh->GetBoundingBox().GetSize().Z <= 0)
+                return false;
+            const FBox Box = Mesh->GetBoundingBox();
+            const double Size = Height / Box.GetSize().Z;
+            const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+            SpawnMesh(Mesh, Lot - FRotator(0, 180, 0).RotateVector(Base) * Size, 180)
+                ->SetActorScale3D(FVector(Size));
+            Detail(Cube, Sand, Lot + FVector(-60, 0, 0), {410, 334, 1});
+            if (!Props.IsEmpty())
+                PlaceProp(TEXT("shrub"), Lot + FVector(-180, 103, 1), 61, 180);
+        }
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_BACKLOTS_READY count=%d"), Lots->Num());
+    }
     if (!SyncCafe(Data))
         return false;
     int32 Agents = 0;
@@ -676,41 +721,14 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 else if (Asset != TEXT("mall.harbor"))
                     Height = 380;
             }
-            // The rear lane is outside the simulation graph. Reuse meshes without adding destinations.
-            if (Studio && Town)
+            // Display offsets leave the logical entrances in the simulation unchanged.
+            if (Studio && Row->HasField(TEXT("display_offset")))
             {
-                auto Backlot = [&](double Y, double H, double X) {
-                    const double Size = H / Box.GetSize().Z;
-                    const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
-                    const FVector Lot(X, Y, 0);
-                    SpawnMesh(Mesh, Lot - FRotator(0, 180, 0).RotateVector(Base) * Size, 180)
-                        ->SetActorScale3D(FVector(Size));
-                    Detail(Cube, Sand, Lot + FVector(-60, 0, 0), {410, 334, 1});
-                    if (!Props.IsEmpty())
-                        PlaceProp(TEXT("shrub"), {X - 180, Y + 103, 1}, 61, 180);
-                };
-                if (Asset == TEXT("home.row"))
-                {
-                    Detail(Cube, Mortar, {1410, -527, 0}, {120, 2010, 1.6});
-                    for (int I = 0; I < 34; ++I)
-                        Detail(Cube, I % 3 ? Sand : Paver, {1410, -1502. + I * 59, 1}, {116, 57, .6});
-                    Detail(Cube, Sand, {1240, -705, 0}, {330, 96, 1.3});
-                    Backlot(-1320, 248, 1680);
-                    Backlot(-170, 267, 1700);
-                }
-                else if (Asset == TEXT("home.central"))
-                {
-                    Backlot(-960, 358, 1640);
-                    Backlot(208, 371, 1660);
-                }
-                else if (Asset == TEXT("cafe.corner"))
-                    Backlot(-563, 284, 1670);
+                FVector Offset;
+                if (!ReadPoint(Row, TEXT("display_offset"), Offset))
+                    return false;
+                Pos += Offset;
             }
-            // Stagger the two storefronts along the same sightline, keeping logical entrances fixed.
-            if (Studio && Asset == TEXT("office.midrise"))
-                Pos += FVector(100, -175, 0);
-            if (Studio && Asset == TEXT("mall.harbor"))
-                Pos.Y += 98;
             const double Scale = Height / Box.GetSize().Z;
             if (Town && Asset != TEXT("civic.clock"))
             {

@@ -1,0 +1,19 @@
+{
+  "map_id": "narrative-world-v1",
+  "display_offsets": {
+    "office.midrise": [-1.75, 0, -1],
+    "mall.harbor": [0.98, 0, 0]
+  },
+  "backlots": [
+    {"id": "lane-01", "asset": "home.row", "position": [-13.2, 0, -16.8], "height_cm": 248},
+    {"id": "lane-02", "asset": "home.central", "position": [-9.6, 0, -16.4], "height_cm": 358},
+    {"id": "lane-03", "asset": "cafe.corner", "position": [-5.63, 0, -16.7], "height_cm": 284},
+    {"id": "lane-04", "asset": "home.row", "position": [-1.7, 0, -17], "height_cm": 267},
+    {"id": "lane-05", "asset": "home.central", "position": [2.08, 0, -16.6], "height_cm": 371}
+  ],
+  "stall": [8.56, 0, 11.05],
+  "tree_belt": [
+    [16.9, 0, 11.1], [18.27, 0, 5.05], [16.9, 0, 1.6], [18.27, 0, -1.85],
+    [16.9, 0, -5.3], [18.27, 0, -8.75], [16.9, 0, -12.2], [18.27, 0, -15.65]
+  ]
+}
