@@ -41,7 +41,7 @@ constexpr FDemoCue Story[] = {
     {126,3,TEXT("Across town"),TEXT(""),TEXT("walk"),TEXT("home")},
     {150,6,TEXT("The corner cafe"),TEXT("Cafe"),TEXT("queue"),TEXT("queue"),TEXT("alice"),TEXT("use_object"),TEXT("service")},
     {179,6,TEXT("The usual"),TEXT("Cafe"),TEXT("talk"),TEXT("queue"),TEXT("alice"),TEXT("carry"),TEXT("service")},
-    {202,6,TEXT("A coffee break"),TEXT("Cafe"),TEXT("drink"),TEXT("entry"),TEXT("alice"),TEXT("wave"),TEXT("service")},
+    {202,6,TEXT("A coffee break"),TEXT("Cafe"),TEXT("drink"),TEXT("queue2"),TEXT("alice"),TEXT("wave"),TEXT("service")},
     {221,6,TEXT("A seat by the window"),TEXT("Cafe"),TEXT("sit"),TEXT("window"),TEXT("bob"),TEXT("sit"),TEXT("chair")},
     {240,3,TEXT("To the harbor office"),TEXT(""),TEXT("walk"),TEXT("cafe")},
     {260,6,TEXT("Desk duty"),TEXT("Office"),TEXT("sit"),TEXT("desk"),TEXT("bob"),TEXT("sit"),TEXT("chair")},
@@ -67,6 +67,19 @@ static_assert([] {
     }
     return true;
 }());
+
+// Hide teleports and set changes, but keep uninterrupted coverage at the same marks.
+bool StoryCut(int32 Index)
+{
+    if (Index <= 0 || Index >= UE_ARRAY_COUNT(Story))
+        return false;
+    const auto &Before = Story[Index-1];
+    const auto &After = Story[Index];
+    return Before.Shot != After.Shot || FCString::Strcmp(Before.Room, After.Room) != 0 ||
+           FCString::Strcmp(Before.Mark, After.Mark) != 0 ||
+           FCString::Strcmp(Before.SecondMark ? Before.SecondMark : TEXT(""),
+                            After.SecondMark ? After.SecondMark : TEXT("")) != 0;
+}
 }
 
 bool ASandboxGameMode::InitDirector(const TSharedPtr<FJsonObject> &Scene, ACameraActor *Camera,
@@ -241,7 +254,7 @@ void ATownDirector::SelectMode(int32 Next)
         UE_LOG(LogTownDirector, Display, TEXT("TW_DIRECTOR_SHOT lens=%d id=%s"), Mode, *CastList[Selected].Id);
 }
 
-bool ATownDirector::Play(int32 I, const TCHAR *Action)
+bool ATownDirector::Play(int32 I, const TCHAR *Action, bool SeatedRead)
 {
     if (I == INDEX_NONE || !ActorAt(I) || !CastList[I].Clips)
         return false;
@@ -252,10 +265,17 @@ bool ATownDirector::Play(int32 I, const TCHAR *Action)
     auto *Clip = LoadObject<UAnimSequence>(nullptr, *Path);
     auto *Avatar = ActorAt(I);
     auto *Mesh = Avatar->GetSkeletalMeshComponent();
-    if (!Clip || !Mesh->GetSkeletalMeshAsset() || Clip->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton())
+    if (!Clip || Clip->GetPlayLength() <= 0 || !Mesh->GetSkeletalMeshAsset() ||
+        Clip->GetSkeleton() != Mesh->GetSkeletalMeshAsset()->GetSkeleton())
         return false;
-    if (!UResidentMotion::PlayScript(Mesh, Clip, Action))
+    if (SeatedRead && !Play(I, TEXT("sit")))
         return false;
+    if (!SeatedRead && !UResidentMotion::PlayScript(Mesh, Clip, Action))
+        return false;
+    auto *Motion = CastChecked<UResidentMotion>(Mesh->GetAnimInstance());
+    Motion->Upper = SeatedRead ? Clip : nullptr;
+    Motion->UpperTime = 0;
+    Motion->UpperWeight = SeatedRead ? 1.f : 0.f;
     CastList[I].Action = Action;
     return true;
 }
@@ -263,7 +283,9 @@ bool ATownDirector::Play(int32 I, const TCHAR *Action)
 bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark)
 {
     const int32 I = CastList.IndexOfByPredicate([&](const FResident &R) { return R.Name == CastName; });
-    if (!Play(I, Action))
+    const bool SeatedRead = FCString::Strcmp(Action, TEXT("read")) == 0 &&
+        (FCString::Strcmp(Mark, TEXT("sofa")) == 0 || FCString::Strcmp(Mark, TEXT("table")) == 0);
+    if (!Play(I, Action, SeatedRead))
         return false;
     FVector Point;
     float Yaw = 90;
@@ -289,7 +311,7 @@ bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR
         else
             return false;
     }
-    const bool Sit = FCString::Strcmp(Action, TEXT("sit")) == 0;
+    const bool Sit = SeatedRead || FCString::Strcmp(Action, TEXT("sit")) == 0;
     Point.Z -= Sit ? 32 : 0;
     ActorAt(I)->SetActorLocationAndRotation(Point, FRotator(0, Yaw, 0));
     return true;
@@ -308,7 +330,12 @@ bool ATownDirector::Stage(int32 Index)
         return false;
     Mode = Beat.Shot;
     if (Mode == 6)
+    {
         Town->SetInteriorDoor(FCString::Strcmp(Beat.Mark, TEXT("entry")) == 0 || Beat.Start == 150);
+        RoomEye = Camera->GetActorLocation();
+        RoomAim = ActorAt(HeroIndex)->GetActorLocation() + FVector(0,0,90);
+        RoomFov = Camera->GetCameraComponent()->FieldOfView;
+    }
     for (int32 I = 0; I < CastList.Num(); ++I)
     {
         auto *Avatar = ActorAt(I);
@@ -318,16 +345,21 @@ bool ATownDirector::Stage(int32 Index)
         if (Beat.Partner && CastList[I].Name == Beat.Partner)
         {
             Avatar->SetActorHiddenInGame(false);
-            if (Mode == 5)
+            if (Mode == 6)
+                RoomAim = (RoomAim + Avatar->GetActorLocation() + FVector(0,0,90)) * .5;
+            if (Mode == 5 || Beat.Start == 80 || Beat.Start == 450)
             {
                 const float Yaw = (Avatar->GetActorLocation() - Hero->GetActorLocation()).Rotation().Yaw;
                 Hero->SetActorRotation(FRotator(0,Yaw-90,0));
-                Avatar->SetActorRotation(FRotator(0,Yaw+90,0));
+                if (Beat.Start != 450)
+                    Avatar->SetActorRotation(FRotator(0,Yaw+90,0));
             }
         }
         else if (Mode == 1)
         {
             Avatar->SetActorTransform(CastList[I].Start);
+            if (Index > 0 && !Play(I, TEXT("idle")))
+                return false;
             Avatar->SetActorHiddenInGame(false);
         }
         else
@@ -372,12 +404,19 @@ void ATownDirector::Advance()
                 return;
             }
         Town->SetTownHour(6.f + 17.f * Seconds / 600.f);
+        for (int32 I = 0; I < CastList.Num(); ++I)
+            if (auto *Actor = ActorAt(I); Actor && !Actor->IsHidden())
+                if (auto *Motion = Cast<UResidentMotion>(Actor->GetSkeletalMeshComponent()->GetAnimInstance());
+                    Motion && Motion->Upper)
+                    Motion->UpperTime = FMath::Fmod(Motion->UpperTime + 1.f/30, Motion->Upper->GetPlayLength());
         if (!Route.IsEmpty())
         {
             auto *Hero = ActorAt(HeroIndex);
             const FVector Offset = Route.Last() - Hero->GetActorLocation();
             const double Distance = Offset.Size();
-            Hero->SetActorRotation(FRotator(0, Offset.Rotation().Yaw - 90, 0));
+            if (!Offset.IsNearlyZero())
+                Hero->SetActorRotation(FMath::RInterpConstantTo(Hero->GetActorRotation(),
+                    FRotator(0, Offset.Rotation().Yaw - 90, 0), Step, 330.f));
             Hero->AddActorWorldOffset(Offset.GetSafeNormal() * FMath::Min(Distance, 145. * Step));
             if (Distance <= 145. * Step)
             {
@@ -398,6 +437,16 @@ void ATownDirector::Frame()
     if (!Town->ActiveInterior().IsEmpty())
     {
         Mode = 6;
+        if (Script && !Paused && Cue >= 0 && Cue+1 < UE_ARRAY_COUNT(Story) &&
+            Town->ActiveInterior() == Story[Cue].Room)
+        {
+            // Pan and zoom from the open side, never travel through a wall.
+            const float Progress = (Seconds - Story[Cue].Start) / (Story[Cue+1].Start - Story[Cue].Start);
+            const float Ease = FMath::SmoothStep(0.f,1.f,Progress);
+            const auto Aim = (RoomAim - RoomEye).Rotation();
+            Camera->SetActorRotation(FMath::RInterpTo(Camera->GetActorRotation(), Aim, 1.f/30, 2.4f));
+            Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(RoomFov, 49.f, Ease));
+        }
         return;
     }
     if (Mode == 6)
@@ -479,6 +528,16 @@ void ATownDirector::DrawHUD()
     Super::DrawHUD();
     if (!Canvas || !Town.IsValid())
         return;
+    if (Script && Cue >= 0)
+    {
+        const float Span = FMath::Clamp(190.f / Duration, .08f, 3.2f);
+        float Gap = StoryCut(Cue) ? Seconds - Story[Cue].Start : Span;
+        if (StoryCut(Cue+1))
+            Gap = FMath::Min(Gap, Story[Cue+1].Start - Seconds);
+        if (Gap < Span)
+            DrawRect(FLinearColor(.007f,.013f,.022f,1.f-FMath::SmoothStep(0.f,Span,Gap)),
+                     0,0,Canvas->SizeX,Canvas->SizeY);
+    }
     const float Scale = FMath::Clamp(Canvas->SizeX / 1250.f, .75f, 1.65f);
     const FLinearColor Gold(.98f,.71f,.36f), Ink(.016f,.033f,.043f,.86f);
     const int32 Time = FMath::FloorToInt(360+Seconds*1.7f);

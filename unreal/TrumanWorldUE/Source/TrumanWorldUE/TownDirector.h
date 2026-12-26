@@ -27,6 +27,8 @@ class ATownDirector : public AHUD
     int32 Selected = 0, HeroIndex = 0, Mode = 1, Cue = -1;
     float Seconds = 0, Duration = 600;
     bool Script = false, Paused = false;
+    FVector RoomEye = FVector::ZeroVector, RoomAim = FVector::ZeroVector;
+    float RoomFov = 0;
     int32 FilmFrame = -1;
     TArray<FVector> Route;
     FString Caption;
@@ -38,7 +40,7 @@ class ATownDirector : public AHUD
     void Advance();
     void Frame();
     bool Stage(int32 Index);
-    bool Play(int32 Index, const TCHAR *Action);
+    bool Play(int32 Index, const TCHAR *Action, bool SeatedRead = false);
     bool Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark);
 
   public:

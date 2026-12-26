@@ -23,7 +23,7 @@ class UResidentMotion : public UAnimInstance
     virtual void NativeUpdateAnimation(float DeltaSeconds) override;
     void Express(float Delta, bool Moving);
     bool Scripted = false;
-    float Joy = 0, EyesClosed = 0;
+    float Joy = 0, EyesClosed = 0, Mouth = 0;
 
   public:
     static bool PlayScript(USkeletalMeshComponent *Mesh, UAnimSequence *Clip, const TCHAR *ActionName);

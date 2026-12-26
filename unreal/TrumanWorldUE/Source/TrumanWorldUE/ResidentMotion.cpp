@@ -23,7 +23,9 @@ struct FResidentProxy : FAnimInstanceProxy
         FVector Axis;
         float Weight;
         bool Right;
+        float Cup, Phone;
     };
+    int32 CupIndex = INDEX_NONE, PhoneIndex = INDEX_NONE;
     TArray<FJoint> Fingers;
     TWeakObjectPtr<USkeletalMesh> Rig;
     int32 HeadIndex = INDEX_NONE;
@@ -35,14 +37,34 @@ struct FResidentProxy : FAnimInstanceProxy
         Rig = Mesh;
         Fingers.Reset();
         const auto &Ref = Mesh->GetRefSkeleton();
+        // Studio rest-pose fits in radians, index to thumb. Minimize phalanx clearance
+        // error against the skinned cup (40 mm radius) and phone (18 mm thick).
+        struct FFit { const TCHAR *Folder; float Cup[5], Phone[5]; };
+        static constexpr FFit Fits[] = {
+            {TEXT("/alice_c_v4/"),      {-.42f,-.23f,-.30f,-.42f,-.33f}, {0,0,-.02f,-.06f,-.08f}},
+            {TEXT("/studio_bob/"),      {-.13f,.03f,0,-.23f,.37f},      {.02f,-.01f,-.07f,-.18f,-.09f}},
+            {TEXT("/studio_friend/"),   {.11f,.16f,.18f,.02f,0},        {0,.05f,-.10f,-.30f,-.16f}},
+            {TEXT("/studio_neighbor/"), {-.42f,-.21f,-.29f,-.42f,-.42f},{-.06f,-.07f,-.11f,-.15f,-.39f}},
+            {TEXT("/studio_spouse/"),   {-.35f,-.15f,-.18f,-.42f,-.42f},{0,.02f,0,-.15f,-.06f}},
+            {TEXT("/studio_truman/"),   {-.19f,-.07f,-.10f,-.30f,.33f}, {.10f,-.06f,-.14f,-.15f,-.09f}}
+        };
+        const FString Path = Mesh->GetPathName();
+        const FFit *Fit = nullptr;
+        for (const auto &Candidate : Fits)
+            if (Path.Contains(Candidate.Folder))
+                Fit = &Candidate;
+        CupIndex = Ref.FindBoneIndex(TEXT("prop_drink"));
+        PhoneIndex = Ref.FindBoneIndex(TEXT("prop_phone"));
         HeadIndex = Ref.FindBoneIndex(TEXT("head"));
         if (HeadIndex != INDEX_NONE)
             HeadAxis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, HeadIndex)
                 .GetRotation().UnrotateVector(FVector::ForwardVector);
+        static constexpr const TCHAR *Digits[] = {TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky"), TEXT("thumb")};
         for (bool Right : {false, true})
-            for (const TCHAR *Digit : {TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky"), TEXT("thumb")})
+            for (int32 D = 0; D < UE_ARRAY_COUNT(Digits); ++D)
                 for (int32 N = 1; N <= 3; ++N)
                 {
+                    const TCHAR *Digit = Digits[D];
                     const FString Name = FString::Printf(TEXT("%s_0%d_%s"), Digit, N, Right ? TEXT("r") : TEXT("l"));
                     const int32 Index = Ref.FindBoneIndex(FName(*Name));
                     if (Index == INDEX_NONE)
@@ -52,8 +74,13 @@ struct FResidentProxy : FAnimInstanceProxy
                     const FVector Axis = Rest.GetRotation().UnrotateVector(FVector::RightVector);
                     const bool Thumb = FCString::Strcmp(Digit, TEXT("thumb")) == 0;
                     const float Weight = Thumb ? -.35f : (N == 1 ? .55f : N == 2 ? 1.f : .73f);
-                    Fingers.Add(FJoint{Index, Axis, Weight * (Rest.GetLocation().X < 0 ? -1.f : 1.f), Right});
+                    const float Sign = Rest.GetLocation().X < 0 ? -1.f : 1.f;
+                    const float Falloff = Sign * (N == 1 ? 1.f : N == 2 ? .65f : .38f);
+                    Fingers.Add(FJoint{Index, Axis, Weight * Sign, Right,
+                        Fit && Right ? Fit->Cup[D] * Falloff : 0.f,
+                        Fit && Right ? Fit->Phone[D] * Falloff : 0.f});
                 }
+        // The friend rig has only 27 articulated finger joints. Missing joints are skipped.
         UE_LOG(LogTemp, Display, TEXT("TW_GESTURE rig=%s fingers=%d head=%d"), *GetNameSafe(Mesh),
                Fingers.Num(), HeadIndex != INDEX_NONE);
     }
@@ -126,8 +153,17 @@ struct FResidentProxy : FAnimInstanceProxy
         };
         if (HeadIndex != INDEX_NONE)
             Rotate(HeadIndex, HeadAxis, HeadNod);
+        // Prop scale is animated from 0.0001 to 1. Follow the blended pose, including seated overlays.
+        auto Visibility = [&](int32 Index) {
+            if (Index == INDEX_NONE)
+                return 0.f;
+            const auto Bone = Container.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
+            return Bone.IsValid() ? FMath::SmoothStep(.001f, .98f, float(Output.Pose[Bone].GetScale3D().X)) : 0.f;
+        };
+        const float Cup = Visibility(CupIndex), Phone = Visibility(PhoneIndex);
         for (const auto &Joint : Fingers)
-            Rotate(Joint.Index, Joint.Axis, Joint.Weight * (Joint.Right ? GripR : GripL));
+            Rotate(Joint.Index, Joint.Axis, Joint.Weight * (Joint.Right ? GripR : GripL)
+                + Joint.Cup * Cup + Joint.Phone * Phone);
         return true;
     }
 };
@@ -263,7 +299,7 @@ void UResidentMotion::Express(float Delta, bool Moving)
         Both = .29f + .19f * Gesture;
     Ease(LeftGrip, Both);
     Ease(RightGrip, !Moving && (Action == TEXT("drink") || Action == TEXT("phone"))
-        ? .045f + .035f * Gesture : Both);
+        ? .012f * Gesture : Both);
     if (!HasExpressions)
         return;
     auto *Mesh = GetOwningComponent();
@@ -274,9 +310,13 @@ void UResidentMotion::Express(float Delta, bool Moving)
     Mesh->SetMorphTarget(TEXT("Frown"), Frown);
     Mesh->SetMorphTarget(TEXT("Smile"), (.16f + .45f * Conversation + .78f * Joy)
         * (1.f - Frown) * (1.f - Surprise) * (1.f - Doubt));
-    const float Voice = FMath::Square(FMath::Sin(13.f * Beat + .65f * Gesture))
-        * FMath::SmoothStep(-1.f, .1f, FMath::Cos(5.f * Beat));
-    Mesh->SetMorphTarget(TEXT("Speak"), .75f * Surprise + Conversation * Voice);
+    // Alternate stressed and short syllables, with quiet intervals for breathing and listening.
+    const float Phrase = FMath::SmoothStep(-.55f, .15f, FMath::Cos(4.f * Beat + .5f * Gesture));
+    const float Pulse = FMath::Sin(14.f * Beat + .58f * Gesture + .28f * FMath::Sin(11.f * Beat));
+    const float Voice = Phrase * FMath::Square(Pulse) * (.73f + .23f * FMath::Cos(9.f * Beat));
+    const float TargetMouth = .62f * Surprise + Conversation * Voice;
+    Mouth = FMath::FInterpTo(Mouth, TargetMouth, Delta, TargetMouth > Mouth ? 21.f : 16.f);
+    Mesh->SetMorphTarget(TEXT("Speak"), FMath::Clamp(Mouth, 0.f, 1.f));
 }
 
 void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResidentPeer> Peers)

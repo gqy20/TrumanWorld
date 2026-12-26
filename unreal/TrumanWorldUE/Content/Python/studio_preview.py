@@ -135,23 +135,29 @@ float bend = sin(dot(p, float2(.42, .67)) - Seconds * .42) + sin(p.y * .82 + Sec
 float a = sin(dot(p, float2(1.2, 0.6)) + bend - Seconds * 1.6);
 float b = sin(dot(p, float2(-0.8, 2.1)) + 1.7*sin(p.x*.68) + Seconds * 1.1);
 float ripple = sin(dot(p, float2(5.8, 2.8)) + a + Seconds * 2.5);
-float w = d + 0.20 * a + 0.12 * b + 0.04 * ripple;
+float w = d + 0.20 * a + 0.12 * b + 0.04 * ripple + .24 * bend;
 float crest = sin(w * 3.3 + Seconds * 2.2);
-float foam = smoothstep(0.92, 1.0, crest) * smoothstep(-0.7, 0.45, a + b);
+float foam = smoothstep(0.90, 1.0, crest) * smoothstep(-0.55, 0.65, a + b + .28 * bend);
 float3 water = lerp(float3(0.025,0.34,0.35), float3(0.009,0.12,0.23), smoothstep(2,11,w));
 water *= 1.0 + lerp(.075,.025,smoothstep(4,13,d)) * (a + b) + .025 * ripple;
 return lerp(water, float3(0.74,0.91,0.90), foam * (1 - smoothstep(3,8,d)));
 """)
     wave(ue.MaterialProperty.MP_NORMAL, 230, """
-float2 p = PosCm.xy * 0.01;
+float2 p = PosCm.xy * 0.01 - float2(3, 0);
+float d = length(max(abs(p) - float2(16.5,23), 0.));
+float swell = sin(dot(p,float2(.28,-.19)) + Seconds*.23);
+float offshore = smoothstep(3.,14., d);
+// Break up parallel highlights without adding fine detail at the horizon.
+p += offshore * float2(swell, sin(p.x*.34 + swell - Seconds*.28)) * 1.8;
 float bend = sin(dot(p, float2(.42, .67)) - Seconds * .42) + sin(p.y * .82 + Seconds * .31);
 float a = cos(dot(p, float2(1.2, 0.6)) + bend - Seconds * 1.6);
 float b = cos(dot(p, float2(-0.8, 2.1)) + 1.7*sin(p.x*.68) + Seconds * 1.1);
 float c = cos(dot(p, float2(5.8, 2.8)) + b + Seconds * 2.5);
 float e = cos(dot(p, float2(-3.6, 9.7)) + a - Seconds * 3.1);
-float detail = 1 - smoothstep(3.,15.,length(max(abs(p-float2(3,0))-float2(16.5,23),0.)));
-return normalize(float3(.052*a - .028*b + detail*(.031*c - .009*e),
-                        .026*a + .066*b + detail*(.015*c + .024*e), 1.0));
+float2 slope = float2(.052*a - .028*b, .026*a + .066*b);
+slope *= lerp(1., .27 + .12*swell, offshore);
+slope += (1. - offshore) * float2(.031*c - .009*e, .015*c + .024*e);
+return normalize(float3(slope, 1.0));
 """)
     wave(ue.MaterialProperty.MP_WORLD_POSITION_OFFSET, 460, """
 return float3(0, 0, 2.4 * sin(Seconds * 1.15));
