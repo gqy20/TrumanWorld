@@ -10,6 +10,14 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_director_check_requires_unlocked_snapshot(self):
+        for args in (["live"], ["snapshot", "--town-view", "Cafe"], ["snapshot", "--lod-run", "demo"]):
+            with patch.object(sys, "argv", ["ue.py", *args, "--director-check"]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    ue.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("--director-check", sys.stderr.write.call_args.args[0])
+
     def test_studio_cast_rejects_mixed_modes(self):
         for args in (["snapshot", "--alice-sample"], ["build"]):
             with patch.object(sys, "argv", ["ue.py", *args, "--studio-cast"]), patch("sys.stderr"):

@@ -6,7 +6,7 @@ public class TrumanWorldUE : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "SmartObjectsModule" });
-        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "GameplayTags", "WorldConditions", "InputCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "RHI", "GameplayTags", "WorldConditions", "InputCore", "UMG", "Slate", "SlateCore" });
         PublicDependencyModuleNames.Add("StateTreeModule");
         if (Target.bBuildEditor)
             PrivateDependencyModuleNames.AddRange(new[] { "StateTreeEditorModule", "PropertyBindingUtils" });

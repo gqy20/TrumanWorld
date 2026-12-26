@@ -124,7 +124,8 @@ void ASandboxGameMode::StartPlay()
                     }
                     const FString Output = EvidenceDir() / (bSnapshot ? TEXT("Snapshot.png") : TEXT("Sandbox.png"));
                     UE_LOG(LogTrumanWorld, Display, TEXT("TW_CAPTURE_REQUEST file=%s"), *Output);
-                    FScreenshotRequest::RequestScreenshot(Output, false, false);
+                    FScreenshotRequest::RequestScreenshot(Output,
+                        FParse::Param(FCommandLine::Get(), TEXT("TWDirector")), false);
                 },
                 4.f, false);
         }

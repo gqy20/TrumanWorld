@@ -898,6 +898,14 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={LiveEnvelope}")
         markers.append("Result={Success} Name={Streets}")
         markers.append("Result={Success} Name={RoomLayout}")
+    if name == "snapshot" and getattr(opts, "director_check", False):
+        args.extend(["-TWDirector", "-TWDeskCheck", "-RenderOffscreen", f"-TWEvidence={RUN.name}"])
+        markers.extend(["TW_DESK_READY", "TW_DESK_CHECK_OK"])
+        result = execute(name, args, markers, context=context)
+        images = [RUN / f"{view}.png" for view in ("Overview", "Follow", "Cafe")]
+        for path in images:
+            check_png(path)
+        return {**result, "images": [str(path) for path in images]}
     if name in ("capture", "snapshot"):
         args.extend(["-TWCapture", "-RenderOffscreen"])
         args.append(f"-TWEvidence={RUN.name}")
@@ -936,6 +944,7 @@ def main():
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
     parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用六位 Studio 居民")
+    parser.add_argument("--director-check", action="store_true", help="snapshot: 离屏验证导演面板、鼠标与镜头")
     parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier",
                                                "Home", "Flat", "Cafe", "Office", "Clinic", "Mall"),
                         help="snapshot: 全岛、住宅、海岸或后街")
@@ -978,6 +987,8 @@ def main():
             parser.error("登记候选需要 --task-id")
         if opts.task_id and (opts.references or opts.budget != 200):
             parser.error("登记已有任务与计划参数不可混用")
+    if opts.director_check and (opts.command != "snapshot" or opts.town_view or opts.lod_run):
+        parser.error("--director-check 仅用于全镇 snapshot，不能指定固定机位或单独道具")
     if opts.town_view and (opts.command != "snapshot" or opts.lod_run):
         parser.error("--town-view 仅用于全镇 snapshot，不能与 --lod-run 同时使用")
     if opts.studio_cast and (opts.command not in ("snapshot", "live") or opts.alice_sample):

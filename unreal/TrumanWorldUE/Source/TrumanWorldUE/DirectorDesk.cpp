@@ -1,0 +1,398 @@
+#include "DirectorDesk.h"
+#include "TownDirector.h"
+#include "SandboxGameMode.h"
+#include "Animation/SkeletalMeshActor.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
+#include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+
+namespace
+{
+struct FDeskPlace
+{
+    const TCHAR *Asset, *Room, *Title;
+};
+const FDeskPlace DeskPlaces[] = {{TEXT("cafe.corner"), TEXT("Cafe"), TEXT("海湾咖啡馆")},
+                                 {TEXT("home.row"), TEXT("Home"), TEXT("海滨住宅")},
+                                 {TEXT("home.central"), TEXT("Flat"), TEXT("中央公寓")},
+                                 {TEXT("office.midrise"), TEXT("Office"), TEXT("办公楼")},
+                                 {TEXT("clinic.corner"), TEXT("Clinic"), TEXT("社区诊所")},
+                                 {TEXT("mall.harbor"), TEXT("Mall"), TEXT("港湾商场")},
+                                 {TEXT("civic.clock"), TEXT(""), TEXT("钟楼广场")}};
+const TCHAR *DeskLenses[] = {TEXT(""),     TEXT("全景"), TEXT("自由"), TEXT("跟随"), TEXT("特写"),
+                             TEXT("对话"), TEXT("室内"), TEXT("街景"), TEXT("自动")};
+
+FString Label(const FString &Value)
+{
+    static const TMap<FString, FString> Labels = {
+        {TEXT("alice"), TEXT("Alice")},     {TEXT("bob"), TEXT("Bob")},
+        {TEXT("truman"), TEXT("楚门")},     {TEXT("spouse"), TEXT("Meryl")},
+        {TEXT("friend"), TEXT("Marlon")},   {TEXT("neighbor"), TEXT("Lauren")},
+        {TEXT("walk"), TEXT("步行")},       {TEXT("move"), TEXT("前往目的地")},
+        {TEXT("idle"), TEXT("闲暇")},       {TEXT("work"), TEXT("工作")},
+        {TEXT("rest"), TEXT("休息")},       {TEXT("talk"), TEXT("交谈")},
+        {TEXT("drink"), TEXT("喝饮品")},    {TEXT("use_object"), TEXT("使用物品")},
+        {TEXT("eat"), TEXT("用餐")},        {TEXT("sleep"), TEXT("睡眠")},
+        {TEXT("think"), TEXT("思考")},      {TEXT("sit"), TEXT("就座")},
+        {TEXT("running"), TEXT("运行中")},  {TEXT("paused"), TEXT("已暂停")},
+        {TEXT("completed"), TEXT("已结束")}};
+    if (const auto *Found = Labels.Find(Value.ToLower()))
+        return *Found;
+    return Value.Left(14);
+}
+} // namespace
+
+const UDirectorDesk::FTarget *UDirectorDesk::Hit(const FVector2D &Point) const
+{
+    for (int32 I = Targets.Num() - 1; I >= 0; --I)
+        if (Targets[I].Rect.IsInsideOrOn(Point))
+            return &Targets[I];
+    return nullptr;
+}
+
+int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const FSlateRect &,
+                                 FSlateWindowElementList &Out, int32 Layer, const FWidgetStyle &, bool) const
+{
+    Targets.Reset();
+    auto *PC = GetOwningPlayer();
+    auto *D = PC ? PC->GetHUD<ATownDirector>() : nullptr;
+    if (!D || !D->Town.IsValid())
+        return Layer;
+    const auto *Town = D->Town.Get();
+    const FVector2D Size = G.GetLocalSize();
+    const float S = FMath::Min(Size.X / 1120., Size.Y / 630.);
+    if (S <= 0)
+        return Layer;
+    const float W = Size.X / S, H = Size.Y / S;
+    const FLinearColor Ink(.009f, .046f, .056f, .96f), Teal(.022f, .105f, .117f), Gold(1, .64f, .092f),
+        Paper(1, .943f, .81f), White(1, .985f, .923f), Muted(.58f, .78f, .76f), Mint(.22f, .87f, .58f);
+    static const FSlateRoundedBoxBrush Round(FLinearColor::White, 10.f);
+    static const FSlateRoundedBoxBrush Pill(FLinearColor::White);
+    const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+    auto Geo = [&](float X, float Y, float B, float A) {
+        return G.ToPaintGeometry(FVector2f(B * S, A * S), FSlateLayoutTransform(FVector2f(X * S, Y * S)));
+    };
+    auto Box = [&](float X, float Y, float B, float A, FLinearColor C, bool Oval = false) {
+        FSlateDrawElement::MakeBox(Out, ++Layer, Geo(X, Y, B, A), Oval ? &Pill : &Round, ESlateDrawEffect::None,
+                                   C);
+    };
+    auto Text = [&](float X, float Y, float B, float A, FString Str, FLinearColor C, float Pt = 11,
+                    bool Center = false) {
+        auto Font = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), FMath::Max(8, FMath::RoundToInt(Pt * S)));
+        FVector2D Extent = Measure->Measure(Str, Font);
+        if (Extent.X > B * S)
+        {
+            while (Str.Len() && Measure->Measure(Str + TEXT("…"), Font).X > B * S)
+                Str.LeftChopInline(1);
+            Str += TEXT("…");
+            Extent = Measure->Measure(Str, Font);
+        }
+        FSlateDrawElement::MakeText(
+            Out, ++Layer, Geo(X + (Center ? (B - Extent.X / S) * .5f : 0), Y + (A - Extent.Y / S) * .5f, B, A),
+            Str, Font, ESlateDrawEffect::None, C);
+    };
+    bool WorldTargets = true;
+    auto Area = [&](float X, float Y, float B, float A, EAction Action = EAction::Block, int32 Index = 0,
+                    FString Id = {}) {
+        FBox2D R(FVector2D(X * S, Y * S), FVector2D((X + B) * S, (Y + A) * S));
+        Targets.Add({R, Action, Index, Id, WorldTargets});
+        return R.IsInsideOrOn(Pointer);
+    };
+    auto Button = [&](float X, float Y, float B, float A, const FString &Title, EAction Action, bool On = false,
+                      int32 I = 0, FString Id = {}) {
+        const bool Hover = Area(X, Y, B, A, Action, I, Id);
+        Box(X, Y, B, A, On ? Gold : Hover ? FLinearColor(.05f, .21f, .22f) : Teal, true);
+        Text(X, Y, B, A, Title, On ? Ink : White, 11, true);
+    };
+    auto Card = [&](float X, float Y, float B, float A) {
+        Area(X, Y, B, A);
+        Box(X, Y + 3, B, A, FLinearColor(0, 0, 0, .24f));
+        Box(X, Y, B, A, Ink);
+    };
+    int32 VX, VY;
+    PC->GetViewportSize(VX, VY);
+    auto Project = [&](const FVector &World, FVector2D &P) {
+        if (VX <= 0 || VY <= 0 || !PC->ProjectWorldLocationToScreen(World, P))
+            return false;
+        P = FVector2D(P.X * W / VX, P.Y * H / VY);
+        return P.X > 0 && P.X < W && P.Y > 0 && P.Y < H;
+    };
+    const bool Live = Town->LiveTick >= 0;
+    const FString Room = Town->ActiveInterior();
+    const bool Wide = Room.IsEmpty() && (D->Mode == 1 || D->Mode == 2 || D->Mode == 7);
+    if (Wide)
+    {
+        for (int32 I = 0; I < UE_ARRAY_COUNT(DeskPlaces); ++I)
+        {
+            const auto &Place = DeskPlaces[I];
+            const FVector *Pos = D->PlaceTargets.Find(Place.Asset);
+            FVector2D P;
+            if (!Pos || !Project(*Pos + FVector(0, 0, 120), P))
+                continue;
+            const bool Hover = Area(P.X - 44, P.Y - 33, 88, 69, EAction::Room, I);
+            if (Hover || Panel == EAction::Places)
+            {
+                Box(P.X - 49, P.Y - 33, 98, 26, Gold, true);
+                Text(P.X - 49, P.Y - 33, 98, 26, Place.Title, Ink, 10, true);
+            }
+            Box(P.X - 4, P.Y - 4, 8, 8, Gold, true);
+        }
+    }
+    for (int32 I = 0; I < D->CastList.Num(); ++I)
+    {
+        auto *Actor = D->ActorAt(I);
+        if (!Actor || Actor->IsHidden())
+            continue;
+        FVector2D Head, Feet;
+        if (!Project(Actor->GetActorLocation() + FVector(0, 0, 165), Head) ||
+            !Project(Actor->GetActorLocation(), Feet))
+            continue;
+        const float B = FMath::Clamp(float(FVector2D::Distance(Head, Feet) * .42), 14.f, 58.f);
+        const bool Hover = Area(Head.X - B, Head.Y - 10, 2 * B, FMath::Max(26., Feet.Y - Head.Y + 10),
+                                EAction::Resident, I, D->CastList[I].Id);
+        const bool Current = I == D->Selected && (D->Mode == 3 || D->Mode == 4 || D->Mode == 5);
+        if (Hover || Current)
+        {
+            Box(Head.X - 41, Head.Y - 34, 82, 24, Gold, true);
+            Text(Head.X - 41, Head.Y - 34, 82, 24, Label(D->CastList[I].Name), Ink, 10, true);
+        }
+        else if (Wide && D->CastList.Num() <= 12)
+            Box(Head.X - 3, Head.Y - 7, 6, 6, Mint, true);
+    }
+    WorldTargets = false;
+    Card(18, 16, 205, 42);
+    Text(32, 16, 88, 42, TEXT("海湾小镇"), Gold, 14);
+    const bool Stale = Live && Town->bLiveStale;
+    Box(124, 33, 8, 8, Stale ? Gold : Mint, true);
+    Text(140, 16, 80, 42, !Live ? TEXT("离线快照") : Stale ? TEXT("连接中断") : Label(D->LiveStatus), White, 10);
+    const int32 Minutes = FMath::RoundToInt(Town->LastHour * 60.f) % 1440;
+    const FString Time = Live          ? D->LiveClock
+                         : Minutes < 0 ? TEXT("--:--")
+                                       : FString::Printf(TEXT("%02d:%02d"), Minutes / 60, Minutes % 60);
+    Card(W / 2 - 127, 16, 254, 42);
+    Text(W / 2 - 114, 16, 48, 42, Town->Overcast ? TEXT("阴天") : TEXT("晴朗"), Gold, 11, true);
+    Text(W / 2 - 64, 16, 76, 42, Time, White, 15, true);
+    Text(W / 2 + 14, 16, 104, 42,
+         Live ? FString::Printf(TEXT("步数  %d"), Town->LiveTick)
+              : FString::Printf(TEXT("%d 位居民"), D->CastList.Num()),
+         Muted, 11, true);
+    Card(W - 137, 16, 119, 42);
+    Button(W - 132, 21, 109, 32, TEXT("操作指南  ?"), EAction::Help, Panel == EAction::Help);
+    const float Y = H - 65, X = W / 2 - 241;
+    Card(X, Y, 482, 47);
+    for (int32 I = 1; I <= 8; ++I)
+        Button(X + 6 + (I - 1) * 59, Y + 6, 56, 35, DeskLenses[I], EAction::Lens, D->Mode == I, I);
+    Card(W - 192, Y, 174, 47);
+    Button(W - 186, Y + 6, 78, 35, TEXT("居民"), EAction::People, Panel == EAction::People);
+    Button(W - 103, Y + 6, 79, 35, TEXT("地点"), EAction::Places, Panel == EAction::Places);
+    const float NY = News ? H - 144 : H - 65;
+    Card(18, NY, 253, H - 18 - NY);
+    Text(32, NY, 182, 43, TEXT("小镇动态"), Gold, 12);
+    Button(222, NY + 7, 39, 29, News ? TEXT("−") : TEXT("+"), EAction::News);
+    if (News)
+    {
+        TArray<FString> Rows;
+        if (Live && !D->StoryLines.IsEmpty())
+            Rows = D->StoryLines;
+        else if (D->CastList.IsValidIndex(D->Selected))
+        {
+            const auto &R = D->CastList[D->Selected];
+            Rows.Add(Label(R.Name) + TEXT("   /   ") + Label(R.Action));
+            Rows.Add(Live ? TEXT("暂无公开动态") : TEXT("快照仅供观察，世界未推进"));
+        }
+        for (int32 I = 0; I < 3 && I < Rows.Num(); ++I)
+            Text(32, NY + 42 + 24 * I, 225, 23, Rows[FMath::Max(0, Rows.Num() - 3) + I], I ? Muted : White, 10);
+    }
+    if (Panel != EAction::Close)
+    {
+        const float L = W - 278, Top = 76;
+        const bool People = Panel == EAction::People, Help = Panel == EAction::Help;
+        const int32 Count = People ? D->CastList.Num() : UE_ARRAY_COUNT(DeskPlaces);
+        const int32 Pages = FMath::Max(1, (Count + 6) / 7);
+        const int32 Start = People ? FMath::Min(Page, Pages - 1) * 7 : 0;
+        const int32 N = Help ? 6 : FMath::Min(7, Count - Start);
+        const float A = 60 + N * 46 + (Pages > 1 ? 43 : 0);
+        Card(L, Top, 260, A);
+        Text(L + 16, Top, 186, 46,
+             Help     ? TEXT("操作指南")
+             : People ? TEXT("小镇居民")
+                      : TEXT("地点一览"),
+             White, 13);
+        Button(L + 216, Top + 7, 34, 32, TEXT("×"), EAction::Close);
+        Box(L + 5, Top + 46, 250, A - 51, Paper);
+        static const TCHAR *Tips[] = {TEXT("左键    选择居民或地点"),        TEXT("右键拖动    旋转镜头"),
+                                      TEXT("中键拖动    平移镜头"),          TEXT("滚轮    调整视野"),
+                                      TEXT("1–8    切换镜头     H    隐藏"), TEXT("Tab    跟随下一位居民")};
+        for (int32 I = 0; I < N; ++I)
+        {
+            const int32 Index = I + Start;
+            const float Row = Top + 52 + 46 * I;
+            if (Help)
+            {
+                Text(L + 20, Row, 228, 43, Tips[I], Ink, 11);
+                continue;
+            }
+            const bool Selected =
+                People ? Index == D->Selected : !Room.IsEmpty() && Room == DeskPlaces[Index].Room;
+            const FString Id = People ? D->CastList[Index].Id : FString();
+            const bool Hover = Area(L + 11, Row, 238, 42, People ? EAction::Resident : EAction::Room, Index, Id);
+            if (Hover || Selected)
+                Box(L + 11, Row, 238, 42, Hover ? Gold : FLinearColor(1, .80f, .35f));
+            Box(L + 20, Row + 7, 28, 28, Teal, true);
+            Text(L + 20, Row + 7, 28, 28, FString::FromInt(Index + 1), Gold, 10, true);
+            Text(L + 57, Row, 107, 42, People ? Label(D->CastList[Index].Name) : FString(DeskPlaces[Index].Title),
+                 Ink, 12);
+            Text(L + 166, Row, 74, 42,
+                 People ? Label(D->CastList[Index].Action)
+                        : FString(Selected     ? TEXT("当前")
+                                  : Index == 6 ? TEXT("定位")
+                                               : TEXT("进入")),
+                 Teal, 10, true);
+        }
+        if (Pages > 1)
+        {
+            Button(L + 14, Top + A - 43, 76, 32, TEXT("上一页"), EAction::Page, false, -1);
+            Text(L + 90, Top + A - 43, 80, 32, FString::Printf(TEXT("%d / %d"), Start / 7 + 1, Pages), Ink, 10,
+                 true);
+            Button(L + 170, Top + A - 43, 76, 32, TEXT("下一页"), EAction::Page, false, 1);
+        }
+    }
+    return Layer;
+}
+
+void UDirectorDesk::Activate(const FTarget &Target)
+{
+    auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
+    if (!D || !D->Town.IsValid())
+        return;
+    switch (Target.Action)
+    {
+    case EAction::Lens:
+        D->SelectMode(Target.Index);
+        break;
+    case EAction::Room: {
+        const auto &Place = DeskPlaces[Target.Index];
+        if (!D->PlaceTargets.Contains(Place.Asset))
+            break;
+        if (*Place.Room)
+        {
+            if (D->Town->ShowInterior(Place.Room))
+                D->SelectMode(6);
+        }
+        else
+        {
+            D->SelectMode(2);
+            const FVector Aim = D->PlaceTargets.FindChecked(Place.Asset);
+            D->Camera->SetActorLocationAndRotation(Aim + FVector(-630, 0, 570), FVector(630, 0, -570).Rotation());
+        }
+        UE_LOG(LogTemp, Display, TEXT("TW_DESK_PLACE asset=%s"), Place.Asset);
+        break;
+    }
+    case EAction::Resident: {
+        const int32 Index = D->CastList.IndexOfByPredicate([&](const auto &R) { return R.Id == Target.Id; });
+        if (Index != INDEX_NONE)
+        {
+            D->Selected = Index;
+            D->SelectMode(3);
+        }
+        break;
+    }
+    case EAction::People:
+    case EAction::Places:
+    case EAction::Help:
+    case EAction::Close:
+        Panel = Panel == Target.Action ? EAction::Close : Target.Action;
+        Page = D->Selected / 7;
+        break;
+    case EAction::News:
+        News = !News;
+        break;
+    case EAction::Page:
+        Page = FMath::Clamp(Page + Target.Index, 0, FMath::Max(0, (D->CastList.Num() - 1) / 7));
+        break;
+    default:
+        break;
+    }
+}
+
+FReply UDirectorDesk::NativeOnMouseButtonDown(const FGeometry &G, const FPointerEvent &Event)
+{
+    Pointer = G.AbsoluteToLocal(Event.GetScreenSpacePosition());
+    const auto *Target = Hit(Pointer);
+    const auto Key = Event.GetEffectingButton();
+    if (Key == EKeys::LeftMouseButton && Target)
+        Activate(*Target);
+    if ((!Target || Target->World) && (Key == EKeys::RightMouseButton || Key == EKeys::MiddleMouseButton))
+    {
+        Drag = Key;
+        return FReply::Handled().CaptureMouse(TakeWidget());
+    }
+    return FReply::Handled();
+}
+
+FReply UDirectorDesk::NativeOnMouseMove(const FGeometry &G, const FPointerEvent &Event)
+{
+    const FVector2D Next = G.AbsoluteToLocal(Event.GetScreenSpacePosition());
+    const FVector2D Delta = Next - Pointer;
+    Pointer = Next;
+    auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
+    if (Drag.IsValid() && !Delta.IsNearlyZero() && D && D->Camera.IsValid() && D->Town.IsValid() &&
+        D->Town->ActiveInterior().IsEmpty())
+    {
+        if (D->Mode != 2)
+            D->SelectMode(2);
+        auto Turn = D->Camera->GetActorRotation();
+        if (Drag == EKeys::RightMouseButton)
+        {
+            Turn.Yaw += Delta.X * .24;
+            Turn.Pitch = FMath::Clamp(Turn.Pitch - Delta.Y * .24, -89., -5.);
+            D->Camera->SetActorRotation(Turn);
+        }
+        else
+        {
+            const FVector Eye = D->Camera->GetActorLocation();
+            D->Camera->SetActorLocation(Eye +
+                                        FRotator(0, Turn.Yaw, 0).RotateVector(FVector(Delta.Y, -Delta.X, 0)) *
+                                            FMath::Max(.3, Eye.Z * .0015));
+        }
+    }
+    return FReply::Handled();
+}
+
+FReply UDirectorDesk::NativeOnMouseButtonUp(const FGeometry &, const FPointerEvent &Event)
+{
+    if (Event.GetEffectingButton() != Drag)
+        return FReply::Handled();
+    Drag = FKey();
+    return FReply::Handled().ReleaseMouseCapture();
+}
+
+void UDirectorDesk::NativeOnMouseCaptureLost(const FCaptureLostEvent &Event)
+{
+    Drag = FKey();
+    Super::NativeOnMouseCaptureLost(Event);
+}
+
+FReply UDirectorDesk::NativeOnMouseWheel(const FGeometry &G, const FPointerEvent &Event)
+{
+    const auto *T = Hit(G.AbsoluteToLocal(Event.GetScreenSpacePosition()));
+    if (T && !T->World)
+        return FReply::Handled();
+    auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
+    if (!D || !D->Town.IsValid() || !D->Camera.IsValid())
+        return FReply::Handled();
+    const float Factor = FMath::Pow(.89f, Event.GetWheelDelta());
+    if (!D->Town->ActiveInterior().IsEmpty())
+    {
+        auto *Lens = D->Camera->GetCameraComponent();
+        Lens->SetFieldOfView(FMath::Clamp(Lens->FieldOfView * Factor, 30.f, 90.f));
+    }
+    else
+        D->Zoom = FMath::Clamp(D->Zoom * Factor, .36f, 1.65f);
+    return FReply::Handled();
+}

@@ -200,7 +200,23 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 `--story` 默认播放 600 秒并自动退出，接受 1 至 3600 秒。加速仅用于检查流程，无法代表正常节奏和动作质量。`--verify-story` 离屏运行，检查 `TW_DEMO_DONE`。`--capture` 与 `--duration` 分别输出快照和 Live 截图。自定义 `--scene` 要传经投影的 `scene.json`，原始 API 世界响应应交给 `ue.py snapshot --fixture` 处理。
 
-固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe、Office、Clinic 和 Mall。固定镜头可以与 Live 配合，和导演、脚本互斥。Live 导演面板显示模拟时间、tick 和运行状态，断线时显示 `DISCONNECTED`。
+固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe、Office、Clinic 和 Mall。固定镜头可以与 Live 配合，和导演、脚本互斥。
+
+### 中文导演视角
+
+从启动器选择自由导演，或在 Live 连接后进入导演模式。离线快照不会推进世界。顶部显示天气、时间和运行状态，断线时显示「连接中断」。左下角可收起动态面板。界面只读取公开状态，切换镜头不会改变模拟速度或居民决策。
+
+| 操作 | 效果 |
+|---|---|
+| 点击居民或右下角「居民」列表 | 跟随目标，Tab 切换到下一位 |
+| 全景中点击建筑标记或选择「地点」 | 查看六处室内，或定位钟楼广场。用全景返回 |
+| 室外右键拖动、中键拖动、滚轮 | 旋转、平移、缩放。拖动进入自由镜头 |
+| 1 到 8 或底栏 | 全景、自由、跟随、特写、对话、室内、街景、自动 |
+| H | 隐藏或恢复界面 |
+
+在仓库根目录用 `uv run --project backend --frozen python tools/unreal/ue.py snapshot --studio-cast --director-check` 进行编辑器离屏检查。使用默认全镇样例，模拟 UMG 鼠标输入，核对跟随、切换咖啡馆、返回全景及自由镜头。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`。打包版可用 `launch --director --capture` 保留界面截图。
+
+本机 P3.1 / P3.2 复验记录：编辑器 960 × 540 使用 `20261226T163325-033008Z`，1600 × 900 使用 `p3-desk02`。Win64 Development 1920 × 1080 导演截图为 `1a9d8473c06146c0bb49f75ea5d6c1b8`。这些是本地运行 ID，截图不入库。自动化调用 UMG 事件处理器，实体鼠标、触控和不同系统缩放比例仍需单独验收。
 
 ## 本机性能对照
 

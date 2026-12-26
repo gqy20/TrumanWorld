@@ -20,6 +20,7 @@ void ASandboxGameMode::InitDaylight(ADirectionalLight *Sun, ADirectionalLight *F
     auto *Sky = NewObject<USkyAtmosphereComponent>(this);
     Sky->RegisterComponent();
     auto *Key = CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
+    Key->SetForwardShadingPriority(1);
     Key->SetAtmosphereSunLight(true);
     Key->SetShadowBias(.36f);
     Key->SetShadowSlopeBias(.43f);

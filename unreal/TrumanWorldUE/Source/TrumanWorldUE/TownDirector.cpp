@@ -1,4 +1,5 @@
 #include "TownDirector.h"
+#include "DirectorDesk.h"
 #include "SandboxGameMode.h"
 #include "ResidentMotion.h"
 #include "Animation/AnimSequence.h"
@@ -130,6 +131,11 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         {
             const auto &P = Row->GetArrayField(TEXT("position"));
             Places.Add(Asset, FVector(P[0]->AsNumber(), P[1]->AsNumber(), P[2]->AsNumber()));
+            FVector Target = Places.FindChecked(Asset);
+            const TArray<TSharedPtr<FJsonValue>> *Offset;
+            if (Row->TryGetArrayField(TEXT("display_offset"), Offset) && Offset->Num() == 3)
+                Target += FVector((*Offset)[0]->AsNumber(), (*Offset)[1]->AsNumber(), (*Offset)[2]->AsNumber());
+            PlaceTargets.Add(Asset, Target);
             continue;
         }
         const TSharedPtr<FJsonObject> *Clips = nullptr;
@@ -178,7 +184,11 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         Selected = (Selected + 1) % CastList.Num();
         SelectMode(3);
     });
-    Bind(EKeys::H, [this] { HideOverlay = !HideOverlay; });
+    Bind(EKeys::H, [this] {
+        HideOverlay = !HideOverlay;
+        if (Desk)
+            Desk->SetVisibility(HideOverlay ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    });
     Bind(EKeys::SpaceBar, [this] {
         if (Script)
         {
@@ -194,6 +204,24 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         return false;
     if (!Town->ActiveInterior().IsEmpty())
         Mode = 6;
+    if (!Script)
+    {
+        auto *Player = GetOwningPlayerController();
+        Desk = CreateWidget<UDirectorDesk>(Player);
+        if (!Desk)
+            return false;
+        Desk->SetVisibility(ESlateVisibility::Visible);
+        Desk->ForceVolatile(true);
+        Desk->AddToViewport();
+        Player->SetShowMouseCursor(true);
+        Player->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false)
+            .SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
+        UE_LOG(LogTownDirector, Display, TEXT("TW_DESK_READY residents=%d places=%d"), CastList.Num(), PlaceTargets.Num());
+#if WITH_EDITOR
+        if (FParse::Param(FCommandLine::Get(), TEXT("TWDeskCheck")))
+            Desk->CheckControls();
+#endif
+    }
     GetWorldTimerManager().SetTimer(Clock, this, &ATownDirector::Advance, 1.f / 30, true);
     return true;
 }
@@ -371,6 +399,9 @@ FString ATownDirector::FollowedResident(const TSharedPtr<FJsonObject> &Scene) co
 
 void ATownDirector::SelectMode(int32 Next)
 {
+    if (!Script && Next != Mode && Next != 2)
+        ExitFrames = 12;
+    Zoom = 1.f;
     Mode = Next;
     if (Next == 8 && !AutoFocus.IsEmpty())
     {
@@ -737,6 +768,7 @@ void ATownDirector::Frame()
                 Axis(EKeys::D,EKeys::A), Axis(EKeys::E,EKeys::Q))) * 16.;
         Eye.Z = FMath::Clamp(Eye.Z, 40., 4800.);
         Camera->SetActorLocationAndRotation(Eye,Turn);
+        Camera->GetCameraComponent()->SetFieldOfView(70.f * Zoom);
         return;
     }
     if (!CastList.IsValidIndex(Selected))
@@ -835,6 +867,7 @@ void ATownDirector::Frame()
             ExitFrames = 0;
     }
     FRotator ViewRotation = (Aim-Eye).Rotation();
+    Fov = FMath::Clamp(Fov * Zoom, 22.f, 106.f);
     if (!Script && ExitFrames > 0)
     {
         const float Alpha = 1.f / ExitFrames--;
@@ -846,10 +879,17 @@ void ATownDirector::Frame()
     Camera->SetActorLocationAndRotation(Eye, ViewRotation);
 }
 
+void ATownDirector::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (Desk)
+        Desk->RemoveFromParent();
+    Super::EndPlay(Reason);
+}
+
 void ATownDirector::DrawHUD()
 {
     Super::DrawHUD();
-    if (!Canvas || !Town.IsValid() || HideOverlay)
+    if (!Canvas || !Town.IsValid() || HideOverlay || !Script)
         return;
     if (Script && Cue >= 0)
     {
@@ -864,14 +904,8 @@ void ATownDirector::DrawHUD()
     const float Scale = FMath::Clamp(Canvas->SizeX / 1250.f, .75f, 1.65f);
     const FLinearColor Gold(.98f,.71f,.36f), Ink(.016f,.033f,.043f,.86f);
     const int32 Time = FMath::FloorToInt(360+Seconds*1.7f);
-    FString Heading = Script
-        ? FString::Printf(TEXT("SCRIPTED DEMO    %02d:%02d     %s%s"), Time/60,Time%60,*Caption,
-                          Paused ? TEXT("   /   PAUSED") : TEXT(""))
-        : TEXT("SNAPSHOT    1-8 Camera     TAB Resident     CTRL 1-6 Rooms");
-    if (Town->LiveTick >= 0)
-        Heading = FString::Printf(TEXT("LIVE   %s   TICK %d   %s   %s"), *LiveClock, Town->LiveTick,
-            Town->bLiveStale ? TEXT("DISCONNECTED") : *LiveStatus,
-            Mode == 8 ? TEXT("AUTO") : TEXT("8 AUTO"));
+    const FString Heading = FString::Printf(TEXT("SCRIPTED DEMO    %02d:%02d     %s%s"), Time/60,Time%60,*Caption,
+                          Paused ? TEXT("   /   PAUSED") : TEXT(""));
     DrawRect(Ink,18*Scale,18*Scale,458*Scale,62*Scale);
     DrawRect(Gold,18*Scale,18*Scale,3*Scale,62*Scale);
     DrawText(Heading,Gold,32*Scale,27*Scale,GEngine->GetMediumFont(),.95f*Scale);
@@ -879,34 +913,7 @@ void ATownDirector::DrawHUD()
         return;
     const auto &Person = CastList[Selected];
     const FString Label = FString::Printf(TEXT("%s     /     %s     /     %s   %s"),
-        *Person.Name.ToUpper(), *Person.Action, Mode == 8 && Town->LiveTick >= 0 ? *LiveBeat : ShotNames[Mode], *Town->ActiveInterior());
+        *Person.Name.ToUpper(), *Person.Action, ShotNames[Mode], *Town->ActiveInterior());
     DrawText(Label,FLinearColor::White,32*Scale,51*Scale,GEngine->GetMediumFont(),Scale);
-    if (Town->LiveTick >= 0 && Mode == 8 && !StoryLines.IsEmpty())
-    {
-        const float Width = FMath::Min(Canvas->SizeX - 36*Scale, 740*Scale);
-        const float Height = (18 + 24*StoryLines.Num())*Scale;
-        const float Top = Canvas->SizeY - Height - 18*Scale;
-        DrawRect(Ink,18*Scale,Top,Width,Height);
-        auto *Font = GEngine->GetMediumFont();
-        for (int32 I = 0; I < StoryLines.Num(); ++I)
-        {
-            const bool Newest = I == StoryLines.Num()-1;
-            FString Line = StoryLines[I].Left(100);
-            float W, H;
-            GetTextSize(Line,W,H,Font,Scale);
-            while (W > Width-54*Scale && Line.Len() > 1)
-            {
-                Line.LeftChopInline(1);
-                GetTextSize(Line,W,H,Font,Scale);
-            }
-            if (Line.Len() < StoryLines[I].Len())
-                Line += TEXT("...");
-            const float Y = Top + (9 + I*24)*Scale;
-            if (Newest)
-                DrawRect(Gold,18*Scale,Y,3*Scale,18*Scale);
-            DrawText(Line,Newest ? Gold : FLinearColor::White,32*Scale,Y,Font,Scale);
-        }
-    }
-    if (Script)
-        DrawRect(Gold,18*Scale,80*Scale,458*Scale*Seconds/600,2*Scale);
+    DrawRect(Gold,18*Scale,80*Scale,458*Scale*Seconds/600,2*Scale);
 }

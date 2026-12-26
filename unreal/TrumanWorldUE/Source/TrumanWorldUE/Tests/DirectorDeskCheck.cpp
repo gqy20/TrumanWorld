@@ -1,0 +1,123 @@
+#include "../DirectorDesk.h"
+
+#if WITH_EDITOR
+#include "../TownDirector.h"
+#include "../SandboxGameMode.h"
+#include "Camera/CameraActor.h"
+#include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+#include "AssetCompilingManager.h"
+#include "ShaderCompiler.h"
+
+// Exercise the painted hit regions and UMG pointer handlers without moving the desktop cursor.
+void UDirectorDesk::CheckControls()
+{
+    FTimerHandle Handle;
+    GetWorld()->GetTimerManager().SetTimer(
+        Handle,
+        FTimerDelegate::CreateWeakLambda(
+            this,
+            [this, Step = 0]() mutable {
+                if (FScreenshotRequest::IsScreenshotRequested())
+                    return;
+                if (Step == 0 || Step == 3 || Step == 6)
+                {
+                    if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling())
+                    {
+                        GShaderCompilingManager->FinishAllCompilation();
+                        return;
+                    }
+                    if (FAssetCompilingManager::Get().GetNumRemainingAssets() > 0)
+                    {
+                        FAssetCompilingManager::Get().FinishAllCompilation();
+                        return;
+                    }
+                }
+                auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
+                const FString Folder = ASandboxGameMode::EvidenceDir();
+                const FGeometry G = GetCachedGeometry();
+                const TSet<FKey> Keys;
+                auto Input = [&](FVector2D Local, FKey Key, float Wheel = 0.f) {
+                    const auto Point = G.LocalToAbsolute(Local);
+                    return FPointerEvent(0, Point, Point, Keys, Key, Wheel, FModifierKeysState());
+                };
+                auto Click = [&](EAction Action, int32 Index = 0) {
+                    for (int32 I = Targets.Num() - 1; I >= 0; --I)
+                    {
+                        const auto &T = Targets[I];
+                        if (T.Action != Action || T.Index != Index || Hit(T.Rect.GetCenter()) != &T)
+                            continue;
+                        const auto Event = Input(T.Rect.GetCenter(), EKeys::LeftMouseButton);
+                        NativeOnMouseButtonDown(G, Event);
+                        NativeOnMouseButtonUp(G, Event);
+                        return true;
+                    }
+                    return false;
+                };
+                auto Capture = [&](const TCHAR *Name) {
+                    FScreenshotRequest::RequestScreenshot(Folder / Name, true, false);
+                };
+                bool Ok = D && D->Town.IsValid() && !Folder.IsEmpty() && !Targets.IsEmpty();
+                if (Ok)
+                {
+                    switch (Step)
+                    {
+                    case 0:
+                        Capture(TEXT("Overview.png"));
+                        break;
+                    case 1:
+                        Ok = Click(EAction::People) && Panel == EAction::People && D->Mode == 1;
+                        break;
+                    case 2:
+                        Ok = Click(EAction::Resident) && D->Mode == 3 && D->Selected == 0;
+                        break;
+                    case 3:
+                        Capture(TEXT("Follow.png"));
+                        break;
+                    case 4:
+                        Ok = Click(EAction::Places) && Panel == EAction::Places;
+                        break;
+                    case 5:
+                        Ok = Click(EAction::Room) && D->Town->ActiveInterior() == TEXT("Cafe");
+                        break;
+                    case 6:
+                        Capture(TEXT("Cafe.png"));
+                        break;
+                    case 7:
+                        Ok = Click(EAction::Close) && Click(EAction::Lens, 1) &&
+                             D->Town->ActiveInterior().IsEmpty();
+                        break;
+                    case 8: {
+                        const FVector2D Point = FVector2D(G.GetLocalSize()) * .3;
+                        NativeOnMouseWheel(G, Input(Point, EKeys::MouseScrollUp, 1));
+                        const FVector Eye = D->Camera->GetActorLocation();
+                        Ok = D->Zoom < 1.f;
+                        NativeOnMouseButtonDown(G, Input(Point, EKeys::MiddleMouseButton));
+                        NativeOnMouseMove(G, Input(Point + FVector2D(20, 20), EKeys::MiddleMouseButton));
+                        NativeOnMouseButtonUp(G, Input(Point, EKeys::MiddleMouseButton));
+                        Ok &= D->Mode == 2 && !Eye.Equals(D->Camera->GetActorLocation());
+                        break;
+                    }
+                    case 9:
+                        Ok = Click(EAction::Lens, 1);
+                        break;
+                    case 10:
+                        Ok = Click(EAction::Resident) && D->Mode == 3;
+                        break;
+                    case 11:
+                        UE_LOG(LogTemp, Display, TEXT("TW_DESK_CHECK_OK"));
+                        FGenericPlatformMisc::RequestExit(false);
+                        return;
+                    }
+                }
+                if (!Ok)
+                {
+                    UE_LOG(LogTemp, Error, TEXT("TW_DESK_CHECK_FAILED step=%d targets=%d"), Step, Targets.Num());
+                    FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+                }
+                ++Step;
+            }),
+        1.f, true, 4.f);
+}
+#endif

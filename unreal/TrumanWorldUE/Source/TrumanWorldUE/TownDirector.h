@@ -13,6 +13,12 @@ class ATownDirector : public AHUD
 {
     GENERATED_BODY()
 
+    friend class UDirectorDesk;
+    UPROPERTY(Transient)
+    TObjectPtr<class UDirectorDesk> Desk;
+    TMap<FString, FVector> PlaceTargets;
+    float Zoom = 1.f;
+
     struct FResident
     {
         FString Id, Name, Action;
@@ -62,4 +68,5 @@ class ATownDirector : public AHUD
     bool Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const TSharedPtr<FJsonObject> &Scene);
     void ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene);
     virtual void DrawHUD() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 };

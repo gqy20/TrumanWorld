@@ -71,6 +71,7 @@ class ASandboxGameMode : public AGameModeBase
     void ResetAllTownInteriors();
     void SetRoomDoor(const FString &View, bool Open);
     friend class ATownDirector;
+    friend class UDirectorDesk;
     bool InitDirector(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera,
                       const TMap<FString, ASkeletalMeshActor *> &Agents);
     bool BuildCafe(const TSharedPtr<FJsonObject> &Cafe, FVector Center);
