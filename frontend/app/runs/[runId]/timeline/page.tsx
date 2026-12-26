@@ -77,9 +77,6 @@ export default function TimelinePage() {
 
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
-  useEffect(() => {
-    setVisibleGroups(10);
-  }, [timeline]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // 长列表增量渲染：先渲染前 10 个时间步分组，按需加载更多
@@ -100,6 +97,7 @@ export default function TimelinePage() {
       setError(null);
       const result = await getTimelineResult(runId, toTimelineFilter(appliedFilters, currentOffset, orderDesc));
       if (requestId !== requestSequence.current) return;
+      setVisibleGroups(10);
       if (result.data) {
         setTimeline(result.data);
       } else {

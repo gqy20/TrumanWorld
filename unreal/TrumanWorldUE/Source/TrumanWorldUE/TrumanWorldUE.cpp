@@ -5,6 +5,9 @@
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, TrumanWorldUE, "TrumanWorldUE");
 
@@ -66,6 +69,10 @@ void ASandboxGameMode::StartPlay()
         }
         if (FParse::Param(FCommandLine::Get(), TEXT("TWCapture")))
         {
+#if WITH_EDITOR
+            if (GShaderCompilingManager)
+                GShaderCompilingManager->FinishAllCompilation();
+#endif
             FTimerHandle Timer;
             GetWorldTimerManager().SetTimer(
                 Timer,

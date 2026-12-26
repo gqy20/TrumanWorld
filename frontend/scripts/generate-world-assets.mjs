@@ -200,6 +200,79 @@ function buildHomeRow() {
   return root;
 }
 
+function buildHarbor(assetId) {
+  const root = new THREE.Group();
+  root.name = assetId.replace(".", "_");
+  root.userData = { assetId, forward: "+Z", unit: "meter" };
+  const parts = [], glass = [];
+  const box = new THREE.BoxGeometry();
+  const drum = new THREE.CylinderGeometry(0.5, 0.5, 1, 32);
+  const { brick, wood, ink, leaf, slate, paving } = PALETTE;
+  const cream = 0xffe6b9, marine = 0x226164, brass = 0xeab24f;
+  const block = (color, position, scale, rotation, geometry = box) =>
+    parts.push(coloredGeometry(geometry, color, { position, scale, rotation }));
+  const disc = (color, y, diameter, z) =>
+    block(color, [0, y, z], [diameter, 0.04, diameter], [Math.PI / 2, 0, 0], drum);
+  if (assetId === "civic.clock") {
+    for (const [y, width, color] of [[0.05, 1.78, paving], [0.13, 1.36, cream], [0.21, 0.88, marine]]) {
+      block(color, [0, y, 0], [width, 0.1, width], undefined, drum);
+    }
+    block(brick, [0, 0.93, 0], [0.54, 1.4, 0.54]);
+    for (const x of [-0.26, 0.26]) for (const z of [-0.26, 0.26]) {
+      block(cream, [x, 0.92, z], [0.065, 1.4, 0.065]);
+    }
+    for (const y of [0.34, 1.03, 1.61]) block(cream, [0, y, 0], [0.66, 0.08, 0.66]);
+    block(marine, [0, 1.83, 0], [0.96, 0.49, 0.96], [0, Math.PI / 4, 0], new THREE.ConeGeometry(0.5, 1, 4));
+    block(brass, [0, 2.08, 0], [0.08, 0.17, 0.08], undefined, drum);
+    disc(brass, 1.32, 0.5, 0.302);
+    disc(cream, 1.32, 0.43, 0.326);
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      block(ink, [0.18 * Math.sin(a), 1.32 + 0.18 * Math.cos(a), 0.35], [0.014, 0.04, 0.012], [0, 0, -a]);
+    }
+    for (const a of [-1, 1]) block(ink, [0.06 * Math.sin(a), 1.355, 0.363], [0.022, 0.15, 0.02], [0, 0, -a]);
+    for (const x of [-0.65, 0.65]) {
+      block(wood, [x, 0.23, 0], [0.2, 0.13, 0.62]);
+      block(wood, [x * 1.14, 0.36, 0], [0.05, 0.18, 0.62]);
+    }
+  } else {
+    const shop = assetId === "mall.harbor";
+    const width = shop ? 2.34 : 1.5;
+    const top = shop ? 1.36 : 2.24;
+    block(shop ? marine : brick, [0, top / 2, 0], [width, top, 1.26]);
+    for (const y of [0.05, 0.94, top]) block(cream, [0, y, 0], [width + 0.09, 0.08, 1.36]);
+    addDoorFrame(parts, box, { x: 0, z: 0.65, width: shop ? 0.42 : 0.26 });
+    for (const sign of [-1, 1]) {
+      const x = sign * (shop ? 0.74 : 0.48);
+      addFrontWindow(parts, glass, box, { x, y: 0.51, z: 0.65, width: shop ? 0.68 : 0.33, height: 0.58 });
+      block(wood, [x, 0.15, 0.74], [0.38, 0.16, 0.18]);
+      for (const dx of [-0.1, 0, 0.1]) block(leaf, [x + dx, 0.26, 0.74], [0.19, 0.2, 0.17], undefined, new THREE.IcosahedronGeometry(0.5, 1));
+    }
+    if (shop) {
+      for (let i = -6; i <= 6; i++) block(i % 2 ? cream : 0xd76a42, [i * 0.18, 0.88, 0.81], [0.18, 0.06, 0.41], [0.28, 0, 0]);
+      for (const x of [-0.9, -0.54, 0.54, 0.9]) addFrontWindow(parts, glass, box, { x, y: 1.16, z: 0.65, height: 0.19 });
+      disc(brass, 1.25, 0.57, 0.71);
+      disc(marine, 1.25, 0.48, 0.74);
+      block(cream, [0, 1.31, 0.78], [0.22, 0.24, 0.04], [0, 0.78, 0], new THREE.ConeGeometry(0.5, 1, 4));
+      block(cream, [0, 1.15, 0.78], [0.29, 0.05, 0.04]);
+      block(slate, [0, 1.44, -0.1], [1.48, 0.15, 0.72]);
+    } else {
+      addEntranceCanopy(parts, box, { x: 0, z: 0.77 });
+      for (const y of [1.26, 1.88]) {
+        for (const x of [-0.48, 0, 0.48]) addFrontWindow(parts, glass, box, { x, y, z: 0.65, height: 0.35 });
+        block(slate, [0, y - 0.2, 0.74], [1.42, 0.045, 0.28]);
+        block(ink, [0, y - 0.015, 0.86], [1.42, 0.025, 0.025]);
+        for (let i = -7; i <= 7; i++) block(ink, [i / 10, y - 0.1, 0.86], [0.016, 0.18, 0.016]);
+      }
+      block(slate, [0.25, 2.37, -0.2], [0.72, 0.22, 0.64]);
+    }
+    for (const z of [-0.36, 0, 0.36]) addSideWindow(parts, glass, box, { x: width / 2 + 0.012, y: 0.53, z });
+  }
+  root.add(buildVertexColorMesh(root.name + "Shell", parts));
+  if (glass.length) root.add(buildWindowGlowMesh(root.name + "Glass", glass));
+  return root;
+}
+
 function buildOfficeMidrise() {
   const root = new THREE.Group();
   root.name = "OfficeMidrise";
@@ -390,6 +463,9 @@ async function exportGlb(object, relativePath) {
 }
 
 const assets = [
+  [buildHarbor("mall.harbor"), "world/buildings/mall-harbor.glb"],
+  [buildHarbor("home.central"), "world/buildings/home-central.glb"],
+  [buildHarbor("civic.clock"), "world/landmarks/civic-clock.glb"],
   [buildCafeCorner(), "world/buildings/cafe-corner.glb"],
   [buildHomeRow(), "world/buildings/home-row.glb"],
   [buildOfficeMidrise(), "world/buildings/office-midrise.glb"],

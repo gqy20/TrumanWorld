@@ -9,10 +9,11 @@ MAP = Path(__file__).resolve().parents[2] / "scenarios/narrative_world/map/world
 VISUALS = {
     "home": "home.row",
     "cafe": "cafe.corner",
-    "shop": "cafe.corner",
+    "shop": "mall.harbor",
+    "bachelor-apt": "home.central",
     "hospital": "clinic.corner",
     "office": "office.midrise",
-    "plaza": "park.old-oak",
+    "plaza": "civic.clock",
 }
 
 
@@ -150,7 +151,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         place = places[entrances[key]]
         if loc["location_type"] != place["type"] or entrances[key] not in nodes:
             raise ValueError(f"{key}: 地点类型或入口不匹配")
-        asset = VISUALS[place["type"]]
+        asset = VISUALS.get(place["id"], VISUALS[place["type"]])
         items.append(
             dict(
                 id=key,
@@ -213,6 +214,8 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         items=items,
         roads=roads,
     )
+    if cafe_models is None and "park.old-oak" in models:
+        scene["oak_mesh"] = models["park.old-oak"]
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)
     return scene

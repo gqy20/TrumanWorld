@@ -261,13 +261,36 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     auto *Floor = SpawnMesh(Cube, FVector(300, 0, -10), 0);
     Floor->SetActorScale3D(FVector(33, 46, 0.2));
     Floor->GetStaticMeshComponent()->SetMaterial(0, Ground);
+    // Keep the tree belt outside the narrative map's entrances and navigation graph.
+    FString OakPath;
+    if (Data->TryGetStringField(TEXT("oak_mesh"), OakPath))
+    {
+        auto *Oak = GeneratedAsset<UStaticMesh>(OakPath, TEXT("Models/"));
+        if (!Oak || Oak->GetBoundingBox().GetSize().Z <= 0)
+            return false;
+        const FBox Box = Oak->GetBoundingBox();
+        const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+        for (int32 Side : {-1, 1})
+            for (int32 I = 0; I < 8; ++I)
+            {
+                const FVector Point(-850 + 345 * I, Side * (1690 + 137 * (I % 2)), 0);
+                const double Scale = (200 + (I * 41) % 115) / Box.GetSize().Z;
+                const float Yaw = Side * I * 53.f;
+                auto *Tree = SpawnMesh(Oak, Point - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw);
+                Tree->SetActorScale3D(FVector(Scale));
+            }
+    }
     for (const auto &Value : *Roads)
     {
         auto Row = Value->AsObject();
         FVector A, B;
         if (!Row || !ReadPoint(Row, TEXT("start"), A) || !ReadPoint(Row, TEXT("end"), B))
             return false;
-        auto *Strip = SpawnMesh(Cube, (A + B) * 0.5, (B - A).Rotation().Yaw);
+        const FVector Mid = (A + B) * 0.5;
+        const float Heading = (B - A).Rotation().Yaw;
+        auto *Paving = SpawnMesh(Cube, Mid, Heading);
+        Paving->SetActorScale3D(FVector((B - A).Size() / 100 + 1.9, 2.05, 0.006));
+        auto *Strip = SpawnMesh(Cube, Mid, Heading);
         Strip->SetActorScale3D(FVector((B - A).Size() / 100 + 1, 1.6, 0.01));
         Strip->GetStaticMeshComponent()->SetMaterial(0, Road);
     }
@@ -365,6 +388,14 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     Sun->GetLightComponent()->SetIntensity(4.f);
     auto *Camera = World->SpawnActor<ACameraActor>(FVector(-1900, 0, 2450), FRotator(-45, 0, 0));
     Camera->Tags.Add(TEXT("sandbox_camera"));
+    if (!CafeDefinition)
+    {
+        auto *Fill = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 1600), FRotator(-22, -46, 0));
+        Fill->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+        Fill->GetLightComponent()->SetCastShadows(false);
+        Fill->GetLightComponent()->SetIntensity(2.4f);
+        Camera->SetActorLocationAndRotation(FVector(-1630, 0, 2110), FRotator(-46, 0, 0));
+    }
     if (CafeDefinition)
     {
         FVector Entry;

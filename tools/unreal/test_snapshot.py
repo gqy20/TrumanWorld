@@ -24,6 +24,7 @@ class SnapshotTest(unittest.TestCase):
         plan = self.plan()
         self.assertEqual(len(plan["roads"]), 15)
         self.assertEqual(len(plan["items"]), 13)
+        self.assertEqual(len({r["asset"] for r in plan["items"] if r["kind"] == "place"}), 7)
         residents = [r for r in plan["items"] if r["kind"] == "agent"]
         self.assertEqual(len({(r["position"], r["offset"]) for r in residents}), 6)
         self.assertEqual(len({r["position"] for r in residents}), 3)

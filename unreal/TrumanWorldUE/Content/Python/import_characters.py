@@ -9,6 +9,63 @@ LIB = ue.EditorAssetLibrary
 manager = ue.InterchangeManager.get_interchange_manager_scripted()
 
 
+def apply_palette(mesh, source):
+    # Interchange can leave texture-free glTF base colors unconnected.
+    with (source / "character.glb").open("rb") as stream:
+        header = stream.read(20)
+        if header[:4] != b"glTF" or header[16:] != b"JSON":
+            raise ValueError(source)
+        data = json.loads(stream.read(int.from_bytes(header[12:16], "little")))
+    colors = {m["name"]: m["pbrMetallicRoughness"]["baseColorFactor"] for m in data["materials"]}
+    edit = ue.MaterialEditingLibrary
+    root = "/Game/Generated/Automation/Characters"
+    tools = ue.AssetToolsHelpers.get_asset_tools()
+    path = root + "/M_TownCloth"
+    if LIB.does_asset_exist(path):
+        parent = ue.load_asset(path)
+    else:
+        parent = tools.create_asset("M_TownCloth", root, ue.Material, ue.MaterialFactoryNew())
+        parent.set_editor_property("used_with_skeletal_mesh", True)
+        node = edit.create_material_expression(
+            parent, ue.MaterialExpressionVectorParameter, -240, 0
+        )
+        node.set_editor_property("parameter_name", "Tint")
+        if not edit.connect_material_property(node, "", ue.MaterialProperty.MP_BASE_COLOR):
+            raise RuntimeError(path)
+        if not LIB.save_loaded_asset(parent, False):
+            raise RuntimeError(path)
+    folder = mesh.get_path_name().rsplit("/", 1)[0]
+    if not folder.startswith(root + "/town_"):
+        raise ValueError(folder)
+    slots = list(mesh.get_editor_property("materials"))
+    for slot in slots:
+        key = str(slot.material_slot_name)
+        color = colors[key]
+        name = "MI_" + key
+        path = folder + "/" + name
+        if LIB.does_asset_exist(path):
+            mat = ue.load_asset(path)
+        else:
+            mat = tools.create_asset(
+                name, folder, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew()
+            )
+        edit.set_material_instance_parent(mat, parent)
+        if not edit.set_material_instance_vector_parameter_value(
+            mat, "Tint", ue.LinearColor(*color)
+        ):
+            raise RuntimeError(path)
+        edit.update_material_instance(mat)
+        if not LIB.save_loaded_asset(mat, False):
+            raise RuntimeError(path)
+        slot.set_editor_property("material_interface", mat)
+    mesh.set_editor_property("materials", slots)
+    for saved in mesh.get_editor_property("materials"):
+        if not isinstance(saved.material_interface, ue.MaterialInstanceConstant):
+            raise RuntimeError(str(saved.material_slot_name))
+    if not LIB.save_loaded_asset(mesh, False):
+        raise RuntimeError(folder)
+
+
 def import_one(name, source=None):
     source = source or OUT / "characters/narrative_world" / name
     meta = json.loads((source / "manifest.json").read_text())
@@ -38,6 +95,8 @@ def import_one(name, source=None):
     if len(meshes) != 1 or len(animations) != len(meta["animations"]):
         raise RuntimeError(f"{name}: expected one mesh and 18 animations")
     skeleton = meshes[0].get_editor_property("skeleton")
+    if name.startswith("town_"):
+        apply_palette(meshes[0], source)
     clips = {}
     for anim in animations:
         key = anim.get_name().removeprefix("character")
@@ -98,7 +157,7 @@ if "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
     (sample / "imported.json").write_text(json.dumps(result, indent=2))
 else:
     characters = {
-        name: import_one(name)
+        name: import_one("town_" + name, OUT / "characters/narrative_world" / name)
         for name in ["alice", "bob", "friend", "neighbor", "spouse", "truman"]
     }
     (OUT / "characters.json").write_text(json.dumps(characters, indent=2))

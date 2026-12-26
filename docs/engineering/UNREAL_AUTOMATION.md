@@ -66,7 +66,11 @@ uv run --project backend --no-sync python tools/unreal/ue.py snapshot --fixture 
 
 默认样本来自隔离 SQLite 的 FastAPI 测试客户端：创建默认 run 后 GET `/api/runs/{id}/world`，取 tick 0，仅保留渲染所需字段并将 run UUID 统一替换为 fixture。可传入同版本本地完整响应，不需要启动实时服务。使用前先运行 check 构建模型、动作和材质。入口读取 `scenarios/narrative_world/map/world-map.json`，核对 map_id 与 content_hash，按入口节点关联地点，不能将快照中的网格 x/y 直接当米。
 
-`tools/unreal/snapshot.py` 将米制 (x,y,z) 转成 UE 厘米 (-z,x,y)×100，写 `Saved/Automation/runs/<ID>/scene.json`；C++ 在 Entry 关卡加载该计划，按角色骨架检查动画。仅支持 narrative_world 的单帧，运动状态选择步行动作，不移动逻辑位置；暂停时停止动画，未知表现回退 idle。为便于观察，重合角色横向排开，建筑统一退让 215 cm，商场临时复用咖啡馆，路段是示意带而非可导航路网。逻辑坐标不回写后端。
+`tools/unreal/snapshot.py` 将米制 (x,y,z) 转成 UE 厘米 (-z,x,y)×100，写 `Saved/Automation/runs/<ID>/scene.json`。C++ 在 Entry 关卡加载该计划，按角色骨架检查动画。单帧模式下运动状态选择步行动作，暂停时停止动画，未知表现回退 idle。重合角色横向排开，建筑统一退让 215 cm。道路边缘和外围树带只用于展示，逻辑坐标不回写后端。
+
+海滨公寓使用 `home.row`，镇中公寓按地图地点 ID `bachelor-apt` 使用 `home.central`。商场、广场分别使用 `mall.harbor` 和 `civic.clock`。模型来自前端 `pnpm assets:world`，UE 下依次执行 `ue.py import`、`ue.py characters`、`ue.py snapshot`。新居民使用原有 14 骨骼和 18 段动作。精细 Alice 的导入方法见[样板说明](../references/characters/alice/README.md)。
+
+运行 UE Python Commandlet 脚本 `Content/Python/town_review.py` 生成 `/Game/Generated/Automation/Previews/Residents` 和 `HarborStreet`。传入 `-TWAliceSample` 可在居民对照中使用精细 Alice。街景按展示顺序并排摆放七处外观，实际位置以 snapshot 为准。
 
 先查 `snapshot.plan` 的 simulation_run、tick、实体数，再按同一 ID 对照 `TW_ENTITY`（输入坐标和资产）、`TW_PRESENT`（显示坐标）、`TW_POSE`（动作和播放状态）、`TW_MATERIAL`（建筑材质）。`TW_SNAPSHOT_READY` 的角色、地点、道路计数必须与输入一致。加载失败时检查最后一个实体、生成资源和地图版本。原始用户快照只在本地使用，不提交带人物资料或对话的快照。
 

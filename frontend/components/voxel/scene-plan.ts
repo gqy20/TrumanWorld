@@ -89,6 +89,7 @@ export function buildVoxelScenePlan(sceneWorld: SceneWorld): VoxelScenePlan {
     const asset = resolveReadyWorldAsset(
       location.locationType,
       location.visual.visualPreset,
+      sceneWorld.navigation?.locationEntrances[location.id] ?? location.id,
     );
     if (asset) {
       const scaleTarget = asset.scaleTo === "plot" ? plotItem.size : plotItem.footprint;

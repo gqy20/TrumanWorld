@@ -82,7 +82,41 @@ export const WORLD_ASSET_REGISTRY: readonly WorldAssetDefinition[] = [
     authoredSize: { width: 1.8, depth: 1.8 },
     scaleTo: "plot",
   },
-  { id: "civic.clock", kind: "landmark", uri: "/world/landmarks/civic-clock.glb", status: "planned", fallbackPrefab: "clock", maxTriangles: 8_000, variants: ["brick"], authoredSize: { width: 1, depth: 1 }, scaleTo: "footprint" },
+  {
+    id: "civic.clock",
+    kind: "landmark",
+    uri: "/world/landmarks/civic-clock.glb",
+    status: "ready",
+    fallbackPrefab: "clock",
+    maxTriangles: 8_000,
+    variants: ["brick"],
+    locationTypes: ["plaza"],
+    authoredSize: { width: 1.78, depth: 1.78 },
+    scaleTo: "footprint",
+  },
+  {
+    id: "mall.harbor",
+    kind: "building",
+    uri: "/world/buildings/mall-harbor.glb",
+    status: "ready",
+    fallbackPrefab: "cafe",
+    maxTriangles: 8_000,
+    variants: ["marine"],
+    locationTypes: ["shop", "mall", "store"],
+    authoredSize: { width: 2.43, depth: 1.7 },
+    scaleTo: "footprint",
+  },
+  {
+    id: "home.central",
+    kind: "building",
+    uri: "/world/buildings/home-central.glb",
+    status: "ready",
+    fallbackPrefab: "home",
+    maxTriangles: 8_000,
+    variants: ["brick"],
+    authoredSize: { width: 1.59, depth: 1.64 },
+    scaleTo: "footprint",
+  },
   { id: "street.furniture", kind: "prop", uri: "/world/props/street-furniture.glb", status: "planned", fallbackPrefab: "street", maxTriangles: 6_000, variants: ["bench", "lamp", "bicycle", "sign"], authoredSize: { width: 1, depth: 1 }, scaleTo: "footprint" },
   { id: "resident.base", kind: "character", uri: "/world/characters/resident-base.glb", status: "planned", fallbackPrefab: "agent", maxTriangles: 9_000, variants: ["adult-a", "adult-b", "adult-c"], authoredSize: { width: 1, depth: 1 }, scaleTo: "footprint" },
 ] as const;
@@ -94,15 +128,23 @@ export function getReadyWorldAsset(id: string): WorldAssetDefinition | null {
 export function resolveReadyWorldAsset(
   locationType: string,
   visualPreset?: string,
+  entranceOrId?: string,
 ): WorldAssetDefinition | null {
   const normalizedType = locationType.toLowerCase();
+  if (
+    normalizedType === "home" &&
+    (entranceOrId === "route:bachelor-apt:entrance" || entranceOrId === "bachelor-apt")
+  ) return getReadyWorldAsset("home.central");
+  const byType = WORLD_ASSET_REGISTRY.find(
+    (asset) => asset.status === "ready" && asset.locationTypes?.includes(normalizedType),
+  );
+  if (byType) return byType;
   const normalizedPreset = visualPreset?.toLowerCase();
   return (
     WORLD_ASSET_REGISTRY.find(
       (asset) =>
         asset.status === "ready" &&
-        (asset.locationTypes?.includes(normalizedType) ||
-          (normalizedPreset && asset.visualPresets?.includes(normalizedPreset))),
+        normalizedPreset && asset.visualPresets?.includes(normalizedPreset),
     ) ?? null
   );
 }

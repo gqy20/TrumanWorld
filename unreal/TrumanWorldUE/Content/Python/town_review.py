@@ -1,0 +1,64 @@
+"""Isolated scale and silhouette checks for the narrative town and its residents."""
+
+import json
+from pathlib import Path
+
+import unreal as ue
+from studio_preview import BASE, box, prop, spawn
+
+folder = Path(ue.Paths.project_saved_dir()).resolve() / "Automation"
+models = json.loads((folder / "models.json").read_text())
+cast = json.loads((folder / "characters.json").read_text())
+if "-TWAliceSample" in ue.SystemLibrary.get_command_line().split():
+    cast["alice"] = json.loads((folder / "Alice-C/optimized/imported.json").read_text())
+
+maps = ue.EditorLoadingAndSavingUtils
+for view in ("HarborStreet", "Residents"):
+    world = maps.new_blank_map(False)
+    box(0, 0, -6, 3000, 3200, 12, "Sand")
+    box(550, 0, 500, 12, 3200, 1200, "Sky")
+    if view == "Residents":
+        box(195, 0, 330, 14, 2400, 680, "Pine")
+        for i, name in enumerate(("bob", "neighbor", "alice", "friend", "spouse", "truman")):
+            y = (i - 2.5) * 137
+            box(0, y, 3, 125, 125, 6, "Paper", True)
+            actor = spawn(ue.SkeletalMeshActor, 0, y, 6, 90)
+            component = actor.get_component_by_class(ue.SkeletalMeshComponent)
+            component.set_skeletal_mesh_asset(ue.load_asset(cast[name]["mesh"]))
+            component.override_animation_data(
+                ue.load_asset(cast[name]["clips"]["idle"]), True, True, 0, 1
+            )
+        cam = spawn(ue.CameraActor, -1100, 0, 168, 0, -3)
+        fov = 43
+    else:
+        box(-192, 0, 1, 156, 3200, 2, "Slate")
+        for y in range(-1400, 1401, 100):
+            box(-192, y, 2, 3, 48, 1, "Paper")
+        for i, (key, height) in enumerate(
+            (
+                ("home.row", 178),
+                ("home.central", 266),
+                ("cafe.corner", 155),
+                ("civic.clock", 241),
+                ("mall.harbor", 175),
+                ("clinic.corner", 206),
+                ("office.midrise", 279),
+            )
+        ):
+            y = (i - 3) * 303
+            box(60, y, 4, 342, 296, 8, "Paper")
+            prop(ue.load_asset(models[key]), 60, y, 8, height, 90)
+        cam = spawn(ue.CameraActor, -2310, 0, 814, 0, -16)
+        fov = 49
+    for yaw, pitch, power in ((32, -46, 4.0), (-55, -15, 1.5), (170, -35, 1.4), (0, 35, 0.8)):
+        light = spawn(ue.DirectionalLight, 0, 0, 500, yaw, pitch).get_component_by_class(
+            ue.DirectionalLightComponent
+        )
+        light.set_mobility(ue.ComponentMobility.MOVABLE)
+        light.set_intensity(power)
+        light.set_cast_shadows(yaw == 32)
+    cam.get_component_by_class(ue.CameraComponent).set_field_of_view(fov)
+    cam.set_editor_property("tags", [ue.Name("sandbox_camera")])
+    if not maps.save_map(world, BASE + view):
+        raise RuntimeError(view)
+ue.log("TW_TOWN_REVIEW_READY")

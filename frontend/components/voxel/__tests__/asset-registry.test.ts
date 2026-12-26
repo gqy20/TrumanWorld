@@ -24,7 +24,11 @@ describe("golden-slice asset registry", () => {
     expect(resolveReadyWorldAsset("hospital")?.id).toBe("clinic.corner");
     expect(resolveReadyWorldAsset("park")?.id).toBe("park.old-oak");
     expect(resolveReadyWorldAsset("unknown")).toBeNull();
-    expect(getReadyWorldAsset("civic.clock")).toBeNull();
+    expect(resolveReadyWorldAsset("plaza")?.id).toBe("civic.clock");
+    expect(resolveReadyWorldAsset("shop", "cafe")?.id).toBe("mall.harbor");
+    expect(resolveReadyWorldAsset("home", "home", "bachelor-apt")?.id).toBe("home.central");
+    expect(resolveReadyWorldAsset("home", "home", "route:bachelor-apt:entrance")?.id).toBe("home.central");
+    expect(getReadyWorldAsset("street.furniture")).toBeNull();
   });
 
   it("ships a valid and compact binary glTF for every ready asset", () => {

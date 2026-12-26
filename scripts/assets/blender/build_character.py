@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import bpy
-from mathutils import Color, Vector
+from mathutils import Color, Matrix, Quaternion, Vector
 
 REQUIRED_BLENDER = (5, 2)
 FPS = 24
@@ -81,7 +81,7 @@ def reset_scene() -> None:
 def srgb(hex_color: str) -> tuple[float, float, float, float]:
     value = hex_color.lstrip("#")
     color = Color(tuple(int(value[index : index + 2], 16) / 255 for index in (0, 2, 4)))
-    color.from_srgb_to_scene_linear()
+    color = color.from_srgb_to_scene_linear()
     return color.r, color.g, color.b, 1.0
 
 
@@ -142,6 +142,7 @@ def add_box(
     surface: Any,
     armature: Any,
     bone: str,
+    bevel: float = 0.025,
 ) -> Any:
     bpy.ops.mesh.primitive_cube_add(location=location)
     obj = bpy.context.object
@@ -149,7 +150,7 @@ def add_box(
     obj.dimensions = dimensions
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     obj.data.materials.append(surface)
-    apply_soft_edges(obj)
+    apply_soft_edges(obj, bevel)
     return skin_object(obj, armature, bone)
 
 
@@ -215,7 +216,41 @@ def add_cylinder(
 def build_body(config: dict[str, Any], armature: Any) -> None:
     palette = config["palette"]
     surfaces = {name: material(name, color) for name, color in palette.items()}
-    add_box("Torso", (0, 0, 1.26), (0.53, 0.30, 0.55), surfaces["overshirt"], armature, "spine")
+    add_box(
+        "Torso", (0, 0, 1.26), (0.53, 0.30, 0.55), surfaces["overshirt"], armature, "spine", 0.105
+    )
+    for sign in (-1, 1):
+        collar = add_box(
+            "Collar",
+            (0.095 * sign, -0.173, 1.444),
+            (0.101, 0.033, 0.165),
+            surfaces["overshirt_shadow"],
+            armature,
+            "spine",
+        )
+        collar.rotation_euler.y = 0.47 * sign
+        add_box(
+            "Pocket",
+            (0.172 * sign, -0.151, 1.143),
+            (0.104, 0.018, 0.108),
+            surfaces["overshirt_shadow"],
+            armature,
+            "spine",
+        )
+    if config["character_id"] == "bob":
+        for y in (1.24, 1.29, 1.34):
+            add_box(
+                "Stripe",
+                (0, -0.174, y),
+                (0.215, 0.008, 0.019),
+                surfaces["overshirt_shadow"],
+                armature,
+                "spine",
+            )
+    if config["character_id"] == "neighbor":
+        add_sphere(
+            "Scarf", (0, -0.046, 1.497), (0.249, 0.169, 0.067), surfaces["cup"], armature, "spine"
+        )
     add_box("Shirt", (0, -0.158, 1.31), (0.22, 0.025, 0.40), surfaces["tshirt"], armature, "spine")
     add_box("Pelvis", (0, 0, 0.91), (0.43, 0.28, 0.25), surfaces["trousers"], armature, "pelvis")
     add_sphere("Head", (0, 0, 1.72), (0.255, 0.235, 0.29), surfaces["skin"], armature, "head")
@@ -253,46 +288,62 @@ def build_body(config: dict[str, Any], armature: Any) -> None:
 
 
 def add_hair(style: str, surface: Any, armature: Any) -> None:
-    scale = (0.275, 0.25, 0.18 if style == "short" else 0.24)
-    add_sphere("Hair", (0, 0.025, 1.88), scale, surface, armature, "head", 12)
+    def lock(pos, size, angle=0):
+        obj = add_sphere("Lock", pos, size, surface, armature, "head", 20)
+        obj.rotation_euler.y = angle
+
+    lock((0, 0.055, 1.84), (0.276, 0.239, 0.269))
+    long = style in ("long", "ponytail")
+    for sign in (-1, 1):
+        lock((sign * 0.229, 0.012, 1.829), (0.061, 0.146, 0.156), sign * 0.18)
+        if long:
+            lock((sign * 0.237, 0.058, 1.648), (0.074, 0.14, 0.268), -sign * 0.14)
     if style == "long":
-        add_box("BackHair", (0, 0.10, 1.58), (0.43, 0.18, 0.52), surface, armature, "head")
+        for i in range(-2, 3):
+            lock((i * 0.094, 0.15, 1.605), (0.108, 0.109, 0.329), -i * 0.097)
     elif style == "ponytail":
-        add_sphere("Ponytail", (0, 0.25, 1.62), (0.13, 0.14, 0.27), surface, armature, "head", 10)
-    elif style == "messy":
-        for index, (x, z) in enumerate(((-0.16, 1.98), (0.0, 2.03), (0.16, 1.97))):
-            add_sphere(
-                f"HairTuft.{index}", (x, 0.02, z), (0.11, 0.10, 0.13), surface, armature, "head", 8
-            )
+        lock((0, 0.255, 1.99), (0.128, 0.13, 0.141))
+        lock((0, 0.29, 1.764), (0.15, 0.14, 0.247))
+    if style == "messy":
+        for i in range(-2, 3):
+            lock((i * 0.089, -0.119, 1.99 - 0.016 * abs(i)), (0.083, 0.116, 0.133), i * 0.34 - 0.26)
     elif style == "wave":
-        add_sphere(
-            "HairWave", (-0.13, -0.17, 1.91), (0.17, 0.09, 0.11), surface, armature, "head", 10
-        )
+        for i in range(4):
+            lock(
+                (-0.15 + i * 0.092, -0.129, 1.94 + 0.064 * math.sin(i)), (0.105, 0.134, 0.123), 0.65
+            )
+    else:
+        lock((-0.093, -0.141, 1.952), (0.184, 0.099, 0.09), -0.38)
+        lock((0.154, -0.126, 1.927), (0.115, 0.09, 0.076), 0.63)
+        if long:
+            lock((-0.216, -0.109, 1.799), (0.047, 0.058, 0.14), 0.21)
 
 
 def add_face(glasses: bool, surfaces: dict[str, Any], armature: Any) -> None:
-    for side, x in (("L", -0.085), ("R", 0.085)):
-        add_sphere(
-            f"Eye.{side}",
-            (x, -0.225, 1.75),
-            (0.026, 0.018, 0.034),
-            surfaces["glasses"],
-            armature,
-            "head",
-            8,
+    def feature(name, pos, size, color, angle=0):
+        obj = add_sphere(name, pos, size, surfaces[color], armature, "head", 16)
+        obj.rotation_euler.y = angle
+
+    surfaces["white"] = material("Porcelain", "#FFF6E4")
+    for sign in (-1, 1):
+        x = 0.093 * sign
+        feature("Ear", (0.245 * sign, 0, 1.684), (0.054, 0.042, 0.074), "skin")
+        feature("EarFold", (0.26 * sign, -0.032, 1.685), (0.026, 0.014, 0.042), "skin_shadow")
+        feature("Cheek", (0.128 * sign, -0.191, 1.665), (0.044, 0.014, 0.018), "blush")
+        feature("Eye", (x, -0.217, 1.747), (0.055, 0.023, 0.06), "white")
+        feature("Iris", (x, -0.234, 1.747), (0.043, 0.014, 0.053), "outline")
+        feature("Catchlight", (x - 0.013, -0.247, 1.767), (0.012, 0.006, 0.013), "white")
+        feature("Brow", (x, -0.207, 1.829), (0.062, 0.018, 0.014), "hair", sign * 0.11)
+    feature("Nose", (0, -0.235, 1.683), (0.028, 0.029, 0.025), "skin")
+    for i in range(-2, 3):
+        feature(
+            "Smile",
+            (0.021 * i, -0.222, 1.618 + 0.004 * i * i),
+            (0.016, 0.009, 0.006),
+            "outline",
+            -0.32 * i,
         )
-    add_sphere(
-        "Nose",
-        (0, -0.245, 1.68),
-        (0.035, 0.035, 0.05),
-        surfaces["skin_shadow"],
-        armature,
-        "head",
-        8,
-    )
-    add_box(
-        "Mouth", (0, -0.238, 1.61), (0.09, 0.014, 0.018), surfaces["skin_shadow"], armature, "head"
-    )
+
     if glasses:
         add_box(
             "GlassesBridge",
@@ -323,12 +374,28 @@ def add_arms(surfaces: dict[str, Any], armature: Any) -> None:
         )
         add_limb(f"Forearm.{side}", *lower, 0.09, surfaces["skin"], armature, f"forearm.{side}")
         add_sphere(
+            "Shoulder",
+            upper[0],
+            (0.107, 0.12, 0.115),
+            surfaces["overshirt"],
+            armature,
+            f"upper_arm.{side}",
+        )
+        add_sphere(
+            "Cuff",
+            upper[1],
+            (0.108, 0.106, 0.094),
+            surfaces["overshirt_shadow"],
+            armature,
+            f"forearm.{side}",
+        )
+        add_sphere(
             f"Hand.{side}",
             lower[1],
             (0.105, 0.09, 0.11),
             surfaces["skin"],
             armature,
-            f"hand.{side}",
+            f"forearm.{side}",
             10,
         )
 
@@ -339,11 +406,19 @@ def add_legs(surfaces: dict[str, Any], armature: Any) -> None:
         shin = ((0.14 * sign, 0, 0.46), (0.14 * sign, 0, 0.08))
         add_limb(f"Thigh.{side}", *thigh, 0.13, surfaces["trousers"], armature, f"thigh.{side}")
         add_limb(f"Shin.{side}", *shin, 0.115, surfaces["trousers"], armature, f"shin.{side}")
+        add_sphere(
+            "Toe",
+            (0.14 * sign, -0.156, 0.099),
+            (0.121, 0.131, 0.087),
+            surfaces["shoes"],
+            armature,
+            f"shin.{side}",
+        )
         add_box(
             f"Shoe.{side}",
-            (0.14 * sign, -0.07, 0.08),
-            (0.25, 0.40, 0.15),
-            surfaces["shoes"],
+            (0.14 * sign, -0.07, 0.042),
+            (0.25, 0.40, 0.084),
+            surfaces["overshirt_shadow"],
             armature,
             f"shin.{side}",
         )
@@ -377,6 +452,14 @@ def reset_pose(armature: Any) -> None:
 
 def key_pose(armature: Any, frame: int, rotations: dict[str, tuple[float, float, float]]) -> None:
     reset_pose(armature)
+    rotations = rotations.copy()
+    for side, sign in (("L", -1), ("R", 1)):
+        name = "upper_arm." + side
+        if name not in rotations:
+            rest = armature.data.bones[name].matrix_local.to_quaternion()
+            rotations[name] = (
+                rest.inverted() @ Quaternion((0, 1, 0), sign * 0.47) @ rest
+            ).to_euler()
     for bone_name, rotation in rotations.items():
         armature.pose.bones[bone_name].rotation_euler = rotation
         armature.pose.bones[bone_name].keyframe_insert(
@@ -392,6 +475,10 @@ def create_action(
     armature.animation_data.action = action
     for frame, rotations in poses:
         key_pose(armature, frame, rotations)
+        # The mitten follows the forearm. Only the cup is weighted to the wrist.
+        cup = armature.pose.bones["hand.R"]
+        cup.scale = (1.0 if name == "drink" else 0.0001,) * 3
+        cup.keyframe_insert("scale", frame=frame)
     armature.animation_data.action = None
 
 
@@ -632,6 +719,25 @@ def main() -> None:
     asset_id = f"{config['scenario_id']}/{config['character_id']}"
     armature = build_armature(asset_id)
     build_body(config, armature)
+    # Match the 170 cm Alice sample while keeping the exported skeleton at unit scale.
+    height = {"bob": 1.76, "friend": 1.84, "neighbor": 1.66, "spouse": 1.72, "truman": 1.8}.get(
+        config["character_id"], 1.7
+    )
+    bpy.context.view_layer.update()
+    top = max((o.matrix_world @ Vector(p)).z for o in armature.children for p in o.bound_box)
+    scale = height / top
+    armature.data.transform(Matrix.Scale(scale, 4))
+    for obj in armature.children:
+        obj.location *= scale
+        obj.data.transform(Matrix.Scale(scale, 4))
+    bpy.context.view_layer.update()
+    assert (
+        abs(
+            max((o.matrix_world @ Vector(p)).z for o in armature.children for p in o.bound_box)
+            - height
+        )
+        < 0.001
+    )
     build_animations(armature)
     stats = validate_scene(armature)
     args.source.parent.mkdir(parents=True, exist_ok=True)
