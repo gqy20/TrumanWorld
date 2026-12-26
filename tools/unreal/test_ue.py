@@ -18,6 +18,13 @@ class AutomationTest(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
                 self.assertIn("--studio-cast", sys.stderr.write.call_args.args[0])
 
+    def test_town_views_require_an_exterior_snapshot(self):
+        for args in (["live"], ["snapshot", "--lod-run", "demo"]):
+            with patch.object(sys, "argv", ["ue.py", *args, "--town-view", "Coast"]), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    ue.main()
+                self.assertEqual(error.exception.code, 2)
+
     def test_portrait_requires_film_and_alice(self):
         with patch.object(sys, "argv", ["ue.py", "live", "--portrait"]), patch("sys.stderr"):
             with self.assertRaises(SystemExit) as error:

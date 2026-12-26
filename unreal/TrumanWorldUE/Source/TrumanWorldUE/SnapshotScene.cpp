@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -296,6 +297,15 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     auto *Sand = Town ? Paint(TEXT("Sand")) : Ground;
     auto *Paper = Town ? Paint(TEXT("Paper")) : Road;
     auto *Gold = Town ? Paint(TEXT("Brass")) : Road;
+    auto *Mortar = Town ? Paint(TEXT("Mortar")) : nullptr;
+    auto *Paver = Town ? Paint(TEXT("Paver")) : nullptr;
+    auto *Tar = Town ? Paint(TEXT("Tar")) : nullptr;
+    if (!Mortar || !Paver || !Tar)
+    {
+        Mortar = Road;
+        Paver = Sand;
+        Tar = nullptr;
+    }
     auto *Disc = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     // Batch identical pavers and markings. They never participate in resident navigation.
     AActor *Streets = Town ? World->SpawnActor<AActor>() : nullptr;
@@ -315,19 +325,69 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     };
     if (Town)
     {
-        Ground = Paint(TEXT("Meadow"));
+        Ground = Paint(TEXT("Lawn"));
         Road = Paint(TEXT("Asphalt"));
-        auto *Water = Paint(TEXT("Lagoon"));
+        auto *Water = Paint(TEXT("TidePool"));
         auto *Wood = Paint(TEXT("Oak"));
         auto *Garden = GeneratedAsset<UStaticMesh>(GardenPath, TEXT("Models/"));
         if (!Sand || !Paper || !Gold || !Ground || !Road || !Water || !Wood || !Garden || !Disc)
             return false;
-        Detail(Cube, Water, {0, 0, -108}, {30000, 30000, 10});
+        auto *Ocean = Paint(TEXT("DeepBlue"));
+        auto *Surf = Paint(TEXT("FoamBlue"));
+        auto *Dune = Paint(TEXT("Dune"));
+        auto *Boulder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+        if (!Ocean || !Surf || !Dune || !Boulder)
+            return false;
+        Detail(Cube, Ocean, {0, 0, -108}, {80000, 80000, 10});
         Detail(Cube, Wood, {300, 0, -63}, {3310, 4610, 86});
         Detail(Cube, Sand, {300, 0, -24}, {3330, 4630, 16});
+        // Overlap shallow shelves to round off the four corners without changing the walkable banks.
+        auto Shore = [&](FVector Along, FVector Out, double HalfLength, double Offset, float Yaw, int Seed) {
+            constexpr double Spacing = 260;
+            static_assert(Spacing < 640 / 2, "Adjacent sand shelves must overlap");
+            const int Steps = FMath::CeilToInt(HalfLength * 2 / Spacing);
+            for (int I = 0; I <= Steps; ++I)
+            {
+                const int K = I + Seed;
+                const double Swell = 35 * FMath::Sin(K * 1.29) + 22 * FMath::Cos(K * 0.57);
+                const FVector Base = FVector(300, 0, 0) + Out * Offset + Along * (HalfLength * (2. * I / Steps - 1));
+                Detail(Disc, Water, Base + FVector(0, 0, -107), {1020, 1280 + 4 * Swell, 12}, Yaw);
+                Detail(Disc, Surf, Base + FVector(0, 0, -105), {860, 840 + 3 * Swell, 14}, Yaw);
+                Detail(Disc, Paper, Base + FVector(0, 0, -103), {665, 460 + 2 * Swell, 16}, Yaw);
+                Detail(Disc, Dune, Base + FVector(0, 0, -99), {650, 426 + 2 * Swell, 18}, Yaw);
+                Detail(Disc, Sand, Base + FVector(0, 0, -89), {640, 292 + 2 * Swell, 30}, Yaw);
+                for (int J = 0; J < 3; ++J)
+                {
+                    const FVector Ripple = Base + Out * (300 + J * 191 + Swell) + Along * (J * 76);
+                    Detail(Disc, J == 2 ? Surf : Paper, Ripple + FVector(0, 0, -97 - 2 * J),
+                           {52. + (K * 29 + J * 31) % 99, 10. + J * 2, 4}, Yaw);
+                }
+                if (K % 4 == 0)
+                {
+                    const FVector Reef = Base + Out * (218 + Swell);
+                    Detail(Disc, Paper, Reef + FVector(0, 0, -92), {157, 96, 8}, Yaw);
+                    Detail(Boulder, Road, Reef + FVector(0, 0, -78), {104, 80, 76}, Yaw + 18);
+                    Detail(Boulder, Wood, Reef + Along * 56 + FVector(0, 0, -86), {67, 52, 59}, Yaw);
+                }
+            }
+        };
         for (int Side : {-1, 1})
         {
-            Detail(Cube, Sand, {300, Side * 2100., 0}, {3150, 125, 2});
+            Shore({1, 0, 0}, {0, Side * 1., 0}, 1650, 2300, 0, Side > 0 ? 5 : 2);
+            Shore({0, 1, 0}, {Side * 1., 0, 0}, 2300, 1650, 90, 9 + Side);
+            // Two staggered runs of flagstones with a pale border on the sea side.
+            Detail(Cube, Mortar, {300, Side * 2100., 0}, {3150, 125, 1.2});
+            Detail(Cube, Paper, {300, Side * 2156., 0}, {3150, 12, 2.4});
+            for (int RowIndex = 0; RowIndex < 2; ++RowIndex)
+                for (int I = 0; I < 42 + RowIndex; ++I)
+                {
+                    const double Left = FMath::Max(0., I * 75. - RowIndex * 37.5);
+                    const double Right = FMath::Min(3150., (I + 1) * 75. - RowIndex * 37.5);
+                    checkSlow(Right - Left > 2);
+                    Detail(Cube, (I + 2 * RowIndex) % 5 == 0 ? Paver : Sand,
+                           {-1275 + (Left + Right) / 2, Side * (2066. + RowIndex * 56), 0},
+                           {Right - Left - 2, 54, 2});
+                }
             // Seat people facing the water, clear of the 125 cm promenade.
             constexpr double BenchY = 1995;
             static_assert(BenchY + 27 < 2100 - 125 * 0.5);
@@ -370,8 +430,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     Detail(Disc, Wood, Post + FVector(0, 0, -31), {28, 28, 150});
                     Detail(Disc, Paper, Post + FVector(0, 0, 42), {31, 31, 9});
                 }
-            for (auto P : {FVector(-145, 315, 0), FVector(-837, 617, 0), FVector(1380, 326, 0),
-                           FVector(-1045, 1210, 0), FVector(-255, 816, 0)})
+            for (auto P : {FVector(-145, 315, 0), FVector(-837, 617, 0), FVector(1260, 326, 0),
+                           FVector(-1045, 1210, 0), FVector(-270, 927, 0)})
             {
                 P.Y *= Side;
                 if (Props.IsEmpty())
@@ -384,9 +444,6 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                         PlaceProp(TEXT("shrub"), P + FVector(0, Edge * 45., 5), 44, Edge * 73.f);
                 }
             }
-            for (int I = 0; I < 23; I++)
-                Detail(Cube, Paper, {-1730. + I * 192, Side * (2430. + (I * 137) % 570), -103},
-                       {48. + I % 4 * 34, 12, 3});
             Detail(Cube, Sand, {-890, Side * 1590., 0}, {98, 990, 1});
             Detail(Cube, Sand, {-688, Side * 1130., 0}, {420, 94, 1});
         }
@@ -402,6 +459,71 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 Detail(Cube, Paper, {-819, -240. + Side * 198., 1.4}, {176, 6, 0.5});
             Detail(Cube, Paper, {-906, -240, 1.4}, {6, 400, 0.5});
             PlaceProp(TEXT("car"), {-817, -240, 1.1}, 142, 180);
+        }
+        // Small clumps on lawn islands, outside the road and entrance ribbons.
+        auto *Clover = Paint(TEXT("Clover"));
+        auto *Petal = Paint(TEXT("Petal"));
+        if (!Clover || !Petal)
+            return false;
+        FRandomStream Scatter(1729);
+        // Thin overlapping patches stay below the lowest paving layer (0.45 cm).
+        for (int I = 0; I < 270; ++I)
+        {
+            const double X = Scatter.FRandRange(-1220.f, 1810.f);
+            const double Y = Scatter.FRandRange(-2150.f, 2150.f);
+            const double Span = Scatter.FRandRange(34.f, 181.f);
+            Detail(Disc, Clover, {X, Y, 0.03}, {Span, Span * 0.56, 0.24}, I * 41.f);
+        }
+        for (int I = 0; I < 240; ++I)
+        {
+            const double X = Scatter.FRandRange(-5300.f, 7400.f);
+            const double Y = Scatter.FRandRange(-6100.f, 6100.f);
+            if (FMath::Abs(X - 300) < 2050 && FMath::Abs(Y) < 2750)
+                continue;
+            const double Width = Scatter.FRandRange(72.f, 330.f);
+            Detail(Disc, Water, {X, Y, -103}, {19, Width, 1}, 10);
+            if (I % 3 == 0)
+                Detail(Disc, Surf, {X + 34, Y - 41, -103}, {9, Width * 0.4, 1}, 10);
+        }
+        for (int Side : {-1, 1})
+        {
+            for (const FVector &Plot : {FVector(-1090, 336, 160), FVector(-925, 1032, 32),
+                                        FVector(-93, 337, 104), FVector(150, 1430, 78),
+                                        FVector(1240, 30, 76)})
+            {
+                for (int I = 0; I < 46; ++I)
+                {
+                    const double Radius = Plot.Z * FMath::Sqrt(Scatter.FRand());
+                    const double A = Scatter.FRand() * 2 * PI;
+                    const FVector P(Plot.X + Radius * FMath::Cos(A), Side * (Plot.Y + Radius * FMath::Sin(A)), 2);
+                    Detail(Boulder, Clover, P, {18, 11, 10}, I * 67.f);
+                    if (I % 4 == 0)
+                        Detail(Boulder, I % 8 ? Gold : Paper, P + FVector(0, 0, 6), {7, 7, 5});
+                }
+            }
+            // Two striped farmers' stalls on the lawn beside the promenade.
+            const FVector Stall(-1105, Side * 856., 0);
+            Detail(Cube, Sand, Stall, {202, 216, 3});
+            Detail(Cube, Wood, Stall + FVector(0, 0, 42), {85, 164, 84});
+            for (int Edge : {-1, 1})
+                Detail(Cube, Wood, Stall + FVector(0, Edge * 75., 98), {9, 9, 196});
+            for (int I = -4; I <= 4; ++I)
+            {
+                const FVector Strip = Stall + FVector(0, I * 22., 192);
+                auto *Fabric = I % 2 ? Paper : (Side > 0 ? Petal : Water);
+                Detail(Cube, Fabric, Strip, {147, 22, 10});
+                Detail(Cube, Fabric, Strip - FVector(0, 0, 9), {147, 22, 16});
+                Detail(Boulder, I % 2 ? Gold : Petal, Stall + FVector(0, I * 17., 90), {55, 19, 20});
+            }
+            Detail(Cube, Sand, Stall + FVector(136, 0, 0), {146, 118, 1.5});
+            if (!Props.IsEmpty())
+            {
+                PlaceProp(TEXT("oak"), {-1160, Side * 580., 0}, 246, Side * 27.f);
+                PlaceProp(TEXT("shrub"), Stall + FVector(0, Side * 140., 0), 62, 180);
+                PlaceProp(TEXT("bench"), {-1110, Side * 280., 0}, 82, 0);
+                PlaceProp(TEXT("oak"), {1210, Side * 492., 0}, 217, Side * 53.f);
+                PlaceProp(TEXT("shrub"), {72, Side * 289., 0}, 65, 182);
+            }
         }
         Detail(Disc, Sand, {0, 0, 0}, {510, 510, 1.8});
         Detail(Disc, Gold, {0, 0, 0}, {469, 469, 2});
@@ -443,28 +565,48 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         if (Town)
         {
             const double Length = (B - A).Size();
-            Detail(Cube, Sand, Mid, {Length, 224, 1.2}, Heading);
-            Detail(Cube, Paper, Mid, {Length, 176, 1.6}, Heading);
+            // Keep the stone courses below the asphalt to hide curbs inside junctions.
+            Detail(Cube, Paver, Mid, {Length, 264, 1.1}, Heading);
+            Detail(Cube, Paper, Mid, {Length, 178, 1.7}, Heading);
             Detail(Cube, Road, Mid, {Length, 159, 2}, Heading);
+            if (Tar)
+                Detail(Cube, Tar, Mid, {Length, 144, 2.4}, Heading);
             for (const FVector &End : {A, B})
             {
                 if (Junctions.Contains(End))
                     continue;
                 Junctions.Add(End);
-                Detail(Disc, Sand, End, {224, 224, 1.2});
-                Detail(Disc, Paper, End, {176, 176, 1.6});
+                Detail(Disc, Paver, End, {264, 264, 1.1});
+                Detail(Disc, Paper, End, {178, 178, 1.7});
                 Detail(Disc, Road, End, {159, 159, 2});
+                if (Tar)
+                    Detail(Disc, Tar, End, {144, 144, 2.4});
             }
             const FVector Along = (B - A).GetSafeNormal();
             const FVector Across(-Along.Y, Along.X, 0);
-            const int Count = FMath::Clamp(FMath::FloorToInt((Length - 200) / 84), 0, 64);
-            for (int I = 0; I < Count; I++)
-                Detail(Cube, Gold, Mid + Along * ((I - (Count - 1) * 0.5) * 84) + FVector(0, 0, 1.4),
-                       {44, 6, 0.5}, Heading);
+            const int Slabs = FMath::Clamp(FMath::RoundToInt((Length - 264) / 61), 0, 64);
+            for (int I = 0; I < Slabs; ++I)
+            {
+                const double Pitch = (Length - 264) / Slabs;
+                const FVector Station = Mid + Along * ((I - (Slabs - 1) * 0.5) * Pitch);
+                for (int Side : {-1, 1})
+                {
+                    Detail(Cube, Sand, Station + Across * (Side * 110.), {Pitch - 2.5, 39, 1.45}, Heading);
+                    Detail(Cube, Mortar, Station + Along * (Pitch * 0.5) + Across * (Side * 84.),
+                           {2, 8, 1.86}, Heading);
+                }
+            }
+            // Short access lanes stay unmarked. Reserve the crossing before spacing dashes.
             if (Length > 580)
+            {
                 for (int I = -2; I <= 2; I++)
-                    Detail(Cube, Paper, A + Along * 136 + Across * (I * 28) + FVector(0, 0, 1.5),
+                    Detail(Cube, Paper, A + Along * 162 + Across * (I * 28) + FVector(0, 0, 1.6),
                            {54, 15, 0.5}, Heading);
+                const int Count = FMath::Clamp(FMath::FloorToInt((Length - 340) / 84), 0, 64);
+                for (int I = 0; I < Count; I++)
+                    Detail(Cube, Gold, Mid + Along * (38 + (I - (Count - 1) * 0.5) * 84) + FVector(0, 0, 1.6),
+                           {44, 6, 0.5}, Heading);
+            }
             continue;
         }
         auto *Paving = SpawnMesh(Cube, Mid, Heading);
@@ -519,17 +661,96 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 else if (Asset != TEXT("mall.harbor"))
                     Height = 380;
             }
+            // The rear lane is outside the simulation graph. Reuse meshes without adding destinations.
+            if (Studio && Town)
+            {
+                auto Backlot = [&](double Y, double H, double X) {
+                    const double Size = H / Box.GetSize().Z;
+                    const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+                    const FVector Lot(X, Y, 0);
+                    SpawnMesh(Mesh, Lot - FRotator(0, 180, 0).RotateVector(Base) * Size, 180)
+                        ->SetActorScale3D(FVector(Size));
+                    Detail(Cube, Sand, Lot + FVector(-60, 0, 0), {410, 334, 1});
+                    if (!Props.IsEmpty())
+                        PlaceProp(TEXT("shrub"), {X - 180, Y + 103, 1}, 61, 180);
+                };
+                if (Asset == TEXT("home.row"))
+                {
+                    Detail(Cube, Mortar, {1410, -527, 0}, {120, 2010, 1.6});
+                    for (int I = 0; I < 34; ++I)
+                        Detail(Cube, I % 3 ? Sand : Paver, {1410, -1502. + I * 59, 1}, {116, 57, .6});
+                    Detail(Cube, Sand, {1240, -705, 0}, {330, 96, 1.3});
+                    Backlot(-1320, 248, 1680);
+                    Backlot(-170, 267, 1700);
+                }
+                else if (Asset == TEXT("home.central"))
+                {
+                    Backlot(-960, 358, 1640);
+                    Backlot(208, 371, 1660);
+                }
+                else if (Asset == TEXT("cafe.corner"))
+                    Backlot(-563, 284, 1670);
+            }
             // Stagger the two storefronts along the same sightline, keeping logical entrances fixed.
             if (Studio && Asset == TEXT("office.midrise"))
                 Pos += FVector(100, -175, 0);
             if (Studio && Asset == TEXT("mall.harbor"))
                 Pos.Y += 98;
             const double Scale = Height / Box.GetSize().Z;
-            if (Town && Row->GetStringField(TEXT("asset")) != TEXT("civic.clock"))
+            if (Town && Asset != TEXT("civic.clock"))
             {
-                Detail(Cube, Sand, Pos + FVector(60, 0, 0), {320, 268, 0.9});
-                for (int I = 0; I < 6; ++I)
-                    Detail(Cube, Paper, Pos + FVector(-77 + I * 45, 0, 0), {42, 144, 1.1});
+                const bool House = Asset == TEXT("home.row") || Asset == TEXT("home.central");
+                const double HalfWidth = (Studio ? Box.GetExtent().Y : Box.GetExtent().X) * Scale;
+                const double PathWidth = House ? 142 : 196;
+                Detail(Cube, Sand, Pos + FVector(-16, 0, 0), {180, PathWidth + 18, 1});
+                for (int I = 0; I < 4; ++I)
+                    for (int Side : {-1, 1})
+                        Detail(Cube, Paper, Pos + FVector(-83.5 + I * 45, Side * PathWidth / 4, 0),
+                               {42, PathWidth / 2 - 2, 1.4});
+                if (Studio)
+                {
+                    auto *Leaf = Paint(TEXT("Pine"));
+                    auto *Coral = Paint(TEXT("Petal"));
+                    auto *Honey = Paint(TEXT("Marigold"));
+                    auto *Bloom = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+                    if (!Leaf || !Coral || !Honey || !Bloom)
+                        return false;
+                    // Keep all raised details beside the walls, clear of the entrance and its queue.
+                    const double Length = FMath::Min(240., Box.GetSize().X * Scale - 90.);
+                    if (Length < 90)
+                        return false;
+                    for (int Side : {-1, 1})
+                    {
+                        const FVector Bed = Pos + FVector(118 + Length / 2, Side * (HalfWidth + 44), 0);
+                        Detail(Cube, Sand, Bed + FVector(0, 0, 8), {Length, 64, 16});
+                        Detail(Cube, Leaf, Bed + FVector(0, 0, 17), {Length - 8, 55, 11});
+                        if (!Props.IsEmpty())
+                        {
+                            for (int I : {-1, 0, 1})
+                                PlaceProp(TEXT("shrub"), Bed + FVector(I * Length * .31, 0, 21),
+                                          FMath::Min(46., Length * .23), 180 + I * 17);
+                        }
+                        else
+                        {
+                            for (int I = 0; I < 7; ++I)
+                            {
+                                const double X = (I - 3) * (Length - 38) / 6;
+                                const FVector Bud = Bed + FVector(X, I % 2 ? 10 : -10, 26);
+                                Detail(Bloom, Leaf, Bud, {45, 42, 32});
+                                Detail(Bloom, I % 3 == 0 ? Paper : (Side == 1 ? Honey : Coral),
+                                       Bud + FVector(-4, 0, 14), {24, 24, 19});
+                            }
+                        }
+                        if (House)
+                        {
+                            const FVector Fence = Bed + FVector(0, Side * 46, 0);
+                            for (int I = -5; I <= 5; ++I)
+                                Detail(Cube, Paper, Fence + FVector(I * Length / 10, 0, 31), {12, 8, 62});
+                            for (double Z : {16., 44.})
+                                Detail(Cube, Paper, Fence + FVector(0, Side * 6, Z), {Length, 6, 8});
+                        }
+                    }
+                }
             }
             // 剖面展示：建筑向入口背面退让，避免遮挡初始在室内的居民。
             const FRotator Facing(0, Yaw, 0);
@@ -598,7 +819,33 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         Fill->GetLightComponent()->SetMobility(EComponentMobility::Movable);
         Fill->GetLightComponent()->SetCastShadows(false);
         Fill->GetLightComponent()->SetIntensity(2.4f);
-        Camera->SetActorLocationAndRotation(FVector(-1630, 0, 2110), FRotator(-46, 0, 0));
+        FVector Eye(-1630, 0, 2110);
+        FRotator View(-46, 0, 0);
+        if (Town)
+        {
+            FString Shot;
+            FParse::Value(FCommandLine::Get(), TEXT("TWTownView="), Shot);
+            Eye = FVector(-2420, 0, 3550);
+            View = (FVector(80, 0, 0) - Eye).Rotation();
+            if (Shot == TEXT("Garden") || Shot == TEXT("Lane") || Shot == TEXT("Coast"))
+                Camera->GetCameraComponent()->SetFieldOfView(76.f);
+            if (Shot == TEXT("Garden"))
+            {
+                Eye = FVector(-867, -765, 632);
+                View = (FVector(-85, -1180, 115) - Eye).Rotation();
+            }
+            else if (Shot == TEXT("Coast"))
+            {
+                Eye = FVector(-900, 3110, 860);
+                View = (FVector(-200, 2130, 0) - Eye).Rotation();
+            }
+            else if (Shot == TEXT("Lane"))
+            {
+                Eye = FVector(951, -752, 567);
+                View = (FVector(1590, -614, 95) - Eye).Rotation();
+            }
+        }
+        Camera->SetActorLocationAndRotation(Eye, View);
     }
     if (CafeDefinition)
     {

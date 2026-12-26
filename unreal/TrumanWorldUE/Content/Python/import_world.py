@@ -268,14 +268,13 @@ if batch_match:
 elif match:
     import_pbr(OUT / "runs" / match[1])
 else:
-    from studio_preview import paint
+    from studio_preview import town_palette
 
     material = palette()
-    colors = ("Lagoon", "Meadow", "Asphalt", "Paper", "Sand", "Oak", "Brass")
-    for mat in [material, *(paint(name) for name in colors)]:
-        mat.set_editor_property("used_with_instanced_static_meshes", True)
-        if not LIB.save_loaded_asset(mat, only_if_is_dirty=False):
-            raise RuntimeError(mat.get_path_name())
+    town_palette()
+    material.set_editor_property("used_with_instanced_static_meshes", True)
+    if not LIB.save_loaded_asset(material, only_if_is_dirty=False):
+        raise RuntimeError(material.get_path_name())
     rows = json.loads((OUT / "assets.json").read_text(encoding="utf-8"))
     models = {
         row["id"]: import_model(row, material) for row in rows if row["source"] == "web"

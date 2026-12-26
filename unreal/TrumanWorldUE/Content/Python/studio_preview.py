@@ -6,7 +6,18 @@ V = ue.Vector
 R = ue.Rotator
 BASE = "/Game/Generated/Automation/Previews/"
 COLORS = {
+    "DeepBlue": (0.012, 0.145, 0.27),
+    "FoamBlue": (0.20, 0.64, 0.58),
+    "Dune": (0.80, 0.52, 0.23),
+    "Petal": (0.88, 0.10, 0.105),
+    "Marigold": (0.96, 0.52, 0.045),
+    "Paver": (0.53, 0.365, 0.238),
+    "Mortar": (0.285, 0.222, 0.174),
+    "Tar": (0.065, 0.095, 0.117),
+    "Lawn": (0.175, 0.355, 0.068),
+    "Clover": (0.26, 0.45, 0.057),
     "Lagoon": (0.045, 0.36, 0.42),
+    "TidePool": (0.045, 0.36, 0.42),
     "Meadow": (0.29, 0.52, 0.16),
     "Asphalt": (0.12, 0.17, 0.205),
     "Sand": (0.72, 0.59, 0.43),
@@ -38,6 +49,19 @@ def paint(name):
     if not ue.EditorAssetLibrary.save_loaded_asset(mat):
         raise RuntimeError(path)
     return mat
+
+
+def town_palette():
+    for name in COLORS:
+        mat = paint(name)
+        mat.set_editor_property("used_with_instanced_static_meshes", True)
+        if not ue.EditorAssetLibrary.save_loaded_asset(mat, only_if_is_dirty=False):
+            raise RuntimeError(mat.get_path_name())
+
+
+if "-TWTownPalette" in ue.SystemLibrary.get_command_line().split():
+    town_palette()
+    ue.log("TW_PALETTE_READY")
 
 
 def spawn(cls, x, y, z, yaw=0, pitch=0):

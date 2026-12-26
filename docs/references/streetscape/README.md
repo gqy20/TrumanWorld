@@ -1,5 +1,22 @@
 # 微缩小镇建筑与街景
 
+## 正式地图取景
+
+更新环境代码后需执行下方的 `build` 和 `import`，后者会生成新材质。住宅庭院、后街、滨水步道和沙滩与剧情建筑共用正式地图。用以下命令在同一快照上取景。
+
+```powershell
+foreach ($view in "Island", "Garden", "Coast", "Lane") {
+    uv run --project backend --no-sync python tools/unreal/ue.py snapshot --studio-cast --town-view $view
+    if ($LASTEXITCODE) { throw "Snapshot failed for $view" }
+}
+```
+
+`Island` 是全镇默认机位，另三个机位依次检查庭院、海岸和后街。已有模型且只需要刷新新增配色时，也可用 UE Python Commandlet 运行 `Content/Python/studio_preview.py -TWTownPalette`。室内剖面的 `--lod-run` 使用单独机位。
+
+后街五栋建筑和两处市场摊位属于布景，不创建剧情地点。花圃按建筑包围盒摆放，潮线、水面反光和草斑使用固定布局，便于同机位对比。没有模拟潮汐或动态水体。若修改叙事地图，复核后街、摊位与栈台的位置。
+
+## 建筑源文件
+
 国内 Studio 私有模型使用 ImageGen 单图。导出 GLB 时选择 2K 和底部中心轴点，保留三张 PBR 贴图。六个新增任务各扣 60 分，合计 360 分。咖啡馆沿用先前 60 分的样板。
 
 | 参考图 | 原始三角面 | 国内 Studio 任务 |
