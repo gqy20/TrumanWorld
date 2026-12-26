@@ -1,5 +1,7 @@
 # World Design Implementation Roadmap
 
+> 本文保留世界规则专题的设计顺序。当前跨端优先级见[工程路线图](../roadmap.md)，智能体交付与实验见[架构记录](../AGENT_WORLD_ARCHITECTURE.md)。
+
 - 类型：`engineering`
 - 状态：`active`
 - 负责人：`repo`

@@ -12,7 +12,7 @@
 当前文档：
 
 - [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md)
-- [AGENT_WORLD_ARCHITECTURE.md](AGENT_WORLD_ARCHITECTURE.md) - 多智能体世界架构提案、模块边界与分阶段验收
+- [AGENT_WORLD_ARCHITECTURE.md](AGENT_WORLD_ARCHITECTURE.md) - 多智能体模块边界、阶段验收、实验复现与默认策略
 - [DEVELOPMENT.md](DEVELOPMENT.md)
 - [后端与 UE 联调入口](../../contracts/README.md) - 分工、世界状态、动作、日志、验收与待办
 - [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md) - UE5.9 工程、沙盒生成、自动化测试和截图
@@ -24,7 +24,7 @@
 - [ASSET_PIPELINE.md](ASSET_PIPELINE.md) - Blender 5.2、bpy、MMX 提示词与像素贴图资产管线
 - [BPY_AUTHORING_GUIDE.md](BPY_AUTHORING_GUIDE.md) - BPY 场景构建、上下文边界、GLB 导出与审查规范
 - [EVENTS_INCREMENTAL_QUERY.md](EVENTS_INCREMENTAL_QUERY.md) - 事件增量查询（✅ 已实现）
-- [roadmap.md](roadmap.md) - 近期工程重构路线图
+- [roadmap.md](roadmap.md) - 跨端开发优先级和剩余验收条件
 - [AGENT_BACKEND_ABSTRACTION.md](AGENT_BACKEND_ABSTRACTION.md) - 居民认知接口、执行上下文与后端接入
 - [WORLD_RULE_SYSTEM.md](WORLD_RULE_SYSTEM.md) - 平台级世界宪法 / 规则系统 / 社会演化机制设计
 - [world_design/README.md](world_design/README.md) - world 设计专题目录，细化资产层、治理执行层与落地路线

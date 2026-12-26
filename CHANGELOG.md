@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 合入智能体 E6 与 F1–F7.6。支持七日与三十日社交对照、检查点分支、意图回放、目标选择、受阻改约、来源校验和参数审核。默认启发式策略 K 使用多对象选择、关系维护和自主拜访，精细重复衰减与全部消息统一评分保留为实验。详见[实验记录](docs/engineering/AGENT_WORLD_ARCHITECTURE.md)和[联调验收](docs/engineering/INTEGRATION_TESTING.md)。无新增迁移和公开接口。
 - UE Demo 增加[整体验收](docs/operations/TOWN_DEMO.md#demo-整体验收)。便携包内置独立显卡检测入口，保存实际渲染设备、驱动、蒙皮、性能和截图。Live 记录包版本、进程内存和公开行为字段，新增长测、断线恢复与六名居民行为核对工具。
 - UE P3.6 新增 [Win64 便携发行与导演性能验收](docs/operations/TOWN_DEMO.md#win64-便携包和冷启动验证)。导出带内容版本的 ZIP 和 SHA-256 摘要，安装前后校验清单。基准工具逐进程核对居民蒙皮、启动时间、帧间隔、GPU 时间和独立的 Live 轮询记录。
 - 自由导演和 Live 根据窗口比例扩展视野。界面按 DPI 统一计算文字、布局和鼠标坐标，地图标记共用投影矩阵。加入按钮越界、点击遮挡和面板拖拽穿透检查。

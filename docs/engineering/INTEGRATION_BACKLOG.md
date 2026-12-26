@@ -13,8 +13,11 @@
 | INT-007 | 程序化地图语义 | UE | 待设计，逻辑地点稳定，地图变更可检测 |
 | INT-008 | 物品交接 | 后端 → UE | 待设计，交接只提交一次，中断不复制物品 |
 | INT-009 | 动态建筑 | 双方 | 待设计，增删建筑保留稳定地点引用，旧客户端可降级 |
-| INT-010 | 跨天约定 | 后端 | 阶段 D 已覆盖离线约定与隔离。阶段 E 验证真实跨日传播，UE 只消费公开结果 |
+| INT-010 | 跨天约定 | 双方 | E4、E6 和 F7 已有离线对照。待用同一起点在 UE 核对约定、次晨到场、停电与恢复。允许未履约，缺少公开证据时保持未知 |
 | INT-011 | 导演干预回执 | 后端 → UE | 工作台按运行和 request_id 去重，以地点 closed_by_director、power_outage 核对世界变化。GET /api/runs/{run_id}/director/interventions 返回历史，POST /api/runs/{run_id}/director/interventions/{id}/cancel 需要写权限，只解除当前运行中仍生效的干预。检查跨运行拒绝和失败回滚。旧版缺少历史时不展示撤销入口 |
 | INT-012 | 居民公开详情与关系 | 后端 → UE | P3.3 通过 agents 的 id、name、occupation、current_location_id 投影详情。位置缺失显示未知，不把角色外观当身份，不下发信任分数和私人记忆 |
 | INT-013 | 事件关联与时间线 | 后端 → UE | 以 recent_events 的 id 去重、tick_no 排序，speech 使用 actor_agent_id、target_agent_id 和 payload.message。无公开关联时不推断来源、跨日因果或旁观者知情 |
 | INT-014 | 世界时间与运行控制 | 双方 | pause、resume、tick 和 simulation-speed 通过已有接口提交。暂停后手动推进一次，核对 tick 只增加 1 且状态保持暂停。倍速取自 simulation_speed，断线不发指令 |
+| INT-015 | 行为与动作阶段 | UE | [居民检查](../../tools/unreal/resident_check.py)对齐意图、地点和交互，检查动作切换与阻塞。待验证 HUD 能区分计划、接近、候位与实际执行，不将意图计为履约 |
+
+F1–F7 的检查点、社交评分和参数审核是后端离线能力。本轮没有新公开字段。接口回归与打包版证据见[联调验收](INTEGRATION_TESTING.md)。
