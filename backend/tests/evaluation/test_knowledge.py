@@ -67,7 +67,7 @@ async def test_three_hops_no_echoes_and_no_hidden_path_in_model_memory(db_sessio
     cache = await caches(db_session, people)
     assert cache["a"].work_tip("shop", "b") == WORK_ACCOUNT
     assert not cache["a"].work_tip("other", "b")
-    assert not work_message({"nearby_agent_id": "b", "work_tip": WORK_ACCOUNT}, "c")
+    assert not work_message({"nearby_agent_id": "b", "work_tips": {"b": WORK_ACCOUNT}}, "c")
     await record(db_session, 9, "a", "b", WORK_ACCOUNT)
     cache = await caches(db_session, people)
     assert not cache["a"].work_tip("shop", "b")
@@ -170,7 +170,7 @@ async def test_speaker_can_initiate_after_evidence_falls_out_of_prompt(db_sessio
             "current_location_id": "shop",
             "current_tick": 9,
             "recent_memories": cache.recent(6),
-            "work_tip": cache.work_tip("shop", "b"),
+            "work_tips": {"b": cache.work_tip("shop", "b")},
         },
         scenario_id="narrative_world",
         nearby_agent_id="b",

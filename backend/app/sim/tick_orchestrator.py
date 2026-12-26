@@ -456,10 +456,13 @@ class TickOrchestrator:
         if runtime_ctx is not None and runtime_ctx.memory_cache is not None:
             if recent := runtime_ctx.memory_cache.recent(6):
                 world_ctx["recent_memories"] = recent
-            if nearby_agent_id and (
-                tip := runtime_ctx.memory_cache.work_tip(current_location_id, nearby_agent_id)
-            ):
-                world_ctx["work_tip"] = tip
+            if nearby_agent_id:
+                world_ctx["work_tips"] = {
+                    p["id"]: tip
+                    for p in world_ctx.get("location_occupants", [])
+                    if p["id"] != agent_id
+                    and (tip := runtime_ctx.memory_cache.work_tip(current_location_id, p["id"]))
+                }
             if last_outing := runtime_ctx.memory_cache.last_outing:
                 world_ctx["last_outing"] = last_outing
             if runtime_ctx.memory_cache.growth:
@@ -506,6 +509,8 @@ class TickOrchestrator:
                 "perspective",
                 "work_account",
                 "work_tip",
+                "work_tips",
+                "peer_relationships",
                 "work_sent",
                 "event_path",
                 "work_evidence",
@@ -517,9 +522,8 @@ class TickOrchestrator:
             if private_fields.intersection(intent.payload) or (
                 message in (WORK_ACCOUNT, WORK_RELAY)
                 and (
-                    not nearby_agent_id
-                    or intent.target_agent_id != nearby_agent_id
-                    or message != work_message(world_ctx, nearby_agent_id)
+                    not intent.target_agent_id
+                    or message != work_message(world_ctx, intent.target_agent_id)
                 )
             ):
                 intent = ActionIntent(agent_id=agent_id, action_type="rest")

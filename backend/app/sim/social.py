@@ -32,6 +32,4 @@ VERIFY = "我还不确定，想先找当事人核实一下。"
 
 
 def work_message(world: RuntimeWorldContext, peer: str) -> str | None:
-    if world.get("nearby_agent_id") != peer:
-        return None
-    return world.get("work_tip")
+    return world.get("work_tips", {}).get(peer)

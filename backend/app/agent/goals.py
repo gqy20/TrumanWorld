@@ -3,6 +3,8 @@
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from app.agent.social_policy import cooling_down, policy, trace
+from app.sim.social import work_message
 from app.sim.types import RuntimeWorldContext
 
 DEFAULT_REPEAT_HOURS = 24
@@ -67,6 +69,10 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
             and r.get("related_agent_id") == peer
             for r in world.get("growth", [])
         )
+        recently_talked = any(
+            m.get("related_agent_id") == peer and m.get("event_type") in ("talk", "speech")
+            for m in world.get("recent_memories", [])
+        )
         choices.append(
             Goal(
                 "check_in" if recent or follow_up else "greet",
@@ -76,7 +82,7 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
                     "trust": trust,
                     "belonging": social,
                     "unfinished": 24 if follow_up else 0,
-                    "repeat": -18 if recent else 0,
+                    "repeat": -18 if recent else (-6 if recently_talked and not follow_up else 0),
                 },
             )
         )
@@ -93,20 +99,52 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
                     },
                 )
             )
-        if (
-            recent
-            and world.get("self_id")
-            and not world.get("conversation_state")
-            and not world.get("pending_reply")
-        ):
-            seen = {world["self_id"], peer}
-            seen.update(
-                m.get("related_agent_id")
-                for m in world.get("recent_memories", [])
-                if m.get("event_type") in ("talk", "speech")
-            )
-            for other in sorted(
-                p["id"] for p in world.get("location_occupants", []) if p["id"] not in seen
-            ):
-                choices.append(Goal("greet", other, {"new_contact": 44, "belonging": social}))
+        if work_message(world, peer):
+            choices.append(Goal("report", peer, {"report": policy.get().report_weight}))
     return sorted(choices, key=lambda item: -item.score)
+
+
+def eligible_peers(world: RuntimeWorldContext, primary: str) -> list[str]:
+    peers = [primary]
+    if (
+        policy.get().multi_peer
+        and world.get("self_id")
+        and not world.get("conversation_state")
+        and not world.get("pending_reply")
+    ):
+        peers.extend(
+            sorted(
+                {p["id"] for p in world.get("location_occupants", [])} - {primary, world["self_id"]}
+            )
+        )
+    if not world.get("conversation_state") and not world.get("pending_reply"):
+        active = [peer for peer in peers if not cooling_down(world, peer)]
+        trace("cooldown", len(peers) - len(active))
+        peers = active
+    trace("candidate_peers", len(peers))
+    return peers
+
+
+def joint_goal(
+    world: RuntimeWorldContext, peers: list[str], primary: str, *, invite_ready: bool
+) -> Goal:
+    candidates = []
+    for peer in peers:
+        relation = (
+            (world.get("nearby_relationship") or {})
+            if peer == primary
+            else world.get("peer_relationships", {}).get(peer, {})
+        )
+        familiar = relation.get("relationship_level") in ("family", "close_friend", "friend")
+        trusted = relation.get("trust", 0) >= 0.4
+        can_invite = invite_ready and familiar and trusted
+        if can_invite:
+            trace("invite_eligible")
+        elif invite_ready:
+            trace("low_trust" if not trusted else "unfamiliar")
+        context = {**world, "nearby_relationship": relation}
+        ranked = rank_goals(context, peer, can_invite=can_invite)
+        candidates.append(ranked[0])
+    selected = max(candidates, key=lambda goal: goal.score)
+    trace("choice_" + selected.name)
+    return selected

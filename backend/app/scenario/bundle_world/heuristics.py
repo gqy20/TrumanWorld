@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from app.agent.goals import rank_goals
-from app.agent.social_policy import cooling_down, trace
+from app.agent.goals import eligible_peers, joint_goal
+from app.agent.social_policy import policy, trace
 from app.agent.replanning import replan
 from app.cognition.claude.decision_utils import RuntimeDecision
 from app.scenario.runtime_config import RuntimeRoleSemantics
@@ -152,7 +152,6 @@ def build_bundle_world_decision(
     trust = relationship.get("trust", 0.0)
     plaza = plaza_id(world.get("social_location_ids", []))
     available = plaza and plaza not in world.get("unavailable_location_ids", [])
-    familiar = relationship.get("relationship_level") in ("family", "close_friend", "friend")
     invitation = TOMORROW if world.get("hour", 0) >= 18 else INVITE
     plan = outing(world.get("growth", []))
     today = world.get("current_time", "")[:10]
@@ -165,12 +164,13 @@ def build_bundle_world_decision(
     if autonomous and nearby_agent_id:
         if conversation.get("last_message_summary") == DECLINE:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
-        if not conversation and cooling_down(world, nearby_agent_id):
-            trace("cooldown")
+        peers = eligible_peers(world, nearby_agent_id)
+        if not peers:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         skill = invite_skill(world.get("growth", []))
         if (
             not conversation
+            and nearby_agent_id in peers
             and skill
             and not pending
             and trust >= 0.4
@@ -185,12 +185,17 @@ def build_bundle_world_decision(
                     action_type="talk", target_agent_id=nearby_agent_id, message=TEACH
                 )
         if (
-            not conversation
-            or (
-                conversation.get("active_speaker_id") == nearby_agent_id
-                and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+            not policy.get().rank_reports
+            and nearby_agent_id in peers
+            and (
+                not conversation
+                or (
+                    conversation.get("active_speaker_id") == nearby_agent_id
+                    and conversation.get("last_message_summary") in (_HELLO, _QUESTION)
+                )
             )
-        ) and (message := work_message(world, nearby_agent_id)):
+            and (message := work_message(world, nearby_agent_id))
+        ):
             return RuntimeDecision(
                 action_type="talk", target_agent_id=nearby_agent_id, message=message
             )
@@ -207,19 +212,21 @@ def build_bundle_world_decision(
         )
         if not conversation or (greeted and current_location_id != plaza):
             direct = skill and skill["state"] in ("trial", "enabled")
-            can_invite = bool(
-                (direct or greeted)
-                and familiar
-                and trust >= 0.4
-                and available
-                and plaza != current_location_id
+            selected = joint_goal(
+                world,
+                peers,
+                nearby_agent_id,
+                invite_ready=bool(
+                    (direct or greeted) and available and plaza != current_location_id
+                ),
             )
-            selected = rank_goals(world, nearby_agent_id, can_invite=can_invite)[0]
             if selected.name == "move":
                 return RuntimeDecision(action_type="move", target_location_id=selected.target)
             if selected.name in ("work", "rest"):
                 return RuntimeDecision(action_type=selected.name)
-            if selected.name == "invite":
+            if selected.name == "report":
+                message_hint = work_message(world, selected.target)
+            elif selected.name == "invite":
                 message_hint = invitation
             elif selected.name == "check_in":
                 message_hint = "最近有什么新鲜事，想跟我聊聊吗？"

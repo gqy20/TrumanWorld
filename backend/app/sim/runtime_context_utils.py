@@ -157,6 +157,13 @@ def build_agent_world_context(
             world, current_location_id, exclude_agent_id=None
         )
 
+        if relationship_context:
+            context["peer_relationships"] = {
+                p["id"]: dict(relationship_context[p["id"]])
+                for p in context["location_occupants"]
+                if p["id"] != agent_id and p["id"] in relationship_context
+            }
+
     if nearby_agent_id:
         nearby_agent = get_agent(world, nearby_agent_id)
         if nearby_agent:
