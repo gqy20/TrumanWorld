@@ -94,7 +94,7 @@ acquired_tick / acquisition_reason
 
 - **房子**：`kind=house` 绑定住宅 location（seed 时从 spatial manifest 的住宅 plot 生成，地块有限 → 地价稀缺性天然成立）。购买成功后更新既有的 `Agent.home_location_id` 列（实现修正：该列本就存在，无需 status JSON 间接层，planner / 移动回退链路自动读取），planner 晨间规划以此为出发/回归锚点，movement 通勤距离自动变化。`housing_security` 改为派生值：住在自己拥有（或按期付租，租赁后置）的房产 = 1.0，无房且租金断供 → 衰减。
 - **车**：`kind=car`，拥有者生效速度系数 `effective_speed = base_speed × (1 + speed_bonus)`（movement 已是 per-agent speed，接线点为速度解析处）；`location_id` 随主人移动更新，停放位置可供前端渲染（渲染本身未排期，见 §7）。
-- 所有权转移 = ledger 记录（钱转卖方）+ `owner_agent_id` 更新 + 事件写入，三者同一 tick 事务，任一失败整体回滚（对齐 `test_tick_event_writer.py` 既有约定）。
+- 所有权转移 = ledger 记录（钱转卖方）+ `owner_agent_id` 更新 + 事件写入，三者同一 tick 事务，任一失败整体回滚（对齐 `test_tick_effect_rollback.py` 既有约定）。
 
 ### 4.3 市场与交易动作（M2）
 
@@ -176,7 +176,7 @@ employments: id / run_id / business_id / agent_id / position_id
 
 准入约束（沿用 roadmap 执行节奏与 P0 纪律）：
 
-- 先写失败测试再实现；每阶段的新增写入路径以事务回归测试为准入条件（对齐 `test_tick_event_writer.py` 约定：ledger 写失败 ⇒ 同事务 events / assets / employments 一起回滚）。
+- 先写失败测试再实现；每阶段的新增写入路径以事务回归测试为准入条件（对齐 `test_tick_effect_rollback.py` 约定：ledger 写失败 ⇒ 同事务 events / assets / employments 一起回滚）。
 - 不新增独立 commit 点：经济写入只 flush，commit 归属 tick 事务（inline）或写事务（isolated）；日界晋升 / 裁员走日界自己的独立事务，严禁并入 tick 事务。
 - 不碰内存态陷阱：直接改 ORM 行 + flush，不经 `WorldState.AgentState.status`（易失）。
 - 每个新动作必须有 heuristic 后端可跑的确定性路径（资格 / 校验 / 结算全在代码侧），LLM 仅影响意图选择。

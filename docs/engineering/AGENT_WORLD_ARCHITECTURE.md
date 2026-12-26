@@ -20,10 +20,10 @@
 
 | 范围 | 已有实现 | 待验证或补齐 |
 |---|---|---|
-| 内容与实例 | [创建与恢复](../../backend/app/api/routes/runs.py) 分配 Run 或沿用旧记录。[场景初始化](../../backend/app/scenario/bundle_world/seed.py) 在启用 seed 时创建独立人物、地点、关系和初始资产 | [人物注册表](../../backend/app/agent/registry.py) 仍按配置路径加载提示词。旧 Run 能否跨版本恢复要单独验证 |
+| 内容与实例 | [创建与恢复](../../backend/app/api/routes/runs.py) 分配 Run 或沿用旧记录。[场景初始化](../../backend/app/scenario/bundle_world/seed.py) 在启用 seed 时创建独立人物、地点、关系和初始资产 | [人物注册表](../../backend/app/agent/registry.py) 按归档加载提示词。缺失或损坏的快照阻止恢复 |
 | 时间与随机性 | [数据模型](../../backend/app/store/models.py) 有可空的 world_seed。[相遇逻辑](../../backend/app/sim/perception.py) 用种子和双方 ID 计算候选时机 | [创建请求](../../backend/app/api/schemas/simulation.py) 尚无完整种子入口。B2 已修复相遇时机和活动步骤时长的跨 Run 漂移 |
 | 认知 | [认知接口](../../backend/app/cognition/interfaces.py) 分开居民和导演。居民有规划、反应、反思，支持 LangGraph、Claude SDK 和启发式路径 | 后端间可获得的信息和权限需要同一组契约测试。启发式结果单独标记 |
-| 记忆 | [快照构建](../../backend/app/sim/agent_snapshot_builder.py) 预加载个人记忆。[调度器](../../backend/app/sim/tick_orchestrator.py) 在 narrative_world 将缓存最近六条注入 world.recent_memories。[Claude 适配器](../../backend/app/cognition/claude/decision_provider.py) 可挂载记忆 MCP | [LangGraph 适配器](../../backend/app/cognition/langgraph/agent_backend.py) 与 Claude 在该场景均收到窗口内约定。窗口外的按需读取能力仍有差异 |
+| 记忆 | [快照构建](../../backend/app/sim/agent_snapshot_builder.py) 预加载个人记忆。[调度器](../../backend/app/sim/tick_orchestrator.py) 将本人最近六条记忆注入 world.recent_memories。[Claude 适配器](../../backend/app/cognition/claude/decision_provider.py) 可挂载记忆 MCP | [LangGraph 适配器](../../backend/app/cognition/langgraph/agent_backend.py) 与 Claude 使用相同的个人查询和授权规则，实际模型的检索效果仍需对照 |
 | 感知 | B1 统一近期事件的接收者检查，旁观者只获得事发时的听觉或视觉记忆 | 暂未模拟墙体遮挡和朝向，旧事件不补算旁观者 |
 | 心智与社会 | [情绪和需求](../../backend/app/sim/mental_state.py)、[关系](../../backend/app/sim/relationship_persistence.py)、[场景告警](../../backend/app/scenario/bundle_world/state.py) 已有更新路径 | 数值变化不能证明人物理解了矛盾。个人信念、承诺、跨天事项与技能效果需要行为验证 |
 | 制度与干预 | [动态规则](../../backend/app/sim/dynamic_rules.py) 有提案、审核、激活、撤销和到期。[导演接口](../../backend/app/api/routes/run_director.py) 提供控制入口 | 明确导演可见信息、居民收到的指引、客观世界效果三者的边界 |
@@ -86,7 +86,7 @@ flowchart TD
 ### 4.2 新建、恢复、重放、分支
 
 - **新建**　按选定场景与初始化选项分配新 run_id。启用 seed 时复制初始事实，不读取其他世界的个人经历。关闭 seed 的空 Run 不能混入标准基线组。
-- **恢复**　沿用原 run_id、已提交 Tick、数据库状态和对应配置。先验证配置可恢复性。旧 Run 缺版本时标为“历史配置未冻结”，不声称严格复现。缺少必要内容时提示恢复指定版本或显式迁移，禁止静默替换。
+- **恢复**　沿用原 run_id、已提交 Tick、数据库状态和对应配置。先验证配置可恢复性。缺失或损坏的归档会阻止启动和推进。恢复原快照或新建世界，禁止静默替换。
 - **重放**　从检查点注入已记录的行动、导演输入和影响执行的外部结果，跳过真实模型。按稳定身份比较状态和事件，忽略生成的实例 ID、写入时间等无关差异。只重播渲染帧不能验证仿真逻辑。
 - **分支**　只从已提交且日界任务状态明确的检查点复制。新建 run_id，记录父 Run、分叉 Tick、检查点摘要和实验差异。重映射人物、地点、物品、关系、记忆来源、待处理指令、规则和任务引用。新分支不复用父世界的在线模型会话。父世界删除或归档前验证子世界所需内容仍可恢复。
 
@@ -302,15 +302,15 @@ Web 控制请求经后端验证，UE 只消费位置、动作、表情和必要�
 ### 10.7 B3 至 B5 的运行边界
 
 - 新建 Run 时，[配置归档](../../backend/app/scenario/run_snapshot.py) 将场景、规则、人物、提示词、技能和导演配置的文本、种子、时间步长及选定模型参数写入 `SimulationRun.metadata_json.run_snapshot`。通过 `TRUMANWORLD_WORLD_SEED` 设置新局种子，默认 0。世界运行中的事件、记忆和人物状态沿用各自的数据表，修改模板只影响后续新局。
-- 加载时校验版本、身份及内容摘要，在进程临时目录按摘要复用文件。旧局缺少快照时标为 `legacy`，沿用现行场景。摘要不符时阻止恢复。模型和后端配置差异通过 `model_drift` 提示，模型运行仍使用当前服务设置。相同起点不能保证模型输出相同。
+- 加载时校验版本、身份及内容摘要，在进程临时目录按摘要复用文件。归档缺失、版本或摘要不符时标为 `invalid`，启动、推进与世界快照接口返回 HTTP 409。原有数据不删除。模型和后端配置差异通过 `model_drift` 提示，模型运行仍使用当前服务设置。相同起点不能保证模型输出相同。
 - 调度回调绑定 Run，手动路径在取得锁后重读状态。两条路径共用业务写入，场景失败时回滚，调用遥测单独尽力保存。缓存失效后旧的并发读取不能重新填充缓存。带个人工具的 Claude 调用使用本次决策的 MCP 实例，避免池化客户端沿用旧人物数据。
 - [配置测试](../../backend/tests/scenario/test_run_snapshot.py) 验证并行加载、模板变更和损坏检测。[隔离测试](../../backend/tests/sim/test_run_isolation.py) 验证抢锁、超时回滚、重试、跨夜和会话重建。使用内存 SQLite，尚未测量多进程 PostgreSQL 竞争或真实服务重启。
 
 ### 10.8 C 的决策路径与验收
 
 1. [上下文预算](../../backend/app/agent/context_budget.py) 在按角色过滤后对带 ID 的事件和记忆去重。反应、规划、反思分别限制为 16000、20000、24000 个动态 JSON 字符。超限时优先移除列表尾部整条记录，核心字段仍超限则报错。静态提示、工具描述及后续结果另计。这里的字符数不能替代供应商返回的 token 数。
-2. [能力目录](../../backend/app/agent/capabilities.py) 只读当前人物的预载快照。叙事世界自动带入近期六条，recall 在最多 24 条中组合查询人物、地点、关键词和起始 Tick。每次决策最多三次工具调用，每次结果最多 2048 字符。LangGraph 通过结构化或文本 JSON 申请工具，Claude 通过 MCP 使用同一权限和预算。所有世界变更仍由 ActionIntent 和执行器裁决。
-3. Alice 处于工作目标且在配置指定的工作地点、职业匹配时可见咖啡师技能摘要。先调用 load_skill 读取 [SKILL.md](../../scenarios/narrative_world/agents/alice/skills/barista/SKILL.md)，再按需 read_reference 读取菜单。当前仅实现该职业。将 `TRUMANWORLD_DECISION_TOOLS_ENABLED=false` 会关闭两端本次决策的个人工具，近期记忆和工作记忆仍由上下文提供。
+2. [能力目录](../../backend/app/agent/capabilities.py) 只读当前人物的预载快照。所有场景自动带入本人近期六条，recall 在最多 24 条中组合查询人物、地点、关键词和起始 Tick。每次决策最多三次工具调用，每次结果最多 2048 字符。LangGraph 通过结构化或文本 JSON 申请工具，Claude 通过 MCP 使用同一权限和预算。所有世界变更仍由 ActionIntent 和执行器裁决。
+3. Alice 处于工作目标且在配置指定的工作地点、职业匹配时可见咖啡师技能摘要。先调用 load_skill 读取 [SKILL.md](../../scenarios/narrative_world/agents/alice/skills/barista/SKILL.md)，再按需 read_reference 读取菜单。职业授权由当前场景的人物配置和地点映射决定，详见[场景与技能配置](CURRENT_ARCHITECTURE.md#场景与技能配置)。将 `TRUMANWORLD_DECISION_TOOLS_ENABLED=false` 会关闭两端本次决策的个人工具，近期记忆和工作记忆仍由上下文提供。
 4. 先按部署流程运行 `make migrate`。迁移 `20261226_000001` 增加可空的 `llm_calls.decision_report`，旧行无需补写。降级会删除该列及其历史报告。开发者在仓库根目录使用以下命令，替换为真实 Run、人物实例 ID 和动作执行前的 Tick。
 
 ```powershell
@@ -344,7 +344,7 @@ uv run --directory backend --no-sync python -m scripts.inspect_agent cafe cafe-t
 
 ## 11. 设计依据与关联文档
 
-- 项目边界见[认知后端抽象](AGENT_BACKEND_ABSTRACTION.md)、[场景解耦](SCENARIO_DECOUPLING_MIGRATION.md)、[导演控制](DIRECTOR_CONTROL_PLANE.md)和[持久化计划](PERSISTENCE_REFACTOR_PLAN.md)。
+- 项目边界见[认知后端抽象](AGENT_BACKEND_ABSTRACTION.md)、[导演控制](DIRECTOR_CONTROL_PLANE.md)和[场景及事务边界](CURRENT_ARCHITECTURE.md)。
 - 领域细节见[心智模型](world_design/MENTAL_STATE_MODEL.md)、[需求](../product/FEATURE_NEEDS.md)、[经济](../product/FEATURE_ECONOMY.md)、[世界规则](WORLD_RULE_SYSTEM.md)和[产品待办](../product/BACKLOG.md)。若旧路线图与实现冲突，先用当前代码和测试确认。
 - [MCP Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) 描述工具发现。[MCP Skills 扩展](https://skills.extensions.modelcontextprotocol.io/specification/beta/skills) 描述技能分发。[LangChain 上下文工程](https://docs.langchain.com/oss/python/langchain/context-engineering) 和 [Claude 工具上下文管理](https://platform.claude.com/docs/en/agents-and-tools/tool-use/manage-tool-context) 提供选择性加载思路。采用前验证项目锁定版本和模型支持。
 - [Harness the Memory](https://arxiv.org/abs/2608.15008) 用于设计记忆策略对照，[SOTOPIA-TOM](https://arxiv.org/abs/2605.02307) 用于设计信息差案例，[重复社会模拟研究](https://arxiv.org/abs/2611.31543) 用于设计重复运行实验。外部研究只提供假设，项目收益由本地评测决定。

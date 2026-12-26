@@ -223,11 +223,7 @@ manifest 只读取 `adapter`，能力开关只读取 `subject_alert_tracking`。
 
 **类型：** `compat` + `default`
 
-`backend/app/infra/settings.py` 会把空字符串标准化为 `None`，并支持 Anthropic 旧配置向通用 LLM 配置迁移：
-
-- `TRUMANWORLD_ANTHROPIC_MODEL` 可补全 `TRUMANWORLD_LLM_MODEL`；
-- Anthropic provider 下，`TRUMANWORLD_LLM_API_KEY` / `TRUMANWORLD_LLM_BASE_URL`
-  与 Anthropic 专用字段相互补全。
+模型设置统一读取 `TRUMANWORLD_LLM_*`。当提供方为 Anthropic 时，Claude SDK 使用对应的密钥和代理地址。
 
 它不会在 Anthropic 与 OpenAI 之间自动切换。开发环境缺少数据库 URL 时使用本地 PostgreSQL；
 非开发环境缺少数据库或 demo 管理密码会启动失败，这是安全边界，不应改成降级。

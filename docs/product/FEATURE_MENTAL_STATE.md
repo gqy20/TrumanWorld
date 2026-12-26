@@ -72,7 +72,7 @@
 
 新增 `BundleWorldStateUpdater.apply_mental_state(run_id, events)`（no-commit 入口）+ `persist_mental_state()`（独立提交入口），与 `apply_subject_alert` 并列（`backend/app/scenario/bundle_world/state.py`）。挂载点两条 tick 路径都要接：
 
-1. **inline 路径**：`TickEventWriter._persist_events_in_transaction`（`backend/app/sim/tick_event_writer.py`，`scenario.update_state_from_events` 调用处，在 memories / relationships 之后）→ `BundleWorldScenario.update_state_from_events` 内新增调用。整个链在 tick 事务内，由 `SimulationService.run_tick` 统一 commit/rollback。
+1. **inline 路径**：`TickEventWriter._persist_events_in_transaction`（`backend/app/sim/persistence.py`，`scenario.update_state_from_events` 调用处，在 memories / relationships 之后）→ `BundleWorldScenario.update_state_from_events` 内新增调用。整个链在 tick 事务内，由 `SimulationService.run_tick` 统一 commit/rollback。
 2. **isolated 路径**：`IsolatedTickRunner.run` 的 `write_scenario.update_state_from_events`（`backend/app/sim/isolated_tick_runner.py`）同构接入。
 
 目标档位表（`MENTAL_STATE_TARGETS`，2026-10-01 经离线回放校准，见 [MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)）。
@@ -135,7 +135,7 @@ V' = V + α × (target − V)     # α = 0.5；重复同类事件收敛到目标
 
 准入约束（沿用 roadmap 执行节奏）：
 
-- 先写失败测试再实现；M1 的回滚测试对齐 `test_tick_event_writer.py` 既有约定（memory 写失败 ⇒ events 回滚且 scenario 更新不执行；scenario 更新失败 ⇒ events/memories/relationships 一起回滚——mental_state 加入同一条原子链）。
+- 先写失败测试再实现；M1 的回滚测试对齐 `test_tick_effect_rollback.py` 既有约定（memory 写失败 ⇒ events 回滚且 scenario 更新不执行；scenario 更新失败 ⇒ events/memories/relationships 一起回滚——mental_state 加入同一条原子链）。
 - 不新增独立 commit 点：mental_state 写入只 flush，commit 归属 tick 事务（inline）或写事务（isolated）。
 - 提交粒度建议：`feat(sim): add mental state emotions update chain`、`feat(sim): inject mental state into decision context`、`feat(frontend): show mental state card in agent signals panel`。
 
@@ -198,7 +198,7 @@ Feature: 居民结构化情感层
 ## 9. 参考资料
 
 - 模型设计：[engineering/world_design/MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md)（三层结构与 Phase 1.1/1.2 拆分的来源）
-- 事务与更新链先例：`backend/app/scenario/bundle_world/state.py`（subject_alert）、`backend/app/sim/tick_event_writer.py`、`backend/tests/sim/test_tick_event_writer.py`（回滚测试约定）
+- 事务与更新链先例：`backend/app/scenario/bundle_world/state.py`（subject_alert）、`backend/app/sim/persistence.py`、`backend/tests/sim/test_tick_effect_rollback.py`（回滚测试约定）
 - 上下文注入点：`backend/app/sim/runtime_context_utils.py`、`backend/app/agent/prompt_loader.py`、`backend/app/agent/prompts/system.md`
 - 日界情绪现状：`backend/app/sim/day_boundary.py`（reflector mood → emotional_valence 落库）
 - 相关待办：[product/BACKLOG.md](BACKLOG.md) "结构化心智模型尚未正式落地"；[engineering/roadmap.md](../engineering/roadmap.md) Phase 8
