@@ -48,7 +48,7 @@ class DirectorRuleReviewer:
             data = self._parse_json(str(content))
             decision = data.get("decision")
             if decision not in {"approve", "reject"}:
-                return self._fallback("director returned an invalid decision")
+                return self._fallback("director returned an invalid decision", proposal, started_at)
             reason = data.get("reason")
             if not isinstance(reason, str) or not reason.strip():
                 reason = "director model decision"

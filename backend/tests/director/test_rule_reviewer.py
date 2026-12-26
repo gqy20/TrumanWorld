@@ -42,14 +42,23 @@ async def test_director_rule_reviewer_parses_structured_decision(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_director_rule_reviewer_falls_back_on_invalid_response(monkeypatch):
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("not json", "fallback"),
+        ('{"decision":"maybe"}', "invalid decision"),
+    ],
+)
+async def test_director_rule_reviewer_falls_back_on_invalid_response(
+    monkeypatch, content, expected
+):
     monkeypatch.setattr(
         rule_reviewer,
         "build_langgraph_chat_model",
-        lambda _settings: FakeModel("not json"),
+        lambda _settings: FakeModel(content),
     )
 
     result = await DirectorRuleReviewer(object()).review(_proposal())
 
     assert result["decision"] == "approve"
-    assert "fallback" in result["reason"]
+    assert expected in result["reason"]
