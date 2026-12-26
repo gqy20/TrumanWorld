@@ -12,7 +12,7 @@ from app.scenario.runtime.world_design_models import (
     RuleEvaluationResult,
     WorldDesignRuntimePackage,
 )
-from app.sim.world import ListingState, WorldState
+from app.sim.world import AgentState, ListingState, WorldState
 from app.sim.dynamic_rules import DynamicRuleError, validate_rule_spec
 
 SUPPORTED_ACTIONS = frozenset(
@@ -326,8 +326,8 @@ class ActionResolver:
                 "work_ban",
                 event_payload={
                     "agent_id": intent.agent_id,
-                    "location_id": world.get_agent(intent.agent_id).location_id
-                    if world.get_agent(intent.agent_id)
+                    "location_id": actor.location_id
+                    if (actor := world.get_agent(intent.agent_id))
                     else None,
                     **intent.payload,
                 },
@@ -346,8 +346,8 @@ class ActionResolver:
                 )
                 event_payload = {
                     "agent_id": intent.agent_id,
-                    "location_id": world.get_agent(intent.agent_id).location_id
-                    if world.get_agent(intent.agent_id)
+                    "location_id": actor.location_id
+                    if (actor := world.get_agent(intent.agent_id))
                     else None,
                     "target_agent_id": listener_target.id if listener_target else None,
                 }
@@ -935,7 +935,7 @@ class ActionResolver:
                 governance_execution=governance_execution,
             )
         if agent.location_id != target.location_id and not intent.payload.get("encounter_id"):
-            event_payload = {
+            event_payload: dict[str, Any] = {
                 "agent_id": intent.agent_id,
                 "location_id": agent.location_id,
                 "target_agent_id": target.id,
@@ -1032,7 +1032,7 @@ class ActionResolver:
         self,
         world: WorldState,
         raw_target_agent_id: str | None,
-    ):
+    ) -> AgentState | None:
         if raw_target_agent_id is None:
             return None
 

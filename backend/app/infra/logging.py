@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -114,7 +114,9 @@ def get_log_context() -> Mapping[str, Any]:
     return _log_context.get() or {}
 
 
-def create_background_task(coro, *, name: str | None = None) -> asyncio.Task:
+def create_background_task[T](
+    coro: Coroutine[Any, Any, T], *, name: str | None = None
+) -> asyncio.Task[T]:
     """Create a task without leaking HTTP or operation context into its lifetime."""
     context = contextvars.copy_context()
     context.run(_request_id.set, None)
@@ -176,11 +178,11 @@ class RequestContextFilter(logging.Filter):
 class RedactingTextFormatter(logging.Formatter):
     """Apply the same secret policy to text exceptions and stack traces."""
 
-    def formatException(self, exc_info) -> str:  # noqa: N802 - logging API name
-        return redact_log_value(super().formatException(exc_info))
+    def formatException(self, exc_info: tuple[Any, Any, Any]) -> str:  # noqa: N802 - logging API name
+        return str(redact_log_value(super().formatException(exc_info)))
 
     def formatStack(self, stack_info: str) -> str:  # noqa: N802 - logging API name
-        return redact_log_value(super().formatStack(stack_info))
+        return str(redact_log_value(super().formatStack(stack_info)))
 
 
 class JsonFormatter(logging.Formatter):
@@ -201,7 +203,7 @@ class JsonFormatter(logging.Formatter):
         if request_id:
             payload["request_id"] = request_id
 
-        if record.exc_info:
+        if record.exc_info and record.exc_info[0] is not None:
             payload["exception_type"] = record.exc_info[0].__name__
             payload["exception"] = redact_log_value(self.formatException(record.exc_info))
         if record.stack_info:
@@ -287,26 +289,26 @@ def get_logger(name: str = "trumanworld") -> logging.Logger:
 
 
 # Convenience function for quick logging
-def debug(msg: str, *args, **kwargs):
+def debug(msg: str, *args: Any, **kwargs: Any) -> None:
     """Log debug message."""
     get_logger().debug(msg, *args, **kwargs)
 
 
-def info(msg: str, *args, **kwargs):
+def info(msg: str, *args: Any, **kwargs: Any) -> None:
     """Log info message."""
     get_logger().info(msg, *args, **kwargs)
 
 
-def warning(msg: str, *args, **kwargs):
+def warning(msg: str, *args: Any, **kwargs: Any) -> None:
     """Log warning message."""
     get_logger().warning(msg, *args, **kwargs)
 
 
-def error(msg: str, *args, **kwargs):
+def error(msg: str, *args: Any, **kwargs: Any) -> None:
     """Log error message."""
     get_logger().error(msg, *args, **kwargs)
 
 
-def exception(msg: str, *args, **kwargs):
+def exception(msg: str, *args: Any, **kwargs: Any) -> None:
     """Log exception with traceback."""
     get_logger().exception(msg, *args, **kwargs)

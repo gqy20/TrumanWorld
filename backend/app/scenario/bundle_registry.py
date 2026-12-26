@@ -175,7 +175,7 @@ def load_world_config_for_scenario(
     scenario_id: str | None,
     *,
     project_root: Path | None = None,
-) -> dict:
+) -> dict[str, Any]:
     settings = get_settings()
     base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
@@ -186,7 +186,7 @@ def load_director_config_dict_for_scenario(
     scenario_id: str | None,
     *,
     project_root: Path | None = None,
-) -> dict:
+) -> dict[str, Any]:
     settings = get_settings()
     base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
@@ -215,7 +215,7 @@ def load_ui_config_for_scenario(
     scenario_id: str | None,
     *,
     project_root: Path | None = None,
-) -> dict:
+) -> dict[str, Any]:
     settings = get_settings()
     base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
@@ -226,7 +226,7 @@ def load_rules_config_for_scenario(
     scenario_id: str | None,
     *,
     project_root: Path | None = None,
-) -> dict:
+) -> dict[str, Any]:
     settings = get_settings()
     base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
@@ -238,7 +238,7 @@ def load_policy_config_dict_for_scenario(
     policy_id: str = "default",
     *,
     project_root: Path | None = None,
-) -> dict:
+) -> dict[str, Any]:
     settings = get_settings()
     base_root = effective_root(project_root or settings.project_root)
     registry = ScenarioBundleRegistry(base_root / "scenarios")
@@ -260,7 +260,7 @@ def resolve_sleep_config_for_scenario(
     scenario_id: str | None,
     *,
     project_root: Path | None = None,
-) -> dict:
+) -> dict[str, Any]:
     world_cfg = load_world_config_for_scenario(scenario_id, project_root=project_root)
     sleep = world_cfg.get("daily_rhythm", {}).get("sleep_hours", {})
     result = {}

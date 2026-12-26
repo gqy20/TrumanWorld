@@ -77,14 +77,12 @@ class AgentMovementState:
         to_location_id = value.get("to_location_id")
         started_tick = value.get("started_tick")
         arrival_tick = value.get("arrival_tick")
-        if not all(
-            (
-                isinstance(movement_id, str),
-                isinstance(from_location_id, str),
-                isinstance(to_location_id, str),
-                isinstance(started_tick, int),
-                isinstance(arrival_tick, int),
-            )
+        if not (
+            isinstance(movement_id, str)
+            and isinstance(from_location_id, str)
+            and isinstance(to_location_id, str)
+            and isinstance(started_tick, int)
+            and isinstance(arrival_tick, int)
         ):
             return None
         if arrival_tick < started_tick:

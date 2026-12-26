@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
@@ -15,6 +17,9 @@ from prometheus_client import (
 from app.cognition.claude.connection_pool import peek_connection_pool
 from app.infra.settings import get_settings
 from app.sim.scheduler import get_scheduler
+
+if TYPE_CHECKING:
+    from app.store.models import LlmCall
 
 REGISTRY = CollectorRegistry()
 ProcessCollector(registry=REGISTRY)
@@ -86,7 +91,7 @@ CLAUDE_REACTOR_POOL_SIZE = Gauge(
     registry=REGISTRY,
 )
 CLAUDE_REACTOR_POOL_SIZE.set_function(
-    lambda: float(peek_connection_pool().size) if peek_connection_pool() is not None else 0.0
+    lambda: float(pool.size) if (pool := peek_connection_pool()) is not None else 0.0
 )
 
 CLAUDE_REACTOR_POOL_ACTIVE = Gauge(
@@ -95,9 +100,7 @@ CLAUDE_REACTOR_POOL_ACTIVE = Gauge(
     registry=REGISTRY,
 )
 CLAUDE_REACTOR_POOL_ACTIVE.set_function(
-    lambda: (
-        float(peek_connection_pool().active_count) if peek_connection_pool() is not None else 0.0
-    )
+    lambda: float(pool.active_count) if (pool := peek_connection_pool()) is not None else 0.0
 )
 
 LLM_CALL_TOTAL = Counter(
@@ -206,7 +209,7 @@ def observe_http_request(
     HTTP_REQUEST_DURATION_SECONDS.labels(method=method, route=route).observe(duration_seconds)
 
 
-def observe_llm_records(llm_records: list) -> None:
+def observe_llm_records(llm_records: list[LlmCall]) -> None:
     for record in llm_records:
         labels = {
             "backend": record.backend or "unknown",

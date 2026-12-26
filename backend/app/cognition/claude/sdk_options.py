@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.infra.settings import Settings
 
@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from claude_agent_sdk import ClaudeAgentOptions
 
 
-def _claude_agent_options(**kwargs):
+def _claude_agent_options(**kwargs: Any) -> ClaudeAgentOptions:
     from claude_agent_sdk import ClaudeAgentOptions
 
     return ClaudeAgentOptions(**kwargs)
@@ -81,7 +81,7 @@ def apply_sdk_isolation(options: ClaudeAgentOptions, settings: Settings) -> Clau
     )
 
 
-def build_sdk_options(settings: Settings, **kwargs) -> ClaudeAgentOptions:
+def build_sdk_options(settings: Settings, **kwargs: Any) -> ClaudeAgentOptions:
     merged_env = build_sdk_env(settings)
     merged_env.update(kwargs.pop("env", {}))
     options = _claude_agent_options(env=merged_env, **kwargs)

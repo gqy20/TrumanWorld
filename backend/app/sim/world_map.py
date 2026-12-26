@@ -78,8 +78,8 @@ class WorldMapTopology:
             raise ValueError(f"No navigable route from {origin_id} to {destination_id}")
 
         route = [end]
-        while previous[route[-1]] is not None:
-            route.append(previous[route[-1]])
+        while (parent := previous[route[-1]]) is not None:
+            route.append(parent)
         route.reverse()
         return WorldMapRoute(
             node_ids=tuple(route),
@@ -117,6 +117,7 @@ def build_world_map(locations: Iterable[MappableLocation]) -> WorldMapTopology:
     occupied_coordinates: set[tuple[int, int]] = set()
     resolved_locations: list[tuple[str, int, int]] = []
     for location in positioned:
+        assert location.x is not None and location.y is not None
         coordinate = (int(location.x), int(location.y))
         if coordinate in occupied_coordinates:
             coordinate = _find_open_coordinate(coordinate, occupied_coordinates)

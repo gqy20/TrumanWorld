@@ -164,25 +164,25 @@ class ExportedWorldMap(SpatialManifestModel):
             if edge.from_node_id == edge.to_node_id:
                 raise ValueError(f"route edge {edge.id} cannot connect a node to itself")
         for interactable in self.interactables:
-            zone = zone_by_id.get(interactable.zone_id)
-            if interactable.location_id not in location_ids or zone is None:
+            object_zone = zone_by_id.get(interactable.zone_id)
+            if interactable.location_id not in location_ids or object_zone is None:
                 raise ValueError(f"interactable {interactable.id} has an invalid location or zone")
-            if zone.location_id != interactable.location_id:
+            if object_zone.location_id != interactable.location_id:
                 raise ValueError(f"interactable {interactable.id} crosses location boundaries")
             if len(interactable.slot_ids) != len(set(interactable.slot_ids)):
                 raise ValueError(f"interactable {interactable.id} repeats a slot ID")
             if any(slot_id not in slot_ids for slot_id in interactable.slot_ids):
                 raise ValueError(f"interactable {interactable.id} references an unknown slot")
         for slot in self.interaction_slots:
-            interactable = object_by_id.get(slot.object_id)
-            if interactable is None or slot.id not in interactable.slot_ids:
+            owner = object_by_id.get(slot.object_id)
+            if owner is None or slot.id not in owner.slot_ids:
                 raise ValueError(f"interaction slot {slot.id} is not owned by its object")
         for anchor in self.spawn_anchors:
             if anchor.zone_id not in zone_by_id:
                 raise ValueError(f"spawn anchor {anchor.id} references an unknown zone")
-        for anchor in self.camera_anchors:
-            if anchor.target_id not in all_ids:
-                raise ValueError(f"camera anchor {anchor.id} references an unknown target")
+        for camera in self.camera_anchors:
+            if camera.target_id not in all_ids:
+                raise ValueError(f"camera anchor {camera.id} references an unknown target")
 
         self._validate_location_routes()
         return self

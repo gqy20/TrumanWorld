@@ -8,6 +8,7 @@ from typing import Any
 from app.scenario.embodiment_config import (
     ActivityDefinition,
     EmbodimentCatalog,
+    EmbodiedResource,
     SocialSpatialConfig,
 )
 from app.sim.activity import ActivityInstance, ActivityStepInstance, create_activity
@@ -885,7 +886,7 @@ class WorldState:
                     and activity.current_step.expected_end_world_time <= self.current_time
                 ),
                 key=lambda item: (
-                    item.current_step.expected_end_world_time,
+                    item.current_step.expected_end_world_time if item.current_step else None,
                     item.started_at_world_time,
                     item.agent_id,
                     item.id,
@@ -990,7 +991,7 @@ class WorldState:
             and resource_id in agent.activity.claimed_resource_ids
         )
 
-    def _resource_by_id(self, resource_id: str):
+    def _resource_by_id(self, resource_id: str) -> EmbodiedResource | None:
         if self.embodiment_catalog is None:
             return None
         return next(

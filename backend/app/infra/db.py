@@ -11,6 +11,8 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
+if settings.database_url is None:
+    raise ValueError("Database URL is required")
 async_engine = create_async_engine(
     settings.database_url,
     echo=False,

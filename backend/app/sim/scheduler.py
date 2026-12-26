@@ -1,8 +1,9 @@
 """Simple scheduler for automatic tick advancement."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
+from typing import Any
 
 from app.cognition.errors import UpstreamApiUnavailableError
 from app.sim.errors import TickInProgressError
@@ -22,9 +23,9 @@ from app.infra.settings import get_settings
 class ScheduledRun:
     run_id: str
     interval_seconds: float
-    callback: Callable[[str], Awaitable[None]]
-    task: asyncio.Task | None = None
-    callback_task: asyncio.Task | None = None
+    callback: Callable[[str], Coroutine[Any, Any, None]]
+    task: asyncio.Task[None] | None = None
+    callback_task: asyncio.Task[None] | None = None
     consecutive_errors: int = 0
     stop_requested: bool = False
     on_max_errors: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
@@ -41,7 +42,7 @@ class SimulationScheduler:
         self,
         run_id: str,
         interval_seconds: float,
-        callback: Callable[[str], Awaitable[None]],
+        callback: Callable[[str], Coroutine[Any, Any, None]],
         on_max_errors: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         """Start automatic tick advancement for a run."""
@@ -121,7 +122,7 @@ class SimulationScheduler:
         self,
         run_id: str,
         interval_seconds: float,
-        callback: Callable[[str], Awaitable[None]],
+        callback: Callable[[str], Coroutine[Any, Any, None]],
         on_max_errors: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         """Main loop for automatic tick advancement."""

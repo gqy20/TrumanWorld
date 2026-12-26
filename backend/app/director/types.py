@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -28,8 +28,8 @@ class DirectorPlan:
     strategy: str | None = None  # 干预策略描述
     source_type: str = "auto"  # "auto" | "manual"
     source_memory_id: str | None = None
-    replaces_directive_ids: list[str]
-    directives: list[DirectorDirective]
+    replaces_directive_ids: list[str] = field(default_factory=list)
+    directives: list[DirectorDirective] = field(default_factory=list)
     trigger_subject_alert_score: float = 0.0
     trigger_continuity_risk: str = "stable"
 

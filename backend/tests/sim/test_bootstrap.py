@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import app.sim.bootstrap as bootstrap_module
+from app.cognition.registry import CognitionRegistry
 from app.infra.settings import get_settings
 from app.store.models import Agent, SimulationRun
 
@@ -317,7 +318,7 @@ async def test_bootstrapper_skips_pool_setup_when_reactor_pool_disabled(db_sessi
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("archive_inserted_test_runs")
 async def test_auto_pause_cleans_only_scheduled_run(db_session, monkeypatch):
-    registry = AsyncMock()
+    registry = AsyncMock(spec=CognitionRegistry)
     monkeypatch.setattr(bootstrap_module, "get_cognition_registry", lambda: registry)
     monkeypatch.setattr(bootstrap_module, "async_engine", db_session.bind)
     invalidate = []

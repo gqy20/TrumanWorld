@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import types
+from importlib import import_module
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -14,30 +15,30 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 try:
-    import langchain_anthropic as _langchain_anthropic  # type: ignore[import-not-found]
+    import_module("langchain_anthropic")
 except ModuleNotFoundError:
-    _langchain_anthropic = types.ModuleType("langchain_anthropic")
+    _missing_anthropic = types.ModuleType("langchain_anthropic")
 
     class _MissingChatAnthropic:
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             msg = "langchain_anthropic is not installed"
             raise ModuleNotFoundError(msg)
 
-    _langchain_anthropic.ChatAnthropic = _MissingChatAnthropic
-    sys.modules["langchain_anthropic"] = _langchain_anthropic
+    _missing_anthropic.ChatAnthropic = _MissingChatAnthropic
+    sys.modules["langchain_anthropic"] = _missing_anthropic
 
 try:
-    import langchain_openai as _langchain_openai  # type: ignore[import-not-found]
+    import_module("langchain_openai")
 except ModuleNotFoundError:
-    _langchain_openai = types.ModuleType("langchain_openai")
+    _missing_openai = types.ModuleType("langchain_openai")
 
     class _MissingChatOpenAI:
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             msg = "langchain_openai is not installed"
             raise ModuleNotFoundError(msg)
 
-    _langchain_openai.ChatOpenAI = _MissingChatOpenAI
-    sys.modules["langchain_openai"] = _langchain_openai
+    _missing_openai.ChatOpenAI = _MissingChatOpenAI
+    sys.modules["langchain_openai"] = _missing_openai
 
 
 def build_langgraph_chat_model(

@@ -87,21 +87,21 @@ def _condition_matches(condition: RuleConditionConfig, facts: dict[str, Any]) ->
 
 def _apply_operator(op: str, left: Any, right: Any) -> bool:
     if op == "eq":
-        return left == right
+        return bool(left == right)
     if op == "neq":
-        return left != right
+        return bool(left != right)
     if op == "in":
         return left in right
     if op == "not_in":
         return left not in right
     if op == "gt":
-        return left > right
+        return bool(left > right)
     if op == "gte":
-        return left >= right
+        return bool(left >= right)
     if op == "lt":
-        return left < right
+        return bool(left < right)
     if op == "lte":
-        return left <= right
+        return bool(left <= right)
     if op == "contains":
         return right in left
 

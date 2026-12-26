@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.infra.settings import get_settings
 
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
     from app.store.models import SimulationRun
 
 _ROOT = ContextVar[Path | None]("scenario_snapshot", default=None)
-_TREES: dict[str, TemporaryDirectory] = {}
+_TREES: dict[str, TemporaryDirectory[str]] = {}
 _LOCK = Lock()
 _PROMPTS = Path(__file__).parents[1] / "agent" / "prompts"
 _KEY = "run_snapshot"
@@ -61,7 +62,7 @@ def prompt_path(path: Path) -> Path:
     return root / "backend/app/agent/prompts" / path.name if root else path
 
 
-def _model_settings() -> dict:
+def _model_settings() -> dict[str, Any]:
     return get_settings().model_dump(
         include={
             "agent_backend",
@@ -80,11 +81,11 @@ def _model_settings() -> dict:
     )
 
 
-def _digest(data: dict) -> str:
+def _digest(data: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def _identity(run: SimulationRun) -> dict:
+def _identity(run: SimulationRun) -> dict[str, Any]:
     return {
         "version": 1,
         "scenario_type": run.scenario_type,
@@ -114,7 +115,7 @@ def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
     ]
     if not (bundle_root / "agents").exists():
         sources.append((get_settings().project_root / "agents", Path("agents")))
-    for source, prefix in sources:
+    for source, source_prefix in sources:
         for path in source.rglob("*"):
             relative = path.relative_to(source)
             if path.name not in _INPUTS and not {"skills", "policies"}.intersection(relative.parts):
@@ -125,7 +126,7 @@ def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
                 continue
             if not path.is_file() or not path.resolve().is_relative_to(source.resolve()):
                 raise RunSnapshotError(_ERROR)
-            files[(prefix / relative).as_posix()] = path.read_text(encoding="utf-8")
+            files[(source_prefix / relative).as_posix()] = path.read_text(encoding="utf-8")
     required = {
         f"backend/app/agent/prompts/{name}.md" for name in ("system", "planner", "reflector")
     }
@@ -136,7 +137,7 @@ def freeze_configuration(run: SimulationRun, bundle_root: Path) -> None:
     run.metadata_json = {**(run.metadata_json or {}), _KEY: {"digest": _digest(data), "data": data}}
 
 
-def _verified(run: SimulationRun) -> dict:
+def _verified(run: SimulationRun) -> dict[str, Any]:
     metadata = run.metadata_json or {}
     snapshot = metadata.get(_KEY)
     if isinstance(snapshot, dict) and isinstance(data := snapshot.get("data"), dict):
@@ -150,7 +151,7 @@ def _verified(run: SimulationRun) -> dict:
     raise RunSnapshotError(_ERROR)
 
 
-def snapshot_summary(run: SimulationRun) -> dict:
+def snapshot_summary(run: SimulationRun) -> dict[str, Any]:
     try:
         snapshot = _verified(run)
     except RunSnapshotError:
@@ -166,7 +167,7 @@ def snapshot_summary(run: SimulationRun) -> dict:
     }
 
 
-def _materialize(snapshot: dict) -> Path:
+def _materialize(snapshot: dict[str, Any]) -> Path:
     digest = snapshot["digest"]
     with _LOCK:
         if digest in _TREES:
@@ -188,7 +189,7 @@ def _materialize(snapshot: dict) -> Path:
 
 
 @contextmanager
-def frozen_run(run: SimulationRun):
+def frozen_run(run: SimulationRun) -> Iterator[Path]:
     snapshot = _verified(run)
     root = _materialize(snapshot)
     token = _ROOT.set(root)
