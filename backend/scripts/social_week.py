@@ -71,7 +71,7 @@ def summarize(events, growth, memories, subject):
     )
 
 
-async def start_town(db, seed):
+async def start_town(db, seed, *, tick_minutes=60):
     from app.scenario.bundle_registry import get_scenario_bundle
     from app.scenario.run_snapshot import freeze_configuration
     from app.sim.service import SimulationService
@@ -84,7 +84,7 @@ async def start_town(db, seed):
         scenario_type="narrative_world",
         world_seed=seed,
         current_tick=0,
-        tick_minutes=60,
+        tick_minutes=tick_minutes,
         metadata_json={"world_start_time": START},
     )
     freeze_configuration(run, get_scenario_bundle(run.scenario_type).root)

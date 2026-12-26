@@ -141,6 +141,12 @@ def build_bundle_world_decision(
     elif location_hint in blocked:
         return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
 
+    if scene_goal == "activity" and location_hint:
+        if location_hint != current_location_id:
+            return RuntimeDecision(action_type="move", target_location_id=location_hint)
+        if not nearby_agent_id:
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+
     autonomous = scenario_id == "narrative_world" and not (
         message_hint
         or scene_goal

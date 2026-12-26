@@ -41,7 +41,7 @@ def _hash(rows):
 
 
 async def run_trial(
-    engine, checkpoint, *, version, steps, commands=None, replay=None, subject=None
+    engine, checkpoint, *, version, steps, commands=None, replay=None, subject=None, until_tick=None
 ):
     """commands maps zero-based step to one director request in parent coordinates."""
     settings = get_settings()
@@ -57,6 +57,8 @@ async def run_trial(
         replay and (steps != len(replay.frames) or checkpoint.digest != replay.checkpoint)
     ):
         raise ValueError("Replay requires matching checkpoint and frame count")
+    if until_tick is not None and (until_tick < 1 or commands or replay):
+        raise ValueError("Fixed time comparisons start from prepared worlds without replay")
     if commands and any(i < 0 or i >= steps for i in commands):
         raise ValueError("Command outside trial")
     branch = await fork(engine, checkpoint, label=version)
@@ -126,6 +128,10 @@ async def run_trial(
                     rejected=len(result.rejected),
                 )
             )
+            if until_tick is not None and result.tick_no >= until_tick:
+                break
+        if until_tick is not None and trial.timeline[-1]["tick"] != until_tick:
+            raise ValueError("Target tick unreachable at this step size or step limit")
         events = list(
             await db.scalars(select(Event).where(Event.run_id == key).order_by(Event.tick_no))
         )

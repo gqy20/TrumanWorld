@@ -1,4 +1,6 @@
-"""Compare the 36 h cooldown candidate without applying it."""
+"""Compare one bounded social policy change without applying it."""
+
+import argparse
 
 import asyncio
 import json
@@ -7,6 +9,15 @@ from scripts.social_week import DATABASE, offline_settings, start_town
 
 
 async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--parameter",
+        choices=("repeat_hours", "report_weight", "repeat_weight"),
+        default="repeat_hours",
+    )
+    parser.add_argument("--value", type=int, default=36)
+    parser.add_argument("--steps", type=int, default=36)
+    args = parser.parse_args()
     offline_settings()
     from app.director.service import DirectorEventService
     from app.experiments.checkpoint import capture
@@ -30,7 +41,12 @@ async def main():
                     )
                 cases.append((await capture(engine, run.id), run.id + "-truman"))
         review = await evaluate(
-            engine, optimization=cases[:1], holdout=cases[1:], steps=36, hours=36
+            engine,
+            optimization=cases[:1],
+            holdout=cases[1:],
+            steps=args.steps,
+            value=args.value,
+            parameter=args.parameter,
         )
         print(json.dumps(review.report(), ensure_ascii=False))
     finally:

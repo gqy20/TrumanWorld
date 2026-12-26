@@ -50,14 +50,29 @@ def test_cooldown_is_local_to_peer_and_reports_do_not_borrow_proof():
 
 def test_report_competes_with_invitation_and_ablation_is_scoped():
     world = group(work_tips={"neighbor": WORK_ACCOUNT})
-    assert decide(world).message == TOMORROW
+    token = policy.set(replace(policy.get(), rank_reports=True))
+    try:
+        assert decide(world).message == TOMORROW
+    finally:
+        policy.reset(token)
     token = policy.set(replace(policy.get(), rank_reports=False))
     try:
         assert decide(world).message == WORK_ACCOUNT
     finally:
         policy.reset(token)
-    token = policy.set(replace(policy.get(), multi_peer=False))
+    token = policy.set(replace(policy.get(), multi_peer=False, rank_reports=True))
     try:
         assert decide(world).target_agent_id == "neighbor"
     finally:
         policy.reset(token)
+
+
+def test_directed_activity_precedes_voluntary_conversation():
+    world = group(scene_goal="activity", location_hint="plaza", message_hint="market")
+    choice = decide(world)
+    assert choice.action_type == "move" and choice.target_location_id == "plaza"
+    waiting = group(scene_goal="activity", location_hint="cafe")
+    waiting["location_occupants"] = []
+    assert decide(waiting, peer=None).action_type == "rest"
+    world["unavailable_location_ids"] = ["plaza"]
+    assert decide(world).action_type == "rest"

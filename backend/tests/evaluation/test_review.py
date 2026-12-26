@@ -15,6 +15,7 @@ def pair(split="optimization"):
         split=split,
         checkpoint=split,
         control_changes=[],
+        control_score_changes=[],
         metrics=dict(
             unsupported=[0, 0],
             reports=[2, 2],
@@ -22,6 +23,9 @@ def pair(split="optimization"):
             fulfilled=[3, 2],
             partner_pairs=[2, 2],
             recovered=[1, 1],
+            productive=[2, 2],
+            venues=[1, 1],
+            initiators=[2, 2],
         ),
     )
 
@@ -53,6 +57,7 @@ def test_review_requires_disjoint_evidence_gain_and_manual_approval(tmp_path):
     assert "unstable_baseline" in unstable.report()["blocked_by"]
     for name, values in (
         ("unsupported", [0, 1]),
+        ("productive", [3, 1]),
         ("fulfilled", [3, 1]),
         ("partner_pairs", [2, 1]),
         ("repeated_outings", [0, 2]),
@@ -79,7 +84,7 @@ def test_review_requires_disjoint_evidence_gain_and_manual_approval(tmp_path):
         if name == "apply":
             assert "DEFAULT_REPEAT_HOURS = 36" in target.read_text(encoding="utf-8")
     assert target.read_text(encoding="utf-8") == original
-    review.hours = 48
+    review.value = 48
     with pytest.raises(ValueError, match="changed"):
         review.export(tmp_path)
 
@@ -95,8 +100,24 @@ async def test_real_branches_cannot_promote_without_gain(db_session, archive_ins
         await SimulationService(db_session).seed_demo_run(key)
         cases.append((await capture(db_session.bind, key), key + "-truman"))
     review = await evaluate(
-        db_session.bind, optimization=cases[:1], holdout=cases[1:], steps=1, hours=36
+        db_session.bind, optimization=cases[:1], holdout=cases[1:], steps=1, value=36
     )
     assert "no_demonstrated_gain" in review.report()["blocked_by"]
     assert goals.repeat_hours.get() == initial
     assert len(review.pairs) == 2
+
+
+@pytest.mark.parametrize("parameter", ["report_weight", "repeat_weight"])
+def test_scoped_policy_export_and_bounds(parameter, tmp_path):
+    review = Review(40, [pair(), pair("holdout")], parameter)
+    assert "social_policy.py" in review.report()["patch"]
+    assert f"+    {parameter}: int = 40" in review.report()["patch"]
+    review.decide(approve=True, reviewer="tester")
+    out = review.export(tmp_path)
+    assert f"-    {parameter}: int = 40" in (out / "rollback.patch").read_text()
+    with pytest.raises(ValueError):
+        Review(1000, [], parameter)
+    with pytest.raises(ValueError):
+        Review(1, [], "multi_peer")
+    noisy = Review(40, [pair(), dict(pair("holdout"), control_score_changes=["spoken"])], parameter)
+    assert "unstable_baseline" in noisy.report()["blocked_by"]

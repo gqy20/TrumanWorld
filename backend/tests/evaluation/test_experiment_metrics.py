@@ -29,6 +29,7 @@ def test_count_visible_pairs_and_omit_unobserved_rates():
     result = metrics(events[::-1], [], "main")
     assert result["conversations"] == result["partner_pairs"] == result["initiators"] == 2
     assert not any(k.endswith("_rate") for k in result)
+    assert result["spoken"] == 2 and result["productive_share"] == 0
 
 
 def test_revisions_and_reciprocal_plans_count_once():
@@ -71,3 +72,24 @@ def test_revisions_and_reciprocal_plans_count_once():
         == result["skill_activation_rate"]
         == 1
     )
+
+
+def test_public_outcome_proxy_deduplicates_reports_and_private_contacts():
+    from app.sim.social import WORK_ACCOUNT, TOMORROW, CONFIRM
+
+    events = [
+        make_event(
+            str(i),
+            run_id="r",
+            tick_no=i,
+            event_type="speech",
+            actor_agent_id="a",
+            target_agent_id="b",
+            visibility="private" if i == 4 else "public",
+            payload={"conversation_id": str(i), "message": message},
+        )
+        for i, message in enumerate([WORK_ACCOUNT, WORK_ACCOUNT, TOMORROW, CONFIRM, TOMORROW])
+    ]
+    result = metrics(events, [], "main")
+    assert result["spoken"] == 4 and result["productive_share"] == 0.25
+    assert result["invitations"] == result["accepted"] == 1

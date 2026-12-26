@@ -9,15 +9,16 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class SocialPolicy:
     multi_peer: bool = True
-    rank_reports: bool = True
+    rank_reports: bool = False
     report_weight: int = 56
     motives: bool = True
-    decay: bool = True
+    decay: bool = False
     visits: bool = True
     repeat_weight: int = 48
 
 
-policy = ContextVar("social_policy", default=SocialPolicy())
+DEFAULT_POLICY = SocialPolicy()
+policy = ContextVar("social_policy", default=DEFAULT_POLICY)
 _counts: ContextVar[Counter | None] = ContextVar("social_counts", default=None)
 
 

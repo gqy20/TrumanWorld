@@ -1,12 +1,12 @@
 """Offline one-variable proposals. A review exports diffs and never writes live code."""
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
 
-from app.agent import goals
+from app.agent import goals, social_policy
 from app.experiments.replay import compare, run_trial
 
 
@@ -33,21 +33,37 @@ def propose(scores):
     return min(goals.DEFAULT_REPEAT_HOURS + 12, 72) if goals.DEFAULT_REPEAT_HOURS < 72 else None
 
 
-def _diff(hours, reverse=False):
-    if type(hours) is not int or not goals.DEFAULT_REPEAT_HOURS < hours <= 72:
-        raise ValueError("Invalid cooldown")
-    source = Path(goals.__file__).read_text(encoding="utf-8")
-    old = f"DEFAULT_REPEAT_HOURS = {goals.DEFAULT_REPEAT_HOURS}\n"
+def _setting(parameter):
+    if parameter == "repeat_hours":
+        return goals, goals.DEFAULT_REPEAT_HOURS, "DEFAULT_REPEAT_HOURS = ", (1, 72)
+    limits = {"report_weight": (36, 72), "repeat_weight": (12, 60)}
+    if parameter not in limits:
+        raise ValueError("Unknown social parameter")
+    return (
+        social_policy,
+        getattr(social_policy.SocialPolicy(), parameter),
+        f"    {parameter}: int = ",
+        limits[parameter],
+    )
+
+
+def _diff(value, reverse=False, *, parameter="repeat_hours"):
+    module, default, prefix, (low, high) = _setting(parameter)
+    if type(value) is not int or not low <= value <= high or value == default:
+        raise ValueError("Invalid candidate")
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    old = f"{prefix}{default}\n"
     if source.count(old) != 1:
         raise ValueError("Policy source changed")
-    changed = source.replace(old, f"DEFAULT_REPEAT_HOURS = {hours}\n")
+    changed = source.replace(old, f"{prefix}{value}\n")
+    filename = module.__name__.split(".")[-1] + ".py"
     before, after = (changed, source) if reverse else (source, changed)
     return "".join(
         unified_diff(
             before.splitlines(True),
             after.splitlines(True),
-            fromfile="a/backend/app/agent/goals.py",
-            tofile="b/backend/app/agent/goals.py",
+            fromfile=f"a/backend/app/agent/{filename}",
+            tofile=f"b/backend/app/agent/{filename}",
         )
     )
 
@@ -67,14 +83,14 @@ def gate(pairs):
         if key in training or key in held:
             raise ValueError("Checkpoint reused")
         dataset.add(key)
-        if item.get("control_changes") != []:
+        if item.get("control_changes") != [] or item.get("control_score_changes") != []:
             reasons.add("unstable_baseline")
         scores = item["metrics"]
         if scores["unsupported"][1] != 0:
             reasons.add("unverified_disclosure")
         if scores["reports"][0] and not scores["reports"][1]:
             reasons.add("lost_disclosure_sample")
-        for name in ("partner_pairs", "recovered"):
+        for name in ("partner_pairs", "recovered", "productive", "initiators", "venues"):
             if scores[name][1] < scores[name][0]:
                 reasons.add(name + "_regression")
         before, after = scores["repeated_outings"]
@@ -84,7 +100,14 @@ def gate(pairs):
         if new - after < old - before:
             reasons.add("lost_unique_outings")
         if split == "optimization":
-            improvement += before - after
+            improvement += (
+                before
+                - after
+                + scores["productive"][1]
+                - scores["productive"][0]
+                + (new - after)
+                - (old - before)
+            )
     if not training or not held:
         reasons.add("missing_split")
     if improvement <= 0:
@@ -94,14 +117,18 @@ def gate(pairs):
 
 @dataclass
 class Review:
-    hours: int
+    value: int
     pairs: list
+    parameter: str = "repeat_hours"
     status: str = field(default="pending", init=False)
     reviewer: str = field(default="", init=False)
     _signature: str = field(init=False, repr=False)
 
     def signature(self):
-        data = json.dumps([self.hours, self.pairs, _diff(self.hours)], sort_keys=True)
+        data = json.dumps(
+            [self.parameter, self.value, self.pairs, _diff(self.value, parameter=self.parameter)],
+            sort_keys=True,
+        )
         return sha256(data.encode()).hexdigest()
 
     def __post_init__(self):
@@ -116,7 +143,9 @@ class Review:
             reviewer=self.reviewer,
             blocked_by=gate(self.pairs),
             pairs=self.pairs,
-            patch=_diff(self.hours),
+            parameter=self.parameter,
+            value=self.value,
+            patch=_diff(self.value, parameter=self.parameter),
         )
 
     def decide(self, *, approve: bool, reviewer: str):
@@ -135,37 +164,51 @@ class Review:
         out.mkdir(parents=True, exist_ok=False)
         (out / "review.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         for name, reverse in (("apply", False), ("rollback", True)):
-            (out / f"{name}.patch").write_bytes(_diff(self.hours, reverse).encode())
+            (out / f"{name}.patch").write_bytes(
+                _diff(self.value, reverse, parameter=self.parameter).encode()
+            )
         return out
 
 
-async def evaluate(engine, *, optimization, holdout, steps, hours):
+async def evaluate(engine, *, optimization, holdout, steps, value, parameter="repeat_hours"):
     """Each case is a (checkpoint, subject_id) tuple. Never train on holdouts."""
-    _diff(hours)
+    _diff(value, parameter=parameter)
+    _, default, _, _ = _setting(parameter)
     pairs = []
     for split, cases in (("optimization", optimization), ("holdout", holdout)):
         for checkpoint, subject in cases:
             runs = []
-            for value in (goals.DEFAULT_REPEAT_HOURS, goals.DEFAULT_REPEAT_HOURS, hours):
-                token = goals.repeat_hours.set(value)
+            for setting in (default, default, value):
+                config = social_policy.SocialPolicy()
+                if parameter != "repeat_hours":
+                    config = replace(config, **{parameter: setting})
+                override = social_policy.policy.set(config)
+                token = goals.repeat_hours.set(
+                    setting if parameter == "repeat_hours" else goals.DEFAULT_REPEAT_HOURS
+                )
                 try:
                     runs.append(
                         await run_trial(
                             engine,
                             checkpoint,
-                            version=f"repeat-{value}h",
+                            version=f"{parameter}-{setting}",
                             steps=steps,
                             subject=subject,
                         )
                     )
                 finally:
                     goals.repeat_hours.reset(token)
+                    social_policy.policy.reset(override)
+            control = compare(runs[0], runs[1])
             pairs.append(
                 dict(
                     split=split,
                     issues=diagnose(runs[0].scores),
-                    control_changes=compare(runs[0], runs[1])["changes"],
+                    control_changes=control["changes"],
+                    control_score_changes=sorted(
+                        k for k, (a, b) in control["metrics"].items() if a != b
+                    ),
                     **compare(runs[0], runs[2]),
                 )
             )
-    return Review(hours, pairs)
+    return Review(value, pairs, parameter)

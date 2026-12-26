@@ -4,6 +4,18 @@ from datetime import date
 
 
 def metrics(events, growth, subject):
+    from app.sim.social import INVITE, TOMORROW, ACCEPT, CONFIRM, DECLINE, WORK_ACCOUNT, WORK_RELAY
+
+    spoken = set()
+    productive = set()
+    locations = set()
+    shares = set()
+    invitations = accepted = declined = 0
+    outcomes = {
+        r.source_event_id
+        for r in growth
+        if r.kind in ("outing", "commitment", "issue", "skill") and hasattr(r, "source_event_id")
+    }
     conversations = {}
     pairs = set()
     for e in sorted(events, key=lambda e: e.tick_no):
@@ -22,8 +34,30 @@ def metrics(events, growth, subject):
         pairs.add(tuple(sorted((a, b))))
         if cid := payload.get("conversation_id"):
             conversations.setdefault(cid, a)
+            if e.event_type != "speech":
+                continue
+            spoken.add(cid)
+            if e.location_id:
+                locations.add(e.location_id)
+            message = payload.get("message")
+            invitations += int(message in (INVITE, TOMORROW))
+            accepted += int(message in (ACCEPT, CONFIRM))
+            declined += int(message == DECLINE)
+            if e.id in outcomes:
+                productive.add(cid)
+            if message in (WORK_ACCOUNT, WORK_RELAY):
+                share = (a, b, e.location_id, message)
+                if share not in shares:
+                    productive.add(cid)
+                    shares.add(share)
     result = dict(
         conversations=len(conversations),
+        spoken=len(spoken),
+        productive=len(productive),
+        venues=len(locations),
+        invitations=invitations,
+        accepted=accepted,
+        declined=declined,
         initiators=len(set(conversations.values())),
         partner_pairs=len(pairs),
         commitments=0,
@@ -35,6 +69,8 @@ def metrics(events, growth, subject):
         skill_trials=0,
         skill_activations=0,
     )
+    if spoken:
+        result["productive_share"] = len(productive) / len(spoken)
     versions = {r.id: r for r in growth}
     seen = set()
     dates = {}
