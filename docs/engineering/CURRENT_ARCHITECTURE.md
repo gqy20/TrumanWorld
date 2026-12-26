@@ -85,20 +85,18 @@ SimulationService.run_tick
 ├── 读取 run / world
 ├── day boundary planner（tick 决策前，独立外围任务）
 ├── TickOrchestrator.execute_tick
-├── TickPersistenceCoordinator.persist
-│   ├── PersistenceManager.set_agent_locations
+├── PersistenceManager.persist_tick_results
+│   ├── 更新人物位置、活动与目标
 │   ├── RunRepository.set_tick
-│   └── TickEventWriter.persist
-│       ├── EventRepository.add_many
-│       ├── PersistenceManager.persist_tick_memories
-│       ├── PersistenceManager.persist_tick_relationships
-│       └── Scenario.update_state_from_events
+│   └── 写入事件、提案、治理、市场、经济、记忆和关系
+├── Scenario.update_state_from_events
+├── 持久化导演计划和指令结果
 └── day boundary reflector（tick 写入后，独立外围任务；反思 mood 对快层情绪对账）
 ```
 
 ### 5.1 Tick 写入事务
 
-tick 核心写入由 `TickPersistenceCoordinator` 持有事务边界。
+手动路径由 `SimulationService.run_tick` 管理提交与回滚，调度路径由 `IsolatedTickRunner` 管理写入事务。两条路径共用 `PersistenceManager.persist_tick_results`。
 
 同一事务内完成：
 

@@ -262,48 +262,8 @@ class PersistenceManager:
     async def persist_tick_memories(self, run_id: str, events: list[Event]) -> None:
         await self.memory_persistence.persist_tick_memories(run_id, events)
 
-    async def persist_tick_memories_with_session(
-        self,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-    ) -> None:
-        await self.memory_persistence.persist_tick_memories_with_session(session, run_id, events)
-
     async def persist_tick_relationships(self, run_id: str, events: list[Event]) -> None:
         await self.relationship_persistence.persist_tick_relationships(run_id, events)
-
-    async def persist_tick_relationships_with_session(
-        self,
-        session: AsyncSession,
-        run_id: str,
-        events: list[Event],
-    ) -> None:
-        await self.relationship_persistence.persist_tick_relationships_with_session(
-            session,
-            run_id,
-            events,
-        )
-
-    async def persist_agent_locations(self, run_id: str, world: WorldState) -> None:
-        """Update agent locations after tick."""
-        await self.set_agent_locations(run_id, world)
-        await self.session.commit()
-
-    async def set_agent_locations(self, run_id: str, world: WorldState) -> None:
-        """Update agent locations without committing."""
-        if not world.agents:
-            return
-        agents = await self.agent_repo.list_for_run(run_id)
-        for agent in agents:
-            state = world.get_agent(agent.id)
-            if state is not None:
-                agent.current_location_id = state.location_id
-                agent.movement = state.movement.to_dict() if state.movement else {}
-                agent.activity = (
-                    state.activity.to_dict(world_time=world.current_time) if state.activity else {}
-                )
-        await self.session.flush()
 
 
 # ─── Schedule-based goal helpers ─────────────────────────────────────────────
