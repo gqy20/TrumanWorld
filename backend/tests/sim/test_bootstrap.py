@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 import app.sim.bootstrap as bootstrap_module
@@ -180,6 +182,8 @@ async def test_bootstrapper_warms_pool_and_builds_tick_callback(db_session, tmp_
     monkeypatch.setattr(bootstrap_module, "async_engine", fake_engine)
     try:
         plan = await bootstrap_module.RunExecutionBootstrapper().prepare(db_session, run)
+        with pytest.raises(ValueError, match="run"):
+            await plan.tick_callback("another-run")
         await plan.tick_callback(run.id)
     finally:
         monkeypatch.undo()
@@ -298,3 +302,25 @@ async def test_bootstrapper_skips_pool_setup_when_reactor_pool_disabled(db_sessi
         monkeypatch.undo()
 
     assert plan.interval_seconds == 5.0
+
+
+@pytest.mark.asyncio
+async def test_auto_pause_cleans_only_scheduled_run(db_session, monkeypatch):
+    registry = AsyncMock()
+    monkeypatch.setattr(bootstrap_module, "get_cognition_registry", lambda: registry)
+    monkeypatch.setattr(bootstrap_module, "async_engine", db_session.bind)
+    invalidate = []
+    monkeypatch.setattr(bootstrap_module, "invalidate_world_reads", invalidate.append)
+    run = SimulationRun(id="first", name="first", status="running")
+    other = SimulationRun(id="second", name="second", status="running")
+    db_session.add_all([run, other])
+    await db_session.commit()
+    plan = await bootstrap_module.RunExecutionBootstrapper().prepare(db_session, run)
+    with pytest.raises(ValueError, match="run"):
+        await plan.on_max_errors(other.id)
+    await plan.on_max_errors(run.id)
+    await db_session.refresh(run)
+    await db_session.refresh(other)
+    assert (run.status, other.status) == ("paused", "running")
+    registry.cleanup_run.assert_awaited_once_with(run.id)
+    assert invalidate == [run.id]

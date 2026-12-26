@@ -134,7 +134,11 @@ class SimulationScheduler:
                 try:
                     await asyncio.sleep(interval_seconds)
                     scheduled = self._scheduled.get(run_id)
-                    if scheduled is None or scheduled.stop_requested:
+                    if (
+                        scheduled is None
+                        or scheduled.stop_requested
+                        or scheduled.task is not asyncio.current_task()
+                    ):
                         info(f"Tick loop stopping before next tick for run {run_id}")
                         break
                     tick_count += 1
@@ -158,6 +162,8 @@ class SimulationScheduler:
                     except TickInProgressError:
                         debug(f"Skipping overlapping scheduled tick for run {run_id}")
                     except RuntimeError as exc:
+                        if scheduled.stop_requested:
+                            break
                         if "cancel scope" in str(exc).lower():
                             debug(f"Tick callback cancel scope error for run {run_id}: {exc}")
                         elif isinstance(exc, UpstreamApiUnavailableError):
@@ -168,6 +174,8 @@ class SimulationScheduler:
                             error(f"RuntimeError in tick callback for run {run_id}: {exc}")
                             consecutive_errors += 1
                     except Exception as exc:
+                        if scheduled.stop_requested:
+                            break
                         if isinstance(exc, UpstreamApiUnavailableError):
                             error(f"Upstream API unavailable for run {run_id}: {exc}")
                             await self._pause_run_immediately(run_id, on_max_errors)

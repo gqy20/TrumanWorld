@@ -95,3 +95,28 @@ async def test_upstream_api_unavailable_pauses_run_immediately() -> None:
 
     assert paused_runs == ["run-3"]
     assert not scheduler.is_running("run-3")
+
+
+@pytest.mark.asyncio
+async def test_stopping_run_ignores_late_upstream_error(monkeypatch):
+    from app.infra.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "database_url", "sqlite+aiosqlite:///:memory:")
+    scheduler = SimulationScheduler()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    paused = []
+
+    async def callback(run_id):
+        started.set()
+        await release.wait()
+        raise UpstreamApiUnavailableError("late failure")
+
+    async def pause(run_id):
+        paused.append(run_id)
+
+    await scheduler.start_run("first", 0.01, callback, pause)
+    await asyncio.wait_for(started.wait(), 1)
+    release.set()
+    await scheduler.stop_run("first")
+    assert paused == []

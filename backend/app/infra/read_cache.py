@@ -13,8 +13,7 @@ class TtlReadCache:
         self._ttl = ttl_seconds
         self._max_entries = max_entries
         self._values: dict[str, tuple[float, Any]] = {}
-        self._flights: dict[str, tuple[int, asyncio.Task[Any]]] = {}
-        self._generations: dict[str, int] = {}
+        self._flights: dict[str, asyncio.Task[Any]] = {}
 
     async def get_or_load(self, key: str, loader: Callable[[], Awaitable[Any]]) -> Any:
         hit = self._values.get(key)
@@ -22,18 +21,17 @@ class TtlReadCache:
             return hit[1]
         flight = self._flights.get(key)
         if flight is not None:
-            return await asyncio.shield(flight[1])
-        generation = self._generations.get(key, 0)
+            return await asyncio.shield(flight)
         task = asyncio.create_task(loader())
-        self._flights[key] = (generation, task)
+        self._flights[key] = task
         try:
             value = await asyncio.shield(task)
-        except BaseException:
-            self._flights.pop(key, None)
-            raise
-        self._flights.pop(key, None)
-        # 加载期间若被写者失效，丢弃本次结果，避免把旧数据写回缓存
-        if self._generations.get(key, 0) == generation:
+        finally:
+            current = self._flights.get(key) is task
+            if current:
+                del self._flights[key]
+        # Invalidated loads can finish for their existing callers only.
+        if current:
             self._values[key] = (monotonic() + self._ttl, value)
             if len(self._values) > self._max_entries:
                 oldest = min(self._values, key=lambda item: self._values[item][0])
@@ -43,7 +41,7 @@ class TtlReadCache:
     def invalidate(self, *keys: str) -> None:
         for key in keys:
             self._values.pop(key, None)
-            self._generations[key] = self._generations.get(key, 0) + 1
+            self._flights.pop(key, None)
 
     def invalidate_prefix(self, prefix: str) -> None:
         keys = {key for key in self._values if key.startswith(prefix)}

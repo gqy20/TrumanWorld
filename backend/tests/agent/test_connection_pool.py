@@ -1,6 +1,8 @@
 """Tests for connection pool functionality."""
 
+import asyncio
 import os
+from pathlib import Path
 from dataclasses import dataclass
 
 import pytest
@@ -84,7 +86,7 @@ def test_build_base_options_includes_system_prompt_and_env(pool):
     assert options.system_prompt == build_system_prompt()
     assert options.max_budget_usd == 2.5
     assert options.model == "fake-model"
-    assert options.cwd == "/tmp/trumanworld-test"
+    assert options.cwd == str(Path("/tmp/trumanworld-test"))
     assert options.env["ANTHROPIC_API_KEY"] == "test-key"
     assert options.env["ANTHROPIC_BASE_URL"] == "https://example.invalid"
 
@@ -230,3 +232,43 @@ async def test_get_connection_pool_returns_singleton():
 
     assert first is second
     assert isinstance(first, AgentConnectionPool)
+
+
+@pytest.mark.asyncio
+async def test_repeated_warmup_preserves_active_clients_and_separates_sessions(
+    pool, fake_client_factory
+):
+    assert await pool.warmup(["a:alice", "b:alice"]) == 2
+    first = await pool.acquire("a:alice")
+    assert await pool.warmup(["a:alice", "c:alice"]) == 0
+    with pytest.raises(RuntimeError, match="in use"):
+        await pool.acquire("a:alice")
+    await pool.release("a:alice", session_id="a-only")
+    assert await pool.acquire("a:alice") is first
+    assert pool.get_session_id("b:alice") is None
+    await pool.release("a:alice")
+    assert await pool.cleanup_run("a") == 1
+    assert pool.is_warmed_up("b:alice")
+    assert pool.get_session_id("a:alice") is None
+    assert first.disconnect_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_paused_run_cannot_repopulate_pool_after_warmup(
+    pool, fake_client_factory, monkeypatch
+):
+    started = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def connect(self):
+        started.set()
+        await resume.wait()
+
+    monkeypatch.setattr(FakeClient, "connect", connect)
+    task = asyncio.create_task(pool.warmup(["a:alice"]))
+    await asyncio.wait_for(started.wait(), 1)
+    await pool.cleanup_run("a")
+    resume.set()
+    assert await task == 0
+    assert pool.size == 0
+    assert fake_client_factory[0].disconnect_calls == 1
