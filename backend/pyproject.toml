@@ -4,19 +4,19 @@ version = "0.1.0"
 description = "楚门的世界 AI 版后端服务 | 你是导演，只能观察和创造条件——不能操控 AI 居民的想法"
 requires-python = ">=3.13"
 dependencies = [
-    "fastapi>=0.136.1",
-    "uvicorn[standard]>=0.47.0",
+    "fastapi>=0.141.1",
+    "uvicorn[standard]>=0.52.0",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.14.1",
     "pyyaml>=6.0.3",
-    "sqlalchemy>=2.0.49",
-    "alembic>=1.18.4",
+    "sqlalchemy>=2.0.51",
+    "alembic>=1.18.5",
     "aiosqlite>=0.22.1",
     "psycopg[binary]>=3.3.4",
-    "pgvector>=0.4.2",
+    "pgvector>=0.5.0",
     "psutil>=7.2.2",
-    "prometheus-client>=0.25.0",
-    "redis>=7.4.0",
+    "prometheus-client>=0.26.0",
+    "redis>=8.1.0",
     "langgraph==1.2.9",
     "langchain-anthropic==1.5.2",
     "langchain-openai==1.4.1",
@@ -129,16 +129,16 @@ skip_covered = true
 
 [dependency-groups]
 dev = [
-    "pytest>=9.0.3",
+    "pytest>=9.1.1",
     "pytest-asyncio>=1.3.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.15.13",
-    "mypy>=2.1.0",
+    "mypy>=2.3.0",
     "pre-commit>=4.6.1",
     "pillow>=11.3.0",
     "jsonschema>=4.26.0",
 ]
 # claude_sdk 后端仍可用于开发/部署；生产单机打包（--no-dev）不安装
 claude-sdk = [
-    "claude-agent-sdk>=0.2.82",
+    "claude-agent-sdk>=0.2.128",
 ]
