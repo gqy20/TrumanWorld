@@ -393,21 +393,36 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             ["TW_CHARACTERS_IMPORTED"],
         )
     if name in ("assets", "import"):
-        rows = inventory(ROOT.parents[1])
-        path = OUT / "assets.json"
-        path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-        if name == "assets":
-            return {
-                "catalog": str(path),
-                "count": len(rows),
-                "pointers": sum(r["state"] == "lfs_pointer" for r in rows),
-            }
-        if not any(r["source"] == "web" for r in rows):
-            raise ValueError("无可导入的 Web GLB")
+        from demo_import import import_demo
+
         script = ROOT / "Content/Python/import_world.py"
         args.extend(["-run=pythonscript", f"-script={script}", "-NullRHI"])
+        base = {}
+        if not getattr(opts, "demo_only", False):
+            rows = inventory(ROOT.parents[1])
+            path = OUT / "assets.json"
+            path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            if name == "assets":
+                return {
+                    "catalog": str(path),
+                    "count": len(rows),
+                    "pointers": sum(r["state"] == "lfs_pointer" for r in rows),
+                }
+            if not any(r["source"] == "web" for r in rows):
+                raise ValueError("无可导入的 Web GLB")
+            base = execute(name, args, ["TW_MODELS_IMPORTED"])
+
+        def invoke(index, keys):
+            execute(
+                f"demo-{index}",
+                [*args, f"-TWDemoBatch={RUN.name}:{index}"],
+                ["TW_DEMO_IMPORTED", *(f"TW_LOD_OK {k} " for k in keys)],
+                context={"batch": index, "assets": keys},
+            )
+
         return {
-            **execute(name, args, ["TW_MODELS_IMPORTED"]),
+            **base,
+            **import_demo(OUT, RUN, invoke, getattr(opts, "names", None)),
             "models": str(OUT / "models.json"),
         }
     if name in ("generate", "inspect"):
@@ -812,11 +827,14 @@ def main():
         ),
     )
     global RUN, CURRENT
+    parser.add_argument("--demo-only", action="store_true", help="import: 复用基础模型，仅增量导入 Demo")
+    parser.add_argument("--names", nargs="+", help="import --demo-only: 指定已减面的 Demo ID")
     parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
     parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用六位 Studio 居民")
-    parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier"),
+    parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier",
+                                               "Home", "Flat", "Cafe", "Office"),
                         help="snapshot: 全岛、住宅、海岸或后街")
     parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")
     parser.add_argument("--portrait", action="store_true", help="live: 近景跟拍 Alice 样板")
@@ -846,6 +864,10 @@ def main():
     parser.add_argument("--prop", help="tripo: 任务对应的道具 ID")
     parser.add_argument("--credits", type=int, help="tripo: 登记已扣积分")
     opts = parser.parse_args()
+    if opts.demo_only and opts.command != "import":
+        parser.error("--demo-only 仅用于 import")
+    if opts.names and not opts.demo_only:
+        parser.error("--names 需要 import --demo-only")
     if opts.command in ("compare", "cafe", "lod") and not opts.folder:
         parser.error("需要 --folder")
     if opts.command == "tripo":

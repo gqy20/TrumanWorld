@@ -1,5 +1,6 @@
 """将本仓库的顶点色 GLB 通过 Interchange 导入专用生成目录。"""
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -186,7 +187,7 @@ def import_pbr(run, batch=False, baseline=False):
     ue.log(f"TW_PBR_IMPORTED id={key} textures={len(textures)}")
 
 
-def attach_lods(run, originals, levels=None):
+def attach_lods(run, originals, levels=None, *, result=None, batch=None):
     # Commandlets don't initialize the interactive mesh editor. These operations act on mesh arguments.
     subsystem = ue.get_default_object(ue.StaticMeshEditorSubsystem)
     if levels is None:
@@ -228,7 +229,10 @@ def attach_lods(run, originals, levels=None):
             screen_sizes=list(subsystem.get_lod_screen_sizes(mesh)),
         )
         ue.log(f"TW_LOD_OK {name} {counts}")
-    (run / "ue-lods.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if batch:
+        for name, record in report.items():
+            record["hashes"] = batch[name]["hashes"]
+    (result or run / "ue-lods.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return meshes
 
 
@@ -247,9 +251,35 @@ def import_group(run, keys, models):
         ue.log(f"TW_{run.name.upper()}_READY")
 
 
+def import_demo_batch(run, index):
+    folder = OUT / "Demo"
+    batch = json.loads((run / f"demo-{index}.json").read_text(encoding="utf-8"))
+    if not 1 <= len(batch) <= 4 or any(not re.fullmatch(r"[A-G][0-9]{2}", name) for name in batch):
+        raise ValueError("invalid Demo batch")
+    levels = {}
+    for name, expected in batch.items():
+        plans = []
+        for sub in ("", "LOD0", "LOD1", "LOD2"):
+            path = folder / name / sub
+            plan = json.loads((path / "pbr.json").read_text(encoding="utf-8"))
+            digest = hashlib.sha256((path / "candidate.glb").read_bytes()).hexdigest()
+            if plan["sha256"] != digest or expected["hashes"][len(plans)] != digest:
+                raise ValueError(f"Demo input changed: {name}/{sub}")
+            plans.append(plan)
+        levels[name] = plans[1:]
+    originals = {name: import_pbr(folder / name, True, True) for name in batch}
+    attach_lods(folder, originals, levels, result=run / f"demo-{index}-result.json", batch=batch)
+    ue.log(f"TW_DEMO_IMPORTED index={index} count={len(batch)}")
+
+
+demo_match = re.search(r"-TWDemoBatch=([0-9TZ-]+):(\d+)\b", ue.SystemLibrary.get_command_line())
 match = re.search(r"-TWPBR=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
 batch_match = re.search(r"-TWBatch=([0-9TZ-]+)\b", ue.SystemLibrary.get_command_line())
-if batch_match:
+if demo_match:
+    import_demo_batch(OUT / "runs" / demo_match[1], demo_match[2])
+elif "-TWDemoBatch=" in ue.SystemLibrary.get_command_line():
+    raise ValueError("invalid Demo batch argument")
+elif batch_match:
     from studio_preview import render_maps
 
     run = OUT / "runs" / batch_match[1]
@@ -295,22 +325,7 @@ else:
     if all((OUT / "StreetProps" / k / "LOD2/pbr.json").is_file() for k in nature):
         props += nature
     import_group(OUT / "StreetProps", {k: "street." + k for k in props}, models)
-    demo = OUT / "Demo"
-    ready = {}
-    for row in rows:
-        if row["source"] != "demo":
-            continue
-        name = row["id"].removeprefix("demo.")
-        if not re.fullmatch(r"[A-G][0-9]{2}", name):
-            raise ValueError(f"invalid demo ID: {name}")
-        plan = demo / name / "pbr.json"
-        if not (demo / name / "LOD2/pbr.json").is_file():
-            continue
-        if json.loads(plan.read_text(encoding="utf-8"))["sha256"] != row["sha256"]:
-            raise ValueError(f"stale Demo LODs: {name}")
-        ready[name] = row["id"]
-    if ready:
-        import_group(demo, ready, models)
+    # ue.py runs Demo batches separately so the editor releases building and street textures.
     pending = OUT / "models.tmp"
     pending.write_text(json.dumps(models, indent=2), encoding="utf-8")
     pending.replace(OUT / "models.json")

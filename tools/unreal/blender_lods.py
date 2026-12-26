@@ -100,7 +100,15 @@ def build(folder, budget):
     )
     targets = [budget >> i for i in range(3)] if isinstance(budget, int) else budget
     for level, target in enumerate(targets):
-        decimate.ratio = min(1.0, target / base)
+        # Collapse stops on whole edges, so leave room for an odd final face count.
+        decimate.ratio = min(1.0, max(1, target - 4) / base)
+        deps = bpy.context.evaluated_depsgraph_get()
+        actual = len(obj.evaluated_get(deps).data.loop_triangles)
+        if actual > target:
+            decimate.ratio = max(1, 2 * target - actual - 8) / base
+            actual = len(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.loop_triangles)
+            if actual > target:
+                raise ValueError(f"{folder.name} LOD{level}: {actual} exceeds {target}")
         path = folder / f"LOD{level}" / "candidate.glb"
         path.parent.mkdir()
         if striped:
