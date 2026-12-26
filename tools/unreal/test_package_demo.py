@@ -25,6 +25,7 @@ class DemoTest(unittest.TestCase):
             patch.dict(os.environ, LOCALAPPDATA=str(self.root / "user data"))
         )
         self.execute = self.enterContext(patch.object(ue, "execute"))
+        self.execute.return_value = {"warnings": 0, "routes_ok": True}
 
     def run_cli(self, *args):
         with patch.object(sys, "argv", ["package_demo.py", *args]):
@@ -96,6 +97,7 @@ class DemoTest(unittest.TestCase):
     def test_live_polls_before_launch(self):
         (self.package / "bridge.json").write_text("[{},{}]")
         with patch.object(demo, "Live") as bridge:
+            bridge.return_value.run = "demo"
             self.run_cli(
                 "launch",
                 "--package",
@@ -110,6 +112,11 @@ class DemoTest(unittest.TestCase):
         self.assertIn("-TWTownView=Cafe", self.execute.call_args.args[1])
         self.assertNotIn("-TWSnapshot", self.execute.call_args.args[1])
         self.assertIs(self.execute.call_args.kwargs["live"], bridge.return_value)
+        self.assertEqual(self.execute.call_args.kwargs["context"]["simulation_run_id"], "demo")
+        self.assertTrue(self.events()[-1]["routes_ok"])
+
+    def events(self):
+        return [json.loads(row) for row in (ue.RUN / "events.jsonl").read_text(encoding="utf-8").splitlines()]
 
     def test_cutaway_uses_fixed_camera(self):
         (self.package / "scene.json").write_text(json.dumps(dict(items=[{}], roads=[])))
@@ -124,3 +131,5 @@ class DemoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "projected scene"):
             self.run_cli("launch", "--package", str(self.package))
         self.execute.assert_not_called()
+        self.assertEqual(self.events()[-2]["error_type"], "ValueError")
+        self.assertFalse(self.events()[-1]["ok"])

@@ -81,9 +81,9 @@ EStateTreeRunStatus FResidentPhaseTask::EnterState(FStateTreeExecutionContext &C
     auto *Run = CastChecked<UResidentExecution>(Context.GetOwner());
     auto &Data = Context.GetInstanceData(*this);
     Data.EventId = Run->InteractionId;
-    UE_LOG(LogTemp, Display, TEXT("TW_STATE_TREE id=%s phase=%s intent=%s interaction=%s event=%s"),
+    UE_LOG(LogTemp, Display, TEXT("TW_STATE_TREE id=%s phase=%s intent=%s interaction=%s event=%s location_id=%s resource_id=%s"),
            *Run->Id, *StaticEnum<EResidentPhase>()->GetNameStringByValue(int64(Data.Phase)),
-           *Run->Intent, *Run->Interaction, *Run->InteractionId);
+           *Run->Intent, *Run->Interaction, *Run->InteractionId, *Run->LocationId, *Run->ResourceId);
     return EStateTreeRunStatus::Running;
 }
 

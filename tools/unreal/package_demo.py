@@ -75,6 +75,18 @@ def launch(opts):
     run.mkdir(parents=True)
     ue.RUN, ue.CURRENT = run, "packaged"
     print(run, flush=True)
+    ue.event("run.start", view=opts.view, director=opts.director, duration_s=opts.duration)
+    try:
+        result = run_game(opts, root, exe, user, run)
+    except Exception as exc:
+        ue.event("step.failed", error_type=type(exc).__name__, error=str(exc)[:1200])
+        ue.event("run.end", ok=False)
+        raise
+    ue.event("run.end", ok=True, **result)
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+
+
+def run_game(opts, root, exe, user, run):
     args = [
         exe,
         ENTRY,
@@ -146,15 +158,17 @@ def launch(opts):
     smoke = opts.capture or opts.duration or opts.verify_story
     if smoke:
         args.extend(["-RenderOffscreen", "-unattended", "-nosound"])
-    ue.execute(
+    result = ue.execute(
         "packaged",
         args,
         markers,
         timeout=opts.duration + (opts.story or 0) + 180 if smoke else None,
         live=bridge,
+        context={"simulation_run_id": bridge.run} if bridge else None,
     )
     if opts.capture or opts.duration:
         ue.check_png(run / ("Live.png" if bridge else "Snapshot.png"))
+    return result
 
 
 def main():

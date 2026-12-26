@@ -1193,6 +1193,8 @@ bool ASandboxGameMode::ConsumeLive()
     if (!ReadScene(TEXT("live.json"), Data))
         return false;
     const int32 Tick = Data->GetIntegerField(TEXT("tick"));
+    UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_BEGIN tick=%d request_id=%s"),
+           Tick, *Data->GetStringField(TEXT("request_id")));
     if (Tick < LiveTick)
         return false;
     if (LiveTick >= 0 && !SyncCafe(Data))
@@ -1270,6 +1272,7 @@ bool ASandboxGameMode::ConsumeLive()
                 Actor->Destroy();
             if (auto *Run = Executions.FindRef(It.Key()).Get())
                 Run->Stop();
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_AGENT_REMOVED id=%s"), *It.Key());
             Executions.Remove(It.Key());
             It.RemoveCurrent();
         }
@@ -1364,11 +1367,13 @@ bool ASandboxGameMode::ConsumeLive()
             Run->Blocked = !ResidentRoute(Start, Goal, Barriers, Motion->Route);
             if (Run->Blocked)
             {
-                UE_LOG(LogTrumanSnapshot, Warning, TEXT("TW_PATH_BLOCKED id=%s goal=%s"), *Pair.Key, *Goal.ToString());
+                UE_LOG(LogTrumanSnapshot, Warning, TEXT("TW_PATH_BLOCKED id=%s location_id=%s intent=%s %s"),
+                       *Pair.Key, *Run->LocationId, *Run->Intent, *DescribeRouteFailure(Start, Goal, Barriers));
                 Motion->Route.Reset();
             }
-            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PATH id=%s segments=%d goal=%s"),
-                   *Pair.Key, Motion->Route.Num(), *Goal.ToString());
+            else
+                UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PATH id=%s segments=%d goal=%s"),
+                       *Pair.Key, Motion->Route.Num(), *Goal.ToString());
         }
         Motion->Target = Goal;
     }

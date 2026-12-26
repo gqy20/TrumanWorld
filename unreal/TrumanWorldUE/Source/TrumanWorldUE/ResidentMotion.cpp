@@ -506,6 +506,18 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         FRotator(0,Yaw,0), Delta, 360));
 }
 
+FString DescribeRouteFailure(FVector Start, FVector Goal, const TArray<FBox> &Obstacles)
+{
+    FString Details = FString::Printf(TEXT("start=%s goal=%s obstacles=%d"),
+        *Start.ToString(), *Goal.ToString(), Obstacles.Num());
+    for (const FBox &Box : Obstacles)
+        if (Box.IsInsideOrOnXY(Start) || Box.IsInsideOrOnXY(Goal))
+            return Details + FString::Printf(TEXT(" reason=%s bounds_min=%s bounds_max=%s"),
+                Box.IsInsideOrOnXY(Start) ? TEXT("start_obstructed") : TEXT("goal_obstructed"),
+                *Box.Min.ToString(), *Box.Max.ToString());
+    return Details + TEXT(" reason=no_route");
+}
+
 // Shortest path over visible corners of expanded footprints. Last point is consumed first.
 bool ResidentRoute(FVector Start, FVector End, const TArray<FBox> &Obstacles, TArray<FVector> &Route)
 {

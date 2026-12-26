@@ -56,6 +56,12 @@ uv run --project backend --no-sync python tools/unreal/ue.py check
 
 每次调用的首行输出 `run` 和 `trace`。`Saved/Automation/runs/<UTC-ID>/` 保留本轮的 `events.jsonl` 和各子进程独立的 `.log`，失败重试不会覆盖上一轮。先从 `step.failed` 找阶段和异常堆栈，再看 `process.end` 的退出码、缺少的成功标记、耗时、警告数和首批错误行号。根据 `detail` 中的 `TW_` 标记查资产 ID、Actor、相机与截图请求，最后按行号回查原始日志。错误级别的 UE 诊断即使进程返回 0 也会阻止验收。
 
+打包版启动器首行打印运行目录。检查 `run.end.ok` 判断启动及截图等验收步骤是否完成。按 `process.end.warning_sources` 查看每类警告的次数，`first_warnings` 保留各类首条消息和行号。若引擎崩溃，`process.crash` 另存首条断言或致命错误的行号、消息和最多六帧调用栈，不受首四条普通错误的限制。完整调用栈见原始日志。
+
+Live 从 `TW_LIVE_BEGIN` 开始关联当前请求，包括 `TW_LIVE_APPLIED` 之前产生的预约和路径。按 `simulation_run_id`、`request_id`、`agent_id` 查同一居民的执行记录。StateTree 的 `interaction_id` 对应活动、移动或会话，镜头的 `event_id` 对应公开事件。两者不能互换。
+
+`process.end.ok` 表示子进程和所需标记通过检查。还需单独核对 `routes_ok`。其中 `route_blocks` 统计阻塞日志条数，包含重试，`unresolved_routes` 保留每名尚未重新规划成功的居民最近一次失败。只走到门廊的 `partial=1` 不算恢复。重新取得完整路线并不保证已经到达，实际到达和使用应查 `TW_ARRIVED`、`TW_OCCUPIED` 与 `TW_USE`。
+
 运行日志只在本地保存，不传完整环境变量或账户信息。原始工具输出和路径可能包含本机信息，分享前检查脱敏。历史日志按需手工清理；场景清单和截图是最新结果，不应拿来证明历史运行。
 
 ## M2.0：从快照运行

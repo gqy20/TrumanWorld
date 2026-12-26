@@ -34,6 +34,10 @@ bool FSandboxTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Reached target"), P.Equals(Goal));
     TestFalse(TEXT("Blocked goal"), ResidentRoute(Start, FVector::ZeroVector, Table, Route));
+    TestTrue(TEXT("Identify blocked destination"), DescribeRouteFailure(Start, FVector::ZeroVector, Table)
+        .Contains(TEXT("reason=goal_obstructed bounds_min=")));
+    TestTrue(TEXT("Identify blocked origin"), DescribeRouteFailure(FVector::ZeroVector, Goal, Table)
+        .Contains(TEXT("reason=start_obstructed")));
     TestTrue(TEXT("No stale path"), Route.IsEmpty());
     TArray<FResidentPeer> Peers = {{FVector(67,0,0), FVector::ForwardVector}};
     TestTrue(TEXT("Queue behind leader"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).IsNearlyZero());

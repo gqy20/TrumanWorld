@@ -307,20 +307,25 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     }
     // ResidentRoute stores the next waypoint last. Route each floor independently.
     TArray<FVector> Path;
-    auto Append = [&](FVector From, FVector To, const TArray<FBox> &Obstacles) {
+    auto Append = [&](FVector From, FVector To, const TArray<FBox> &Obstacles, const TCHAR *LegName) {
         TArray<FVector> Leg;
         if (!ResidentRoute(From, To, Obstacles, Leg))
+        {
+            UE_LOG(LogTownInteriors, Warning, TEXT("TW_ROOM_BLOCKED id=%s view=%s slot=%s entering=%d leg=%s %s"),
+                   *Id, *S.Active, *Mark, Inside, LegName, *DescribeRouteFailure(From, To, Obstacles));
             return false;
+        }
         Path.Insert(Leg,0);
         return true;
     };
-    bool Valid = true;
+    bool Valid = true, Partial = false;
     if (InRoom && Inside)
-        Valid = Append(Start, Goal, Barriers);
+        Valid = Append(Start, Goal, Barriers, TEXT("inside"));
     else
     {
         if (!OnSteps)
-            Valid = Inside ? Append(Start, Porch, S.ApproachBarriers) : Append(Start, Entry, Barriers);
+            Valid = Inside ? Append(Start, Porch, S.ApproachBarriers, TEXT("to_porch"))
+                           : Append(Start, Entry, Barriers, TEXT("to_exit"));
         const FVector Steps[] = {Porch, Entry + FVector(-163,0,-51), Entry + FVector(-139,0,-34),
             Entry + FVector(-115,0,-17), Entry + FVector(-91,0,0), Entry + FVector(-80,0,0), Entry};
         for (int32 I = 0; I < UE_ARRAY_COUNT(Steps); ++I)
@@ -331,16 +336,18 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
             Path.Insert(P,0);
         }
         if (Inside)
-            Valid = Valid && Append(Entry, Goal, Barriers);
-        else if (!Append(Porch, Goal, S.ApproachBarriers))
+            Valid = Valid && Append(Entry, Goal, Barriers, TEXT("to_station"));
+        else if (Valid && !Append(Porch, Goal, S.ApproachBarriers, TEXT("to_street")))
+        {
+            Partial = true;
             Goal = Porch; // Let the street planner retry after the room is released.
+        }
     }
     if (!Valid)
     {
         Motion->Route.Reset();
         Motion->Target = Start;
         Motion->Seated = false;
-        UE_LOG(LogTownInteriors, Warning, TEXT("TW_ROOM_BLOCKED id=%s view=%s slot=%s"), *Id, *S.Active, *Mark);
         return true;
     }
     Motion->Route = MoveTemp(Path);
@@ -348,8 +355,8 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     Motion->Barriers = MoveTemp(Barriers);
     Motion->GroundZ = Center.Z;
     S.Occupants.Add(Id, Inside);
-    UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_ROUTE id=%s view=%s slot=%s entering=%d segments=%d"),
-           *Id, *S.Active, *Mark, Inside, Motion->Route.Num());
+    UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_ROUTE id=%s view=%s slot=%s entering=%d segments=%d partial=%d"),
+           *Id, *S.Active, *Mark, Inside, Motion->Route.Num(), Partial);
     return true;
 }
 

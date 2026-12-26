@@ -68,7 +68,7 @@ def event(kind, **fields):
 RUN = None
 CURRENT = ""
 ERROR = re.compile(
-    r"(?:^|: )(?:fatal )?error:|\berror (?:[A-Z]+\d+|:)|fatal error|Traceback |Assertion failed:|Result=\{Fail",
+    r"(?:^|: )(?:fatal )?error:|\berror (?:[A-Z]+\d+|:)|fatal error|Traceback |Assertion failed:|Unhandled Exception:|Result=\{Fail",
     re.I,
 )
 
@@ -81,9 +81,18 @@ def diagnostic(line):
     stamp = re.match(r"\[([\d.:-]+)\]", line)
     if stamp:
         fields["engine_time"] = stamp[1]
-    for key, value in re.findall(r"(\w+)=(\S+)", line[match.end() :]):
+    body = line[match.end() :]
+    for key, x, y, z in re.findall(
+        r"\b(start|goal|bounds_min|bounds_max|position)=X=(-?\d+(?:\.\d+)?) "
+        r"Y=(-?\d+(?:\.\d+)?) Z=(-?\d+(?:\.\d+)?)", body
+    ):
+        fields[key] = [float(x), float(y), float(z)]
+    for key, value in re.findall(r"(\w+)=(\S+)", body):
         if (
-            key in ("tick", "index", "playing", "stale", "agents", "frames", "segments")
+            key in (
+                "tick", "index", "playing", "stale", "agents", "frames", "segments",
+                "entering", "partial", "waiting", "obstacles", "slots", "lens", "open",
+            )
             and value.isdecimal()
         ):
             fields[key] = int(value)
@@ -91,15 +100,18 @@ def diagnostic(line):
             r"\d+(?:\.\d+)?", value
         ):
             fields[key] = float(value)
-        elif key in ("id", "request_id", "status", "from", "to", "reason", "clip"):
-            fields[
-                "agent_id"
-                if key == "id"
-                and match[1].startswith(
-                    ("TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_", "TW_PATH", "TW_MOTION", "TW_ARRIVED")
-                )
-                else key
-            ] = value
+        elif key == "agent" or (key == "id" and match[1].startswith((
+            "TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_", "TW_PATH", "TW_MOTION",
+            "TW_ARRIVED", "TW_ROOM_", "TW_STATE_TREE", "TW_YIELD", "TW_LIVE_FAILED",
+        ))):
+            fields["agent_id"] = value
+        elif key == "event":
+            fields["interaction_id" if match[1] == "TW_STATE_TREE" else "event_id"] = value
+        elif key in (
+            "id", "request_id", "status", "from", "to", "reason", "clip", "view", "slot",
+            "phase", "intent", "interaction", "location_id", "resource_id", "prop", "leg", "focus",
+        ):
+            fields[key] = value
     return fields
 
 
@@ -121,34 +133,64 @@ def execute(
     errors = warnings = number = 0
     first_errors = []
     warning_sources = {}
+    first_warnings = {}
+    frame = {}
+    room = None
+    crash = {}
+    blocked = {}
+    block_count = 0
     process = None
     pending = b""
     tail = ""
     timed_out = False
+    completed = False
     heartbeat = started
 
     def consume_line(raw):
-        nonlocal number, errors, warnings, tail
+        nonlocal number, errors, warnings, tail, block_count, room
         number += 1
         line = raw.decode("utf-8", "replace").rstrip()
         tail = (tail + "\n" + line)[-1200:]
         missing[:] = [m for m in missing if m not in line]
+        if crash and "[Callstack]" in line and len(crash["stack"]) < 6:
+            crash["stack"].append(line.split("[Callstack]", 1)[1].strip()[:300])
         if ERROR.search(line):
             errors += 1
+            if not crash and re.search(r"Assertion failed:|Fatal error:|Unhandled Exception:", line, re.I):
+                crash.update(frame, line=number, message=line[:600], stack=[])
             if errors <= 4:
                 first_errors.append(f"{number}: {line}"[:600])
-                event("process.error", **common, line=number, message=line[:600])
+                event("process.error", **common, **frame, line=number, message=line[:600])
         elif "warning" in line.lower():
             warnings += 1
             category = re.search(r"(Log\w+): Warning:", line)
             source = category[1] if category else "other"
+            if source not in first_warnings:
+                first_warnings[source] = dict(frame, line=number, message=line[:600])
             warning_sources[source] = warning_sources.get(source, 0) + 1
         if "TW_" in line and "Command Line" not in line:
             detail = diagnostic(line)
-            if detail.get("code") == "TW_LIVE_APPLIED":
+            marker = detail.get("code")
+            if marker == "TW_LIVE_BEGIN":
+                frame.clear()
+                frame.update(tick=detail.get("tick"), request_id=detail.get("request_id"))
+            if marker == "TW_LIVE_APPLIED":
                 ticks[:] = [detail["tick"]]
-            if detail.get("code") == "TW_FRAME_APPLIED" and expected_ticks is not None:
+            if marker == "TW_FRAME_APPLIED" and expected_ticks is not None:
                 ticks.append(detail.get("tick"))
+            detail = frame | detail
+            if marker == "TW_INTERACTIONS":
+                room = detail.get("view")
+            if room and marker in ("TW_RESERVE", "TW_OCCUPIED", "TW_USE", "TW_RELEASE"):
+                detail.setdefault("view", room)
+            agent = detail.get("agent_id")
+            if agent and marker in ("TW_ROOM_BLOCKED", "TW_PATH_BLOCKED"):
+                block_count += 1
+                blocked[agent] = dict(detail, line=number)
+            elif agent and marker in ("TW_PATH", "TW_ROOM_ROUTE", "TW_AGENT_REMOVED"):
+                # Older builds also emitted a zero-segment TW_PATH immediately after failure.
+                if not detail.get("partial") and (frame or detail.get("segments")):
+                    blocked.pop(agent, None)
             event("detail", **common, **detail, line=number, message=line[:1000])
 
     try:
@@ -188,24 +230,43 @@ def execute(
                         log_bytes=reader.tell(),
                         warnings=warnings,
                         errors=errors,
+                        route_blocks=block_count,
+                        blocked_agents=list(blocked),
                         last_applied_tick=ticks[-1] if ticks else None,
                     )
                 if done:
                     if pending:
                         consume_line(pending)
                     break
+        completed = True
+    except Exception as exc:
+        event("process.exception", **common, **frame, error_type=type(exc).__name__)
+        raise
     finally:
         if process and process.poll() is None:
             process.kill()
             process.wait()
         code = process.returncode if process else None
+        summary = dict(
+            route_blocks=block_count,
+            routes_ok=not blocked,
+            unresolved_routes=list(blocked.values()),
+        )
+        if crash:
+            event("process.crash", **common, **crash)
         event(
             "process.end",
             **common,
+            **summary,
+            ok=(
+                completed and code == 0 and not timed_out and not errors and not missing
+                and (expected_ticks is None or ticks == expected_ticks)
+            ),
             exit_code=code,
             elapsed_s=round(time.monotonic() - started, 3),
             warnings=warnings,
             warning_sources=warning_sources,
+            first_warnings=first_warnings,
             errors=errors,
             first_errors=first_errors,
             missing=missing,
@@ -218,9 +279,9 @@ def execute(
         raise RuntimeError(f"{step}: 帧序列不一致 {ticks}, {first_errors}, 日志={log}")
     if code or missing or errors:
         raise RuntimeError(
-            f"{step}: exit={code}, 缺少标记={missing}, 日志={log}\n{first_errors or tail}"
+            f"{step}: exit={code}, 缺少标记={missing}, 日志={log}\n{crash or first_errors or tail}"
         )
-    return {"log": str(log), "warnings": warnings}
+    return {"log": str(log), "warnings": warnings, **summary}
 
 
 def check_png(path):

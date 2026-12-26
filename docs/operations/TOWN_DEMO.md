@@ -237,6 +237,8 @@ Win64 本地启发式运行 `b5c9da0dca0b46dab21e9b1bb46cf8aa` 持续 155 秒，
 
 ## 排查顺序
 
+使用 Python 启动器时，先看末行的 `routes_ok` 和 `unresolved_routes`。若有阻塞，按 `line` 回查原始日志，`leg` 标记室内外路段，`start`、`goal` 和障碍边界使用 UE 世界坐标，单位为厘米。可按[自动化日志说明](../engineering/UNREAL_AUTOMATION.md)关联后端请求。双击离线脚本不会生成这份摘要。
+
 1. 开发命令查看 `$out/runs/<运行 ID>/events.jsonl`。打包后的 Python 启动器会打印 `%LOCALAPPDATA%\TrumanWorldUE\Saved\Automation\runs\<运行 ID>`，查看其中的 `events.jsonl` 和 `packaged.log`。双击脚本绕过 Python 日志采集。
 2. 导入中断时先查 `demo-<批次>.log` 的首个错误。若为内存不足，关闭其他 UE 实例，确认系统提交空间充足，再执行 `import --demo-only`。重复失败时用 `--names` 只选择一个 ID。
 3. 室内异常查看 `TW_INTERIOR_READY`、`TW_SLOT_BLOCKED`。编排中断定位最后一条 `TW_DEMO_CUE` 与 `TW_DEMO_FAILED`，核对该角色动作、地点和槽位。Live 连接先确认运行 UUID、地图版本和后端时间步是否变化，再查看 `TW_LIVE_APPLIED`。

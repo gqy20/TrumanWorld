@@ -36,6 +36,65 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(detail["agent_id"], "alice")
         self.assertEqual(detail["segments"], 3)
 
+    def test_live_trace_links_routes_actions_and_claims_to_request(self):
+        self.enterContext(patch.object(ue, "RUN", ue.OUT))
+        lines = [
+            "TW_LIVE_BEGIN tick=9 request_id=req1",
+            "LogTools: Warning: first message",
+            "LogTools: Warning: repeated",
+            "TW_INTERACTIONS view=Cafe slots=10",
+            "TW_RESERVE slot=window agent=alice",
+            "TW_ROOM_BLOCKED id=alice view=Cafe leg=to_station goal=X=-1.000 Y=2.000 Z=3.000 reason=goal_obstructed",
+            "TW_ROOM_ROUTE id=alice partial=1 segments=3",
+            "TW_PATH_BLOCKED id=bob reason=no_route",
+            "TW_LIVE_APPLIED tick=9 request_id=req1",
+            "TW_LIVE_BEGIN tick=10 request_id=req2",
+            "TW_PATH id=bob segments=2",
+            "TW_LIVE_STORY tick=9 event=talk1 focus=bob",
+            "TW_STATE_TREE id=bob phase=Perform intent=drink event=act1 resource_id=slot:cafe",
+            "TW_USE slot=chair agent=bob prop=cup",
+        ]
+        result = ue.execute("live", [sys.executable, "-c", f"print({chr(10).join(lines)!r})"])
+        trace = (ue.OUT / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        events = [json.loads(line) for line in trace]
+        self.assertEqual(events[-1]["warning_sources"], {"LogTools": 2})
+        warning = events[-1]["first_warnings"]["LogTools"]
+        self.assertEqual(warning["line"], 2)
+        self.assertEqual(warning["message"], lines[1])
+        self.assertEqual(warning["request_id"], "req1")
+        self.assertEqual(result["route_blocks"], 2)
+        self.assertFalse(events[-1]["routes_ok"])
+        route, = result["unresolved_routes"]
+        self.assertEqual(route["agent_id"], "alice")
+        self.assertEqual(route["leg"], "to_station")
+        self.assertEqual(route["goal"], [-1, 2, 3])
+        self.assertEqual(route["request_id"], "req1")
+        self.assertEqual(events[-4]["event_id"], "talk1")
+        self.assertEqual(events[-4]["tick"], 9)
+        self.assertEqual(events[-3]["interaction_id"], "act1")
+        self.assertEqual(events[-3]["resource_id"], "slot:cafe")
+        self.assertEqual(events[-2]["agent_id"], "bob")
+        self.assertEqual(events[-2]["tick"], 10)
+        self.assertEqual(events[-2]["request_id"], "req2")
+        self.assertEqual(events[-2]["prop"], "cup")
+        self.assertEqual(events[-2]["view"], "Cafe")
+
+    def test_assertion_keeps_stack_even_after_error_limit(self):
+        self.enterContext(patch.object(ue, "RUN", ue.OUT))
+        script = """
+for _ in range(5):
+    print("Error: other")
+print("LogWindows: Error: Assertion failed: Index == 1")
+print("LogWindows: Error: [Callstack] Game.exe!GetReadingIndex()")
+"""
+        with self.assertRaisesRegex(RuntimeError, "GetReadingIndex"):
+            ue.execute("packaged", [sys.executable, "-c", script])
+        trace = (ue.OUT / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        crash = json.loads(trace[-2])
+        self.assertEqual(crash["event"], "process.crash")
+        self.assertEqual(crash["line"], 6)
+        self.assertEqual(crash["stack"], ["Game.exe!GetReadingIndex()"])
+
     def test_camera_route_requires_every_frame(self):
         path = ue.OUT / "frames.csv"
         header = "frame,ms,gpu_ms,draws,primitives,texture_mib\n"
@@ -79,6 +138,7 @@ class AutomationTest(unittest.TestCase):
         )
         self.assertEqual(events[-1]["first_errors"], ["2: LogPython: Error: bad mesh"])
         self.assertEqual(events[-1]["exit_code"], 0)
+        self.assertFalse(events[-1]["ok"])
 
     def test_distinct_failed_runs_are_diagnosable(self):
         self.enterContext(patch.object(ue, "RUN", None))
