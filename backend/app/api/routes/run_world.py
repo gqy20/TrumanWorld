@@ -15,6 +15,7 @@ from app.api.presenters.world import (
 )
 from app.api.errors import api_error
 from app.api.services.world_snapshot_loader import load_world_snapshot_data
+from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.api.routes.runs import build_run_payload, get_required_run
 from app.api.schemas.simulation import (
     COMMON_RESPONSES,
@@ -763,8 +764,13 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
             )
         )
     occupants_by_location = build_occupants_by_location(agents)
+    effects = (run.metadata_json or {}).get("world_effects") or {}
+    outages = active_effect_location_ids(run.current_tick, effects.get("power_outages"))
+    closures = active_effect_location_ids(run.current_tick, effects.get("location_shutdowns"))
     locations_payload = [
         WorldLocationResponse(
+            power_outage=location.id in outages,
+            closed_by_director=location.id in closures,
             id=location.id,
             name=location.name,
             location_type=location.location_type,

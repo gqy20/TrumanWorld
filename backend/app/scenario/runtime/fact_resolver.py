@@ -175,8 +175,8 @@ def _build_policy_facts(
 
     closed_locations = _merge_unique_str_lists(
         policy.get("closed_locations"),
-        _active_effect_location_ids(
-            world,
+        active_effect_location_ids(
+            getattr(world, "current_tick", 0),
             world_effects.get("location_shutdowns"),
         ),
     )
@@ -185,8 +185,8 @@ def _build_policy_facts(
 
     power_outage_locations = _merge_unique_str_lists(
         policy.get("power_outage_locations"),
-        _active_effect_location_ids(
-            world,
+        active_effect_location_ids(
+            getattr(world, "current_tick", 0),
             world_effects.get("power_outages"),
         ),
     )
@@ -195,12 +195,11 @@ def _build_policy_facts(
     return policy
 
 
-def _active_effect_location_ids(world: WorldState, effects: Any) -> list[str]:
+def active_effect_location_ids(current_tick: int, effects: Any) -> list[str]:
     if not isinstance(effects, list):
         return []
 
     active_location_ids: list[str] = []
-    current_tick = getattr(world, "current_tick", 0)
     for effect in effects:
         if not isinstance(effect, dict):
             continue

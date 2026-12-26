@@ -796,6 +796,8 @@ class WorldClockResponse(BaseModel):
 
 
 class WorldLocationResponse(BaseModel):
+    power_outage: bool = False
+    closed_by_director: bool = False
     id: str = Field(..., description="地点 ID", examples=["loc_cafe"])
     name: str = Field(..., description="地点名称", examples=["咖啡店"])
     location_type: str = Field(..., description="地点类型", examples=["commercial"])

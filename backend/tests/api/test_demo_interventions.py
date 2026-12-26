@@ -93,6 +93,11 @@ async def test_cafe_effect_blocks_then_releases_action(
     if action == "move":
         intent["target_location_id"] = cafe
     for tick in (1, 2, 3):
+        world = (await client.get(base + "/world")).json()
+        field = "power_outage" if event_type == "power_outage" else "closed_by_director"
+        assert [loc["id"] for loc in world["locations"] if loc[field]] == (
+            [cafe] if tick <= 2 else []
+        )
         result = (await client.post(base + "/actions", json=intent)).json()
         assert result["tick_no"] == tick
         if tick <= 2:
