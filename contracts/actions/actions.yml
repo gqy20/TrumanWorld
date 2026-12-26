@@ -1,0 +1,24 @@
+version: 1
+aliases:
+  order_coffee: use_object
+  prepare_meal: use_object
+  work: use_object
+  type: use_object
+  write: use_object
+  pay: use_object
+  cook: use_object
+  drink_coffee: drink
+  call: phone
+  phone_call: phone
+  answer_phone: phone
+  greet: wave
+  goodbye: wave
+  chat: talk
+  observe: think
+  reflect: think
+  wait: queue
+  rest: sit
+  run: jog
+  read_book: read
+  shopping: carry
+  deliver: carry

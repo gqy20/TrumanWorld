@@ -1,0 +1,94 @@
+{
+  "$defs": {
+    "WorldMapEdgeResponse": {
+      "properties": {
+        "from_node_id": {
+          "description": "起始道路节点",
+          "title": "From Node Id",
+          "type": "string"
+        },
+        "to_node_id": {
+          "description": "结束道路节点",
+          "title": "To Node Id",
+          "type": "string"
+        },
+        "distance": {
+          "description": "边长度",
+          "exclusiveMinimum": 0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "bidirectional": {
+          "default": true,
+          "description": "是否双向通行",
+          "title": "Bidirectional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from_node_id",
+        "to_node_id",
+        "distance"
+      ],
+      "title": "WorldMapEdgeResponse",
+      "type": "object"
+    },
+    "WorldMapNodeResponse": {
+      "properties": {
+        "id": {
+          "description": "道路节点 ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "x": {
+          "description": "地图 X 坐标（米）",
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "地图 Z 坐标（米）",
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y"
+      ],
+      "title": "WorldMapNodeResponse",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "version": {
+      "default": 1,
+      "description": "地图协议版本",
+      "title": "Version",
+      "type": "integer"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/WorldMapNodeResponse"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/WorldMapEdgeResponse"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
+    "location_entrances": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Location Entrances",
+      "type": "object"
+    }
+  },
+  "title": "WorldMapTopologyResponse",
+  "type": "object"
+}

@@ -49,6 +49,14 @@ sync-agent-logos:
 
 install: backend-install frontend-install sync-agent-logos
 
+.PHONY: contracts-export contracts-check
+contracts-export:
+	uv run --directory $(BACKEND_DIR) --frozen python -m scripts.export_contracts
+
+contracts-check:
+	uv run --directory $(BACKEND_DIR) --frozen python -m pytest -q tests/tools/test_unreal_snapshot.py
+	uv run --project $(BACKEND_DIR) --frozen python -m unittest discover -s tools/unreal -p "test_contracts.py"
+
 .PHONY: ue-check
 ue-check:
 	uv run --no-project python tools/unreal/ue.py check

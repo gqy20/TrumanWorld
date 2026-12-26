@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "request_id": {"type": "string", "minLength": 1}
+  },
+  "oneOf": [
+    {
+      "required": ["service", "timestamp", "environment", "level", "logger", "message"],
+      "properties": {
+        "service": {"const": "trumanworld-backend"},
+        "timestamp": {"type": "string", "format": "date-time"},
+        "environment": {"type": "string"},
+        "level": {"type": "string"},
+        "logger": {"type": "string"},
+        "message": {"type": "string"}
+      }
+    },
+    {
+      "required": ["time", "automation_run_id", "run", "step", "event"],
+      "properties": {
+        "time": {"type": "string", "format": "date-time"},
+        "automation_run_id": {"type": "string", "minLength": 1},
+        "run": {"type": "string"},
+        "step": {"type": "string"},
+        "event": {"type": "string", "minLength": 1},
+        "simulation_run_id": {"type": "string", "minLength": 1}
+      },
+      "if": {"properties": {"event": {"pattern": "^live\\."}}},
+      "then": {
+        "required": ["simulation_run_id"],
+        "if": {"properties": {"event": {"const": "live.retry"}}},
+        "else": {"required": ["request_id"]}
+      }
+    }
+  ]
+}

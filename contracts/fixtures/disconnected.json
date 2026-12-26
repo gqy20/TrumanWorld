@@ -1,0 +1,6 @@
+[
+  {"http": 200, "stale": false, "published": true},
+  {"http": 503, "stale": true, "published": false},
+  {"http": 200, "stale": false, "published": true},
+  {"http": 200, "stale": false, "published": false}
+]

@@ -2021,6 +2021,7 @@ claude-sdk = [
     { name = "claude-agent-sdk" },
 ]
 dev = [
+    { name = "jsonschema" },
     { name = "mypy" },
     { name = "pillow" },
     { name = "pre-commit" },
@@ -2056,6 +2057,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 claude-sdk = [{ name = "claude-agent-sdk", specifier = ">=0.2.82" }]
 dev = [
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mypy", specifier = ">=2.1.0" },
     { name = "pillow", specifier = ">=11.3.0" },
     { name = "pre-commit", specifier = ">=4.6.1" },

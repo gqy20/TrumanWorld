@@ -108,6 +108,8 @@ C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FR
 
 ## UE 与后端协作契约
 
+先从仓库根运行 `make contracts-check`。并行分工、共享结构、样例和变更清单见[联调入口](../../contracts/README.md)。
+
 分工沿用[多智能体世界架构](AGENT_WORLD_ARCHITECTURE.md#51-关联标识)。后端维护仿真、认知、资源归属和已提交的世界状态。UE 侧维护 [快照投影](../../tools/unreal/snapshot.py)、[Live 桥接](../../tools/unreal/live.py)、资产、动画、镜头、运行日志和打包验收。UE 本地避让、候位、拿杯或卡住均不改变仿真结果。
 
 | 边界 | 现有约定 |

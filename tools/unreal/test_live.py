@@ -10,7 +10,7 @@ from live_demo import verify_reconnect
 import snapshot
 
 
-class LiveTest(unittest.TestCase):
+class LiveFixture(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -36,6 +36,17 @@ class LiveTest(unittest.TestCase):
         self.response.status = 200
         self.response.getheader.return_value = None
 
+    def poll(self):
+        self.bridge.next_poll = 0
+        self.response.read.return_value = json.dumps(self.data).encode()
+        self.bridge.poll()
+        if self.target.exists():
+            row = json.loads(self.target.read_text())
+            self.target.unlink()
+            return row
+
+
+class LiveTest(LiveFixture):
     def test_request_links_http_publication_and_engine_timeout(self):
         connection = self.bridge.connection.return_value
         self.response.getheader.side_effect = lambda name: connection.request.call_args.kwargs["headers"][name]
@@ -74,15 +85,6 @@ class LiveTest(unittest.TestCase):
             self.assertEqual(entry.kwargs["simulation_run_id"], self.bridge.run)
             self.assertNotIn("private", str(entry))
             self.assertFalse(self.target.exists())
-
-    def poll(self):
-        self.bridge.next_poll = 0
-        self.response.read.return_value = json.dumps(self.data).encode()
-        self.bridge.poll()
-        if self.target.exists():
-            row = json.loads(self.target.read_text())
-            self.target.unlink()
-            return row
 
     def test_cafe_effects_change_without_mutating_place_geometry(self):
         cafe = next(p for p in self.data["locations"] if p["location_type"] == "cafe")

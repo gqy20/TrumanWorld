@@ -136,6 +136,7 @@ dev = [
     "mypy>=2.1.0",
     "pre-commit>=4.6.1",
     "pillow>=11.3.0",
+    "jsonschema>=4.26.0",
 ]
 # claude_sdk 后端仍可用于开发/部署；生产单机打包（--no-dev）不安装
 claude-sdk = [

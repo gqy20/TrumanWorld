@@ -49,6 +49,10 @@ Use the lightweight `docs/` hierarchy instead of the old flat layout. New featur
 
 ## Simulation and Unreal Engine
 
+- Before parallel work, verify `git rev-parse --show-toplevel` and `git status -sb`. Keep UE and tools/unreal on main, backend, agents and scenarios in the separate feat/agent-world worktree. Never switch the other window's branch or stage its edits.
+- Follow [collaboration rules](docs/engineering/COLLABORATION.md) and [shared contracts](contracts/README.md). Coordinate public fields, map semantics, actions, logs and shared files in the integration backlog before changing them. Main maintains the shared roadmap and changelog.
+- After response model changes run `make contracts-export`. Run `make contracts-check` before integration and again after merging. Report commit IDs, tests and migration impact. Keep private model inputs and memory out of UE and logs.
+
 - Keep Python authoritative for simulation state. Limit Claude SDK calls to planning, event reactions, and reflection. Routine movement and work/rest execution stay deterministic. Model responses never write world state directly.
 - Add rollback tests before changing transaction boundaries. Reuse repository no-commit helpers, keep scenario updates separate from persistence, and test seed rollback independently. Day-boundary telemetry remains best-effort.
 - From the repository root after backend setup, run `uv run --project backend --no-sync python tools/unreal/ue.py check`. UE only presents world state. Do not hand-edit `unreal/TrumanWorldUE/Content/Generated/`. Use stable IDs in `TW_` diagnostics and inspect `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl` on failure.

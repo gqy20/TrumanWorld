@@ -1,0 +1,6 @@
+{
+  "agent_id": "fixture-alice",
+  "activity": null,
+  "object_states": [],
+  "expected": {"resource_id": "", "interaction_id": "", "action": "idle"}
+}

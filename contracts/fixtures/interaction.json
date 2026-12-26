@@ -1,0 +1,13 @@
+{
+  "agent_id": "fixture-alice",
+  "activity": {
+    "id": "coffee",
+    "activity_type": "drink_coffee",
+    "current_action": "drink_coffee",
+    "status": "performing"
+  },
+  "object_states": [
+    {"resource_id": "slot:cafe:center-chair:sit", "occupant_agent_ids": ["fixture-alice"], "queue_agent_ids": []}
+  ],
+  "expected": {"resource_id": "slot:cafe:center-chair:sit", "interaction_id": "coffee", "action": "drink"}
+}

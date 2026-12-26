@@ -1,0 +1,2145 @@
+{
+  "$defs": {
+    "AgentActivityResponse": {
+      "properties": {
+        "id": {
+          "description": "活动实例 ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "agent_id": {
+          "description": "Agent ID",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "activity_type": {
+          "description": "活动类型",
+          "title": "Activity Type",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "planned",
+            "navigating",
+            "waiting_for_resource",
+            "performing",
+            "paused",
+            "completed",
+            "interrupted",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "step_index": {
+          "minimum": 0,
+          "title": "Step Index",
+          "type": "integer"
+        },
+        "started_at_world_time": {
+          "format": "date-time",
+          "title": "Started At World Time",
+          "type": "string"
+        },
+        "expected_end_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected End World Time"
+        },
+        "duration_seconds": {
+          "minimum": 0,
+          "title": "Duration Seconds",
+          "type": "number"
+        },
+        "elapsed_seconds": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Elapsed Seconds",
+          "type": "number"
+        },
+        "target_entity_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Entity Id"
+        },
+        "claimed_resource_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Claimed Resource Ids",
+          "type": "array"
+        },
+        "parent_intent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Intent Id"
+        },
+        "interruption_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interruption Reason"
+        },
+        "interruptible": {
+          "default": true,
+          "title": "Interruptible",
+          "type": "boolean"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/AgentActivityStepResponse"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "current_step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Step Id"
+        },
+        "current_action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Action"
+        },
+        "visual_state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visual State"
+        },
+        "zone_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Zone Id"
+        },
+        "queue_position": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queue Position"
+        },
+        "paused_at_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused At World Time"
+        },
+        "pause_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pause Reason"
+        },
+        "paused_for_encounter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused For Encounter Id"
+        },
+        "paused_for_conversation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused For Conversation Id"
+        },
+        "resume_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resume Status"
+        },
+        "paused_position_meters": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused Position Meters"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Progress"
+        }
+      },
+      "required": [
+        "id",
+        "agent_id",
+        "activity_type",
+        "status",
+        "step_index",
+        "started_at_world_time",
+        "duration_seconds"
+      ],
+      "title": "AgentActivityResponse",
+      "type": "object"
+    },
+    "AgentActivityStepResponse": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "waiting_for_resource",
+            "performing",
+            "completed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "duration_seconds": {
+          "minimum": 0,
+          "title": "Duration Seconds",
+          "type": "number"
+        },
+        "visual_state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visual State"
+        },
+        "resource_required": {
+          "default": false,
+          "title": "Resource Required",
+          "type": "boolean"
+        },
+        "candidate_resource_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Candidate Resource Ids",
+          "type": "array"
+        },
+        "claimed_resource_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claimed Resource Id"
+        },
+        "release_after": {
+          "default": true,
+          "title": "Release After",
+          "type": "boolean"
+        },
+        "started_at_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At World Time"
+        },
+        "expected_end_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected End World Time"
+        },
+        "elapsed_seconds": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Elapsed Seconds",
+          "type": "number"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Progress"
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "status",
+        "duration_seconds"
+      ],
+      "title": "AgentActivityStepResponse",
+      "type": "object"
+    },
+    "AgentMovementResponse": {
+      "properties": {
+        "id": {
+          "description": "移动 ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "state": {
+          "default": "in_transit",
+          "description": "移动状态",
+          "enum": [
+            "in_transit",
+            "paused"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "from_location_id": {
+          "description": "出发地点 ID",
+          "title": "From Location Id",
+          "type": "string"
+        },
+        "to_location_id": {
+          "description": "目标地点 ID",
+          "title": "To Location Id",
+          "type": "string"
+        },
+        "started_tick": {
+          "description": "开始 Tick",
+          "minimum": 0,
+          "title": "Started Tick",
+          "type": "integer"
+        },
+        "arrival_tick": {
+          "description": "预计到达 Tick",
+          "minimum": 1,
+          "title": "Arrival Tick",
+          "type": "integer"
+        },
+        "route_node_ids": {
+          "description": "服务端规划的道路节点",
+          "items": {
+            "type": "string"
+          },
+          "title": "Route Node Ids",
+          "type": "array"
+        },
+        "distance": {
+          "default": 0.0,
+          "description": "路线距离",
+          "minimum": 0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "speed": {
+          "default": 1.5,
+          "description": "兼容字段：移动速度（米/秒）",
+          "exclusiveMinimum": 0,
+          "title": "Speed",
+          "type": "number"
+        },
+        "speed_mps": {
+          "default": 1.5,
+          "description": "移动速度（米/秒）",
+          "exclusiveMinimum": 0,
+          "title": "Speed Mps",
+          "type": "number"
+        },
+        "started_at_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "移动开始世界时间",
+          "title": "Started At World Time"
+        },
+        "expected_arrival_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "预计到达世界时间",
+          "title": "Expected Arrival World Time"
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "预计移动秒数",
+          "title": "Duration Seconds"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前路线进度",
+          "title": "Progress"
+        },
+        "activity_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "所属活动 ID",
+          "title": "Activity Id"
+        },
+        "paused_at_world_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused At World Time"
+        },
+        "paused_progress": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused Progress"
+        },
+        "paused_for_encounter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused For Encounter Id"
+        },
+        "paused_for_conversation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused For Conversation Id"
+        }
+      },
+      "required": [
+        "id",
+        "from_location_id",
+        "to_location_id",
+        "started_tick",
+        "arrival_tick"
+      ],
+      "title": "AgentMovementResponse",
+      "type": "object"
+    },
+    "AgentSummaryResponse": {
+      "properties": {
+        "id": {
+          "description": "Agent ID",
+          "examples": [
+            "agent_alice"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "description": "Agent 名称",
+          "examples": [
+            "Alice"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "occupation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "职业",
+          "examples": [
+            "咖啡师"
+          ],
+          "title": "Occupation"
+        },
+        "current_goal": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前目标",
+          "examples": [
+            "完成早班工作"
+          ],
+          "title": "Current Goal"
+        },
+        "current_location_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前位置 ID",
+          "examples": [
+            "loc_cafe"
+          ],
+          "title": "Current Location Id"
+        },
+        "movement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentMovementResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前在途状态"
+        },
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentActivityResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前或最近完成的持续活动"
+        },
+        "position_meters": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "权威世界坐标",
+          "title": "Position Meters"
+        },
+        "facing_radians": {
+          "default": 0.0,
+          "description": "权威朝向",
+          "title": "Facing Radians",
+          "type": "number"
+        },
+        "zone_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前地图 Zone",
+          "title": "Zone Id"
+        },
+        "status": {
+          "additionalProperties": true,
+          "description": "状态信息",
+          "title": "Status",
+          "type": "object"
+        },
+        "profile": {
+          "additionalProperties": true,
+          "description": "档案信息",
+          "title": "Profile",
+          "type": "object"
+        },
+        "config_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "配置 ID",
+          "examples": [
+            "alice"
+          ],
+          "title": "Config Id"
+        },
+        "visual_asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "场景隔离的视觉资产 ID",
+          "examples": [
+            "narrative_world/alice"
+          ],
+          "title": "Visual Asset Id"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "AgentSummaryResponse",
+      "type": "object"
+    },
+    "WorldClockResponse": {
+      "properties": {
+        "iso": {
+          "description": "ISO 时间",
+          "examples": [
+            "2024-03-15T14:30:00"
+          ],
+          "title": "Iso",
+          "type": "string"
+        },
+        "date": {
+          "description": "日期",
+          "examples": [
+            "2024-03-15"
+          ],
+          "title": "Date",
+          "type": "string"
+        },
+        "time": {
+          "description": "时间",
+          "examples": [
+            "14:30"
+          ],
+          "title": "Time",
+          "type": "string"
+        },
+        "year": {
+          "description": "年",
+          "examples": [
+            2024
+          ],
+          "title": "Year",
+          "type": "integer"
+        },
+        "month": {
+          "description": "月",
+          "examples": [
+            3
+          ],
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Month",
+          "type": "integer"
+        },
+        "day": {
+          "description": "日",
+          "examples": [
+            15
+          ],
+          "maximum": 31,
+          "minimum": 1,
+          "title": "Day",
+          "type": "integer"
+        },
+        "hour": {
+          "description": "时",
+          "examples": [
+            14
+          ],
+          "maximum": 23,
+          "minimum": 0,
+          "title": "Hour",
+          "type": "integer"
+        },
+        "minute": {
+          "description": "分",
+          "examples": [
+            30
+          ],
+          "maximum": 59,
+          "minimum": 0,
+          "title": "Minute",
+          "type": "integer"
+        },
+        "weekday": {
+          "description": "星期几 (0=周一)",
+          "examples": [
+            4
+          ],
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Weekday",
+          "type": "integer"
+        },
+        "weekday_name": {
+          "description": "星期名",
+          "examples": [
+            "Friday"
+          ],
+          "title": "Weekday Name",
+          "type": "string"
+        },
+        "weekday_name_cn": {
+          "description": "星期名中文",
+          "examples": [
+            "周五"
+          ],
+          "title": "Weekday Name Cn",
+          "type": "string"
+        },
+        "is_weekend": {
+          "description": "是否周末",
+          "title": "Is Weekend",
+          "type": "boolean"
+        },
+        "time_period": {
+          "description": "时段",
+          "examples": [
+            "afternoon"
+          ],
+          "title": "Time Period",
+          "type": "string"
+        },
+        "time_period_cn": {
+          "description": "时段中文",
+          "examples": [
+            "下午"
+          ],
+          "title": "Time Period Cn",
+          "type": "string"
+        }
+      },
+      "required": [
+        "iso",
+        "date",
+        "time",
+        "year",
+        "month",
+        "day",
+        "hour",
+        "minute",
+        "weekday",
+        "weekday_name",
+        "weekday_name_cn",
+        "is_weekend",
+        "time_period",
+        "time_period_cn"
+      ],
+      "title": "WorldClockResponse",
+      "type": "object"
+    },
+    "WorldDailyStatsResponse": {
+      "properties": {
+        "talk_count": {
+          "default": 0,
+          "description": "社交发言数",
+          "minimum": 0,
+          "title": "Talk Count",
+          "type": "integer"
+        },
+        "move_count": {
+          "default": 0,
+          "description": "移动数",
+          "minimum": 0,
+          "title": "Move Count",
+          "type": "integer"
+        },
+        "rejection_count": {
+          "default": 0,
+          "description": "拒绝数",
+          "minimum": 0,
+          "title": "Rejection Count",
+          "type": "integer"
+        },
+        "total_input_tokens": {
+          "default": 0,
+          "description": "输入 token 数",
+          "minimum": 0,
+          "title": "Total Input Tokens",
+          "type": "integer"
+        },
+        "total_output_tokens": {
+          "default": 0,
+          "description": "输出 token 数",
+          "minimum": 0,
+          "title": "Total Output Tokens",
+          "type": "integer"
+        },
+        "total_reasoning_tokens": {
+          "default": 0,
+          "description": "推理 token 数",
+          "minimum": 0,
+          "title": "Total Reasoning Tokens",
+          "type": "integer"
+        },
+        "total_cache_read_tokens": {
+          "default": 0,
+          "description": "缓存读取 token 数",
+          "minimum": 0,
+          "title": "Total Cache Read Tokens",
+          "type": "integer"
+        },
+        "total_cache_creation_tokens": {
+          "default": 0,
+          "description": "缓存创建 token 数",
+          "minimum": 0,
+          "title": "Total Cache Creation Tokens",
+          "type": "integer"
+        },
+        "total_cost_usd": {
+          "default": 0.0,
+          "description": "累计 LLM 成本（美元）",
+          "minimum": 0,
+          "title": "Total Cost Usd",
+          "type": "number"
+        },
+        "llm_provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "最近一次 LLM 调用的 provider",
+          "title": "Llm Provider"
+        },
+        "llm_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "最近一次 LLM 调用的模型名",
+          "title": "Llm Model"
+        }
+      },
+      "title": "WorldDailyStatsResponse",
+      "type": "object"
+    },
+    "WorldDirectorStatsResponse": {
+      "properties": {
+        "total": {
+          "default": 0,
+          "description": "总干预数",
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "executed": {
+          "default": 0,
+          "description": "已消费数",
+          "minimum": 0,
+          "title": "Executed",
+          "type": "integer"
+        },
+        "execution_rate": {
+          "default": 0,
+          "description": "消费率 (%)",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Execution Rate",
+          "type": "integer"
+        }
+      },
+      "title": "WorldDirectorStatsResponse",
+      "type": "object"
+    },
+    "WorldEventResponse": {
+      "properties": {
+        "id": {
+          "description": "事件 ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "tick_no": {
+          "description": "Tick 编号",
+          "title": "Tick No",
+          "type": "integer"
+        },
+        "event_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "move",
+                "move_arrived",
+                "movement_paused",
+                "movement_resumed",
+                "talk",
+                "listen",
+                "conversation_started",
+                "conversation_joined",
+                "conversation_closed",
+                "work",
+                "rest",
+                "start_activity",
+                "interrupt_activity",
+                "activity_started",
+                "activity_step_started",
+                "activity_step_completed",
+                "activity_completed",
+                "activity_interrupted",
+                "activity_paused",
+                "activity_resumed",
+                "activity_waiting_for_resource",
+                "resource_reserved",
+                "resource_released",
+                "encounter_candidate_created",
+                "encounter_resolved",
+                "plan",
+                "reflect",
+                "director_inject",
+                "director_broadcast",
+                "director_activity",
+                "director_shutdown",
+                "director_weather_change",
+                "director_power_outage",
+                "list_asset",
+                "cancel_listing",
+                "buy_listing"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                "move_rejected",
+                "move_arrived_rejected",
+                "movement_paused_rejected",
+                "movement_resumed_rejected",
+                "talk_rejected",
+                "listen_rejected",
+                "conversation_started_rejected",
+                "conversation_joined_rejected",
+                "conversation_closed_rejected",
+                "work_rejected",
+                "rest_rejected",
+                "start_activity_rejected",
+                "interrupt_activity_rejected",
+                "activity_started_rejected",
+                "activity_step_started_rejected",
+                "activity_step_completed_rejected",
+                "activity_completed_rejected",
+                "activity_interrupted_rejected",
+                "activity_paused_rejected",
+                "activity_resumed_rejected",
+                "activity_waiting_for_resource_rejected",
+                "resource_reserved_rejected",
+                "resource_released_rejected",
+                "encounter_candidate_created_rejected",
+                "encounter_resolved_rejected",
+                "plan_rejected",
+                "reflect_rejected",
+                "director_inject_rejected",
+                "director_broadcast_rejected",
+                "director_activity_rejected",
+                "director_shutdown_rejected",
+                "director_weather_change_rejected",
+                "director_power_outage_rejected",
+                "list_asset_rejected",
+                "cancel_listing_rejected",
+                "buy_listing_rejected"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "speech",
+              "type": "string"
+            }
+          ],
+          "description": "事件类型",
+          "title": "Event Type"
+        },
+        "location_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "地点 ID",
+          "title": "Location Id"
+        },
+        "actor_agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "发起者 ID",
+          "title": "Actor Agent Id"
+        },
+        "target_agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "目标 ID",
+          "title": "Target Agent Id"
+        },
+        "actor_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "发起者名称",
+          "title": "Actor Name"
+        },
+        "target_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "目标名称",
+          "title": "Target Name"
+        },
+        "location_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "地点名称",
+          "title": "Location Name"
+        },
+        "payload": {
+          "additionalProperties": true,
+          "description": "事件负载数据",
+          "title": "Payload",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "tick_no",
+        "event_type"
+      ],
+      "title": "WorldEventResponse",
+      "type": "object"
+    },
+    "WorldHealthMetricsConfig": {
+      "description": "健康度评估配置参数",
+      "properties": {
+        "continuity_penalty_factor": {
+          "default": 200.0,
+          "description": "连续性惩罚因子",
+          "title": "Continuity Penalty Factor",
+          "type": "number"
+        },
+        "continuity_warning_threshold": {
+          "default": 0.2,
+          "description": "连续性警告阈值",
+          "title": "Continuity Warning Threshold",
+          "type": "number"
+        },
+        "continuity_trend_down_threshold": {
+          "default": 0.15,
+          "description": "连续性下降趋势阈值",
+          "title": "Continuity Trend Down Threshold",
+          "type": "number"
+        },
+        "continuity_trend_stable_threshold": {
+          "default": 0.05,
+          "description": "连续性稳定趋势阈值",
+          "title": "Continuity Trend Stable Threshold",
+          "type": "number"
+        },
+        "social_baseline_talks_per_person_per_day": {
+          "default": 20.0,
+          "description": "社交基线",
+          "title": "Social Baseline Talks Per Person Per Day",
+          "type": "number"
+        },
+        "social_trend_up_threshold": {
+          "default": 10.0,
+          "description": "社交上升阈值",
+          "title": "Social Trend Up Threshold",
+          "type": "number"
+        },
+        "social_trend_stable_threshold": {
+          "default": 3.0,
+          "description": "社交稳定阈值",
+          "title": "Social Trend Stable Threshold",
+          "type": "number"
+        },
+        "heat_normalization_baseline": {
+          "default": 30.0,
+          "description": "热度归一化基线",
+          "title": "Heat Normalization Baseline",
+          "type": "number"
+        },
+        "heat_threshold_very_active": {
+          "default": 0.7,
+          "description": "非常活跃阈值",
+          "title": "Heat Threshold Very Active",
+          "type": "number"
+        },
+        "heat_threshold_active": {
+          "default": 0.4,
+          "description": "活跃阈值",
+          "title": "Heat Threshold Active",
+          "type": "number"
+        },
+        "heat_threshold_mild": {
+          "default": 0.15,
+          "description": "轻度活跃阈值",
+          "title": "Heat Threshold Mild",
+          "type": "number"
+        },
+        "heat_glow_threshold": {
+          "default": 0.1,
+          "description": "发光阈值",
+          "title": "Heat Glow Threshold",
+          "type": "number"
+        },
+        "ui_location_detail_max_events": {
+          "default": 50,
+          "description": "地点详情最大事件数",
+          "title": "Ui Location Detail Max Events",
+          "type": "integer"
+        },
+        "ui_intelligence_stream_max_events": {
+          "default": 500,
+          "description": "情报流最大事件数",
+          "title": "Ui Intelligence Stream Max Events",
+          "type": "integer"
+        },
+        "ui_intelligence_stream_poll_interval": {
+          "default": 5000,
+          "description": "情报流轮询间隔 (ms)",
+          "title": "Ui Intelligence Stream Poll Interval",
+          "type": "integer"
+        },
+        "ui_director_panel_max_memories": {
+          "default": 100,
+          "description": "导演面板最大记忆数",
+          "title": "Ui Director Panel Max Memories",
+          "type": "integer"
+        }
+      },
+      "title": "WorldHealthMetricsConfig",
+      "type": "object"
+    },
+    "WorldLocationResponse": {
+      "properties": {
+        "power_outage": {
+          "default": false,
+          "title": "Power Outage",
+          "type": "boolean"
+        },
+        "closed_by_director": {
+          "default": false,
+          "title": "Closed By Director",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "地点 ID",
+          "examples": [
+            "loc_cafe"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "description": "地点名称",
+          "examples": [
+            "咖啡店"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "location_type": {
+          "description": "地点类型",
+          "examples": [
+            "commercial"
+          ],
+          "title": "Location Type",
+          "type": "string"
+        },
+        "x": {
+          "description": "X 坐标",
+          "examples": [
+            120
+          ],
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "description": "Y 坐标",
+          "examples": [
+            80
+          ],
+          "title": "Y",
+          "type": "integer"
+        },
+        "capacity": {
+          "description": "容量",
+          "examples": [
+            20
+          ],
+          "minimum": 0,
+          "title": "Capacity",
+          "type": "integer"
+        },
+        "occupants": {
+          "description": "在场 agent",
+          "items": {
+            "$ref": "#/$defs/AgentSummaryResponse"
+          },
+          "title": "Occupants",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "location_type",
+        "x",
+        "y",
+        "capacity"
+      ],
+      "title": "WorldLocationResponse",
+      "type": "object"
+    },
+    "WorldMapEdgeResponse": {
+      "properties": {
+        "from_node_id": {
+          "description": "起始道路节点",
+          "title": "From Node Id",
+          "type": "string"
+        },
+        "to_node_id": {
+          "description": "结束道路节点",
+          "title": "To Node Id",
+          "type": "string"
+        },
+        "distance": {
+          "description": "边长度",
+          "exclusiveMinimum": 0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "bidirectional": {
+          "default": true,
+          "description": "是否双向通行",
+          "title": "Bidirectional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from_node_id",
+        "to_node_id",
+        "distance"
+      ],
+      "title": "WorldMapEdgeResponse",
+      "type": "object"
+    },
+    "WorldMapNodeResponse": {
+      "properties": {
+        "id": {
+          "description": "道路节点 ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "x": {
+          "description": "地图 X 坐标（米）",
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "地图 Z 坐标（米）",
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y"
+      ],
+      "title": "WorldMapNodeResponse",
+      "type": "object"
+    },
+    "WorldMapTopologyResponse": {
+      "properties": {
+        "version": {
+          "default": 1,
+          "description": "地图协议版本",
+          "title": "Version",
+          "type": "integer"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/WorldMapNodeResponse"
+          },
+          "title": "Nodes",
+          "type": "array"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/WorldMapEdgeResponse"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "location_entrances": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Location Entrances",
+          "type": "object"
+        }
+      },
+      "title": "WorldMapTopologyResponse",
+      "type": "object"
+    },
+    "WorldObjectStateResponse": {
+      "properties": {
+        "resource_id": {
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "object_id": {
+          "title": "Object Id",
+          "type": "string"
+        },
+        "object_type": {
+          "title": "Object Type",
+          "type": "string"
+        },
+        "slot_kind": {
+          "title": "Slot Kind",
+          "type": "string"
+        },
+        "location_id": {
+          "title": "Location Id",
+          "type": "string"
+        },
+        "zone_id": {
+          "title": "Zone Id",
+          "type": "string"
+        },
+        "capacity": {
+          "minimum": 1,
+          "title": "Capacity",
+          "type": "integer"
+        },
+        "occupant_agent_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Occupant Agent Ids",
+          "type": "array"
+        },
+        "queue_agent_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Queue Agent Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "resource_id",
+        "object_id",
+        "object_type",
+        "slot_kind",
+        "location_id",
+        "zone_id",
+        "capacity"
+      ],
+      "title": "WorldObjectStateResponse",
+      "type": "object"
+    },
+    "WorldSnapshotRunResponse": {
+      "properties": {
+        "id": {
+          "description": "运行 ID",
+          "examples": [
+            "550e8400-e29b-41d4-a716-446655440000"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "description": "运行名称",
+          "examples": [
+            "Truman Town"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "description": "运行状态",
+          "examples": [
+            "running",
+            "paused",
+            "stopped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "scenario_type": {
+          "description": "场景类型",
+          "examples": [
+            "hero_world",
+            "open_world"
+          ],
+          "title": "Scenario Type",
+          "type": "string"
+        },
+        "current_tick": {
+          "description": "当前 tick",
+          "examples": [
+            42
+          ],
+          "title": "Current Tick",
+          "type": "integer"
+        },
+        "tick_minutes": {
+          "description": "每 tick 分钟数",
+          "examples": [
+            5
+          ],
+          "title": "Tick Minutes",
+          "type": "integer"
+        },
+        "simulation_speed": {
+          "default": 1.0,
+          "description": "当前模拟速度倍率",
+          "maximum": 8.0,
+          "minimum": 0.25,
+          "title": "Simulation Speed",
+          "type": "number"
+        },
+        "was_running_before_restart": {
+          "default": false,
+          "description": "服务重启前是否在运行中",
+          "title": "Was Running Before Restart",
+          "type": "boolean"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "最近一次启动时间（UTC ISO8601）",
+          "title": "Started At"
+        },
+        "elapsed_seconds": {
+          "default": 0,
+          "description": "累计运行秒数",
+          "minimum": 0,
+          "title": "Elapsed Seconds",
+          "type": "integer"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "运行创建时间（UTC ISO8601）",
+          "title": "Created At"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "scenario_type",
+        "current_tick",
+        "tick_minutes"
+      ],
+      "title": "WorldSnapshotRunResponse",
+      "type": "object"
+    },
+    "WorldStageAgentStatusVisualResponse": {
+      "properties": {
+        "visual_preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "角色视觉预设",
+          "examples": [
+            "student"
+          ],
+          "title": "Visual Preset"
+        },
+        "marker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "角色状态标记",
+          "examples": [
+            "!"
+          ],
+          "title": "Marker"
+        }
+      },
+      "title": "WorldStageAgentStatusVisualResponse",
+      "type": "object"
+    },
+    "WorldStageAgentUiResponse": {
+      "properties": {
+        "statuses": {
+          "additionalProperties": {
+            "$ref": "#/$defs/WorldStageAgentStatusVisualResponse"
+          },
+          "description": "按角色状态定义的视觉预设",
+          "title": "Statuses",
+          "type": "object"
+        }
+      },
+      "title": "WorldStageAgentUiResponse",
+      "type": "object"
+    },
+    "WorldStageLocationVisualResponse": {
+      "properties": {
+        "visual_preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "地点视觉预设",
+          "examples": [
+            "house"
+          ],
+          "title": "Visual Preset"
+        },
+        "glyph": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "地点字形标记",
+          "examples": [
+            "H"
+          ],
+          "title": "Glyph"
+        }
+      },
+      "title": "WorldStageLocationVisualResponse",
+      "type": "object"
+    },
+    "WorldStagePaletteResponse": {
+      "properties": {
+        "background_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "背景色",
+          "examples": [
+            "#112317"
+          ],
+          "title": "Background Color"
+        },
+        "header_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "顶部氛围层颜色",
+          "examples": [
+            "#1d4d2b"
+          ],
+          "title": "Header Color"
+        },
+        "header_alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "顶部氛围层透明度",
+          "examples": [
+            0.34
+          ],
+          "title": "Header Alpha"
+        },
+        "vignette_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "舞台暗角颜色",
+          "examples": [
+            "#08140d"
+          ],
+          "title": "Vignette Color"
+        },
+        "vignette_alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "舞台暗角透明度",
+          "examples": [
+            0.18
+          ],
+          "title": "Vignette Alpha"
+        },
+        "label_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "标签文字颜色",
+          "examples": [
+            "#dcfce7"
+          ],
+          "title": "Label Color"
+        }
+      },
+      "title": "WorldStagePaletteResponse",
+      "type": "object"
+    },
+    "WorldStageUiResponse": {
+      "properties": {
+        "renderer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "舞台渲染器",
+          "examples": [
+            "voxel"
+          ],
+          "title": "Renderer"
+        },
+        "theme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "舞台主题",
+          "examples": [
+            "campus_night"
+          ],
+          "title": "Theme"
+        },
+        "ground_preset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "地面预设",
+          "examples": [
+            "boardwalk"
+          ],
+          "title": "Ground Preset"
+        },
+        "palette": {
+          "$ref": "#/$defs/WorldStagePaletteResponse",
+          "description": "舞台调色板"
+        },
+        "agents": {
+          "$ref": "#/$defs/WorldStageAgentUiResponse",
+          "description": "角色 UI 配置"
+        },
+        "location_types": {
+          "additionalProperties": {
+            "$ref": "#/$defs/WorldStageLocationVisualResponse"
+          },
+          "description": "按地点类型定义的视觉预设",
+          "title": "Location Types",
+          "type": "object"
+        }
+      },
+      "title": "WorldStageUiResponse",
+      "type": "object"
+    },
+    "WorldUiConfigResponse": {
+      "properties": {
+        "stage": {
+          "$ref": "#/$defs/WorldStageUiResponse",
+          "description": "舞台 UI 配置"
+        }
+      },
+      "title": "WorldUiConfigResponse",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "run": {
+      "$ref": "#/$defs/WorldSnapshotRunResponse",
+      "description": "运行信息"
+    },
+    "world_clock": {
+      "$ref": "#/$defs/WorldClockResponse",
+      "description": "世界时钟"
+    },
+    "tick": {
+      "description": "Godot 客户端使用的当前权威 tick",
+      "minimum": 0,
+      "title": "Tick",
+      "type": "integer"
+    },
+    "world_time": {
+      "description": "Godot 客户端使用的权威 ISO 世界时间",
+      "title": "World Time",
+      "type": "string"
+    },
+    "run_status": {
+      "description": "Godot 客户端使用的运行状态",
+      "title": "Run Status",
+      "type": "string"
+    },
+    "simulation_speed": {
+      "default": 1.0,
+      "description": "Godot 客户端使用的世界时间倍率",
+      "maximum": 8.0,
+      "minimum": 0.25,
+      "title": "Simulation Speed",
+      "type": "number"
+    },
+    "scenario_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "场景 Bundle ID",
+      "title": "Scenario Id"
+    },
+    "map_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Godot 地图稳定 ID",
+      "title": "Map Id"
+    },
+    "map_content_hash": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "地图内容哈希",
+      "title": "Map Content Hash"
+    },
+    "subject_agent_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "当前场景主体 agent ID",
+      "title": "Subject Agent Id"
+    },
+    "agents": {
+      "description": "完整 Agent 列表",
+      "items": {
+        "$ref": "#/$defs/AgentSummaryResponse"
+      },
+      "title": "Agents",
+      "type": "array"
+    },
+    "locations": {
+      "description": "地点列表",
+      "items": {
+        "$ref": "#/$defs/WorldLocationResponse"
+      },
+      "title": "Locations",
+      "type": "array"
+    },
+    "navigation": {
+      "$ref": "#/$defs/WorldMapTopologyResponse",
+      "description": "后端权威道路拓扑"
+    },
+    "object_states": {
+      "description": "交互资源的权威占用与队列状态",
+      "items": {
+        "$ref": "#/$defs/WorldObjectStateResponse"
+      },
+      "title": "Object States",
+      "type": "array"
+    },
+    "conversations": {
+      "description": "Godot 对话表现状态",
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Conversations",
+      "type": "array"
+    },
+    "recent_events": {
+      "description": "最近事件",
+      "items": {
+        "$ref": "#/$defs/WorldEventResponse"
+      },
+      "title": "Recent Events",
+      "type": "array"
+    },
+    "director_stats": {
+      "$ref": "#/$defs/WorldDirectorStatsResponse",
+      "description": "导演统计"
+    },
+    "daily_stats": {
+      "$ref": "#/$defs/WorldDailyStatsResponse",
+      "description": "每日统计"
+    },
+    "health_metrics_config": {
+      "$ref": "#/$defs/WorldHealthMetricsConfig",
+      "description": "健康度配置"
+    },
+    "ui_config": {
+      "$ref": "#/$defs/WorldUiConfigResponse",
+      "description": "世界 UI 配置"
+    }
+  },
+  "required": [
+    "run",
+    "world_clock",
+    "tick",
+    "world_time",
+    "run_status"
+  ],
+  "title": "WorldSnapshotResponse",
+  "type": "object"
+}

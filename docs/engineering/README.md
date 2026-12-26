@@ -14,6 +14,7 @@
 - [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md)
 - [AGENT_WORLD_ARCHITECTURE.md](AGENT_WORLD_ARCHITECTURE.md) - 多智能体世界架构提案、模块边界与分阶段验收
 - [DEVELOPMENT.md](DEVELOPMENT.md)
+- [后端与 UE 联调入口](../../contracts/README.md) - 分工、世界状态、动作、日志、验收与待办
 - [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md) - UE5.9 工程、沙盒生成、自动化测试和截图
   - [UE 与后端协作契约](UNREAL_AUTOMATION.md#ue-与后端协作契约) - 世界快照、字段归属、请求追踪和联调验收
 - [UNREAL_AI_NATIVE_WORKFLOW.md](UNREAL_AI_NATIVE_WORKFLOW.md) - UE 客户端的架构边界、AI-Native 开发规范与资产路线
