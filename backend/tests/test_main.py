@@ -90,3 +90,8 @@ async def test_request_logging_middleware_reports_database_activity(client, monk
             "duration_seconds": pytest.approx(0, abs=1),
         }
     ]
+
+    await client.get("/api/runs/00000000-0000-0000-0000-000000000001")
+    assert http_observations[-1]["route"] == "/api/runs/{run_id}"
+    await client.get("/no-such-route")
+    assert http_observations[-1]["route"] == "unmatched"

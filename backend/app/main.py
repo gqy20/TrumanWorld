@@ -246,7 +246,10 @@ Prometheus 指标暴露，供监控系统抓取。
                 raise
             finally:
                 duration_ms = round((perf_counter() - started_at) * 1000, 2)
-                route = request.scope.get("route")
+                # FastAPI 0.141 keeps router prefixes on the matched context.
+                route = request.scope.get("fastapi", {}).get(
+                    "effective_route_context"
+                ) or request.scope.get("route")
                 route_name = getattr(route, "name", "unmatched")
                 route_template = getattr(route, "path_format", None) or getattr(
                     route, "path", "unmatched"
