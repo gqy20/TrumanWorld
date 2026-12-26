@@ -3,6 +3,7 @@
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from app.agent.outing_cost import repetition
 from app.agent.social_motives import maintenance
 from app.agent.social_policy import cooling_down, policy, trace
 from app.sim.social import work_message
@@ -77,6 +78,17 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
         )
         if bonus:
             trace("maintenance")
+        config = policy.get()
+        cost = config.repeat_weight if recent else 0
+        if config.decay:
+            cost = round(
+                repetition(world, peer, hours=repeat_hours.get(), follow_up=follow_up)
+                * config.repeat_weight
+                / 48
+            )
+        recent = cost > 0
+        if recent:
+            trace("repeat_discount")
         recently_talked = any(
             m.get("related_agent_id") == peer and m.get("event_type") in ("talk", "speech")
             for m in world.get("recent_memories", [])
@@ -91,7 +103,9 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
                     "belonging": social,
                     "maintenance": bonus,
                     "unfinished": 24 if follow_up else 0,
-                    "repeat": -18 if recent else (-6 if recently_talked and not follow_up else 0),
+                    "repeat": -round(3 * cost / 8)
+                    if recent
+                    else (-6 if recently_talked and not follow_up else 0),
                 },
             )
         )
@@ -105,7 +119,7 @@ def rank_goals(world: RuntimeWorldContext, peer: str, *, can_invite: bool) -> li
                         "trust": trust,
                         "belonging": social,
                         "maintenance": bonus,
-                        "repeat": -48 if recent else 0,
+                        "repeat": -cost,
                     },
                 )
             )
