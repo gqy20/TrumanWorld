@@ -61,7 +61,10 @@ def build():
     (root / "Director.cmd").write_text(
         '@call "%~dp0StartDemo.cmd" director\n', encoding="ascii"
     )
-    print(root / "StartDemo.cmd")
+    from stage_client import stage_client
+
+    stage_client(root)
+    print(root / "Launch.cmd")
 
 
 def launch(opts):
@@ -163,6 +166,7 @@ def run_game(opts, root, exe, user, run):
         args,
         markers,
         timeout=opts.duration + (opts.story or 0) + 180 if smoke else None,
+        cwd=root / "TrumanWorldUE",
         live=bridge,
         context={"simulation_run_id": bridge.run} if bridge else None,
     )
@@ -171,7 +175,7 @@ def run_game(opts, root, exe, user, run):
     return result
 
 
-def main():
+def parse_args(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("build")
@@ -211,10 +215,9 @@ def main():
     game.add_argument(
         "--duration", type=int, default=0, help="Offscreen Live seconds and exit"
     )
-    opts = parser.parse_args()
+    opts = parser.parse_args(args)
     if opts.action == "build":
-        build()
-        return
+        return opts
     if opts.hour is not None and not 0 <= opts.hour < 24:
         parser.error("--hour requires 0 <= hour < 24")
     if opts.view and (opts.director or opts.story):
@@ -237,7 +240,15 @@ def main():
         parser.error(
             "use --capture for a snapshot or --run-id ID --duration seconds for Live"
         )
-    launch(opts)
+    return opts
+
+
+def main():
+    opts = parse_args()
+    if opts.action == "build":
+        build()
+    else:
+        launch(opts)
 
 
 if __name__ == "__main__":

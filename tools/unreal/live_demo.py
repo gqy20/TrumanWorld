@@ -39,8 +39,11 @@ def verify_reconnect(trace):
     )
 
 
-async def run(folder, duration, check_reconnect=False):
-    sys.path.insert(0, str(ROOT / "backend"))
+async def run(folder, duration, check_reconnect=False, backend_root=ROOT / "backend"):
+    backend_root = backend_root.resolve()
+    if not (backend_root / "app/main.py").is_file():
+        raise ValueError(f"Missing backend app in {backend_root}")
+    sys.path.insert(0, str(backend_root))
     for key in list(os.environ):
         if key.startswith(("TRUMANWORLD_", "ANTHROPIC_", "OPENAI_")):
             del os.environ[key]
@@ -62,6 +65,9 @@ async def run(folder, duration, check_reconnect=False):
     )
     from app.infra.db import async_engine
     from app.main import app
+    if Path(sys.modules["app.main"].__file__).resolve() != backend_root / "app/main.py":
+        raise RuntimeError("Loaded a different backend worktree")
+    print(f"Live backend: {backend_root}", flush=True)
 
     if check_reconnect:
         # Only the isolated demo server is interrupted. The simulation continues.
@@ -135,6 +141,8 @@ async def run(folder, duration, check_reconnect=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend-root", type=Path, default=ROOT / "backend",
+                        help="Trusted backend directory in a parallel Git worktree")
     parser.add_argument(
         "--duration", type=int, default=0, help="Offscreen smoke test seconds"
     )
@@ -149,4 +157,4 @@ if __name__ == "__main__":
     if args.duration < 0:
         parser.error("duration cannot be negative")
     with TemporaryDirectory(prefix="TrumanWorld-") as tmp:
-        asyncio.run(run(Path(tmp).resolve(), args.duration, args.verify_reconnect))
+        asyncio.run(run(Path(tmp).resolve(), args.duration, args.verify_reconnect, args.backend_root))

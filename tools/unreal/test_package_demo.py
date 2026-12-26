@@ -66,12 +66,14 @@ class DemoTest(unittest.TestCase):
             patch.object(ue, "engine_root", return_value=self.root),
             patch.object(demo.snapshot, "project", return_value=scene),
             patch.object(demo.subprocess, "run") as uat,
+            patch("stage_client.stage_client") as stage,
         ):
             self.run_cli("build")
         self.assertIn("-clientconfig=Development", uat.call_args.args[0])
         self.assertIn("-map=/Engine/Maps/Entry", uat.call_args.args[0])
         self.assertEqual(demo.read(self.package / "scene.json"), scene)
         self.assertTrue((self.package / "StartDemo.cmd").is_file())
+        stage.assert_called_once_with(self.package)
 
     def test_launch_uses_fresh_writable_evidence(self):
         source = self.root / "scene.json"
@@ -88,6 +90,7 @@ class DemoTest(unittest.TestCase):
         )
         args = self.execute.call_args.args[1]
         self.assertIn("-TWSnapshot", args)
+        self.assertEqual(self.execute.call_args.kwargs["cwd"], self.package / "TrumanWorldUE")
         self.assertIn("-TWHour=18.5", args)
         self.assertIn("-TWDirector", args)
         self.assertIn(f"-UserDir={ue.RUN.parents[3]}", args)
