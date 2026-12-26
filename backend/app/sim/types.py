@@ -45,6 +45,7 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     self_mental_state: dict[str, Any]
     subject_alert_score: float
     world_role: str
+    current_tick: int
     tick_no: int
     tick_minutes: int
     world_time: str

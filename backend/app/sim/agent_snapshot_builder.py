@@ -71,6 +71,7 @@ async def build_agent_memory_cache(
             "summary": mem.summary,
             "tick_no": mem.tick_no,
             "memory_type": mem.memory_type,
+            "event_type": (mem.metadata_json or {}).get("event_type"),
             "memory_category": mem.memory_category,
             "importance": mem.importance,
             "event_importance": mem.event_importance,

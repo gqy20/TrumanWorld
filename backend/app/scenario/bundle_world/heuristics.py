@@ -9,6 +9,7 @@ from app.sim.types import RuntimeWorldContext
 _HELLO = "嗨，刚好碰到你，聊两句吧。"
 _QUESTION = "嗨，今天怎么样？"
 _INVITE = "挺好的。要不要去广场散散步？"
+_DECLINE = "这次我就不去了，改天再约吧。"
 _ACCEPT = "好啊，咱们在喷泉旁边碰头吧。"
 _FOUNTAIN = "你也到了。走，我们去看看喷泉。"
 _SPLASH = "水花飘过来了，咱们往后站一点。"
@@ -123,13 +124,26 @@ def build_bundle_world_decision(
         or location_hint
         or world.get("director_directives")
     )
+    conversation = world.get("conversation_state") or {}
+    relationship = world.get("nearby_relationship") or {}
+    trust = relationship.get("trust", 0.0)
+    if autonomous and nearby_agent_id:
+        if conversation.get("last_message_summary") == _DECLINE:
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+        if not conversation and any(
+            m.get("related_agent_id") == nearby_agent_id
+            and m.get("location_id") == current_location_id
+            and 0 <= world.get("current_tick", 0) - m.get("tick_no", -10) < 4
+            and m.get("event_type") in ("speech", "talk")
+            for m in world.get("recent_memories", [])
+        ):
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
     if autonomous:
         choice = _continue_day(world, nearby_agent_id)
         if choice:
             return choice
 
     if nearby_agent_id and (target_agent_id is None or target_agent_id == nearby_agent_id):
-        conversation = world.get("conversation_state") or {}
         if autonomous and conversation:
             last = conversation.get("last_message_summary")
             plaza = next(
@@ -142,19 +156,21 @@ def build_bundle_world_decision(
             )
             speaker = conversation.get("active_speaker_id")
             pair = len(conversation.get("participant_ids", ())) == 2
-            if pair and plaza and current_location_id != plaza and last == _ACCEPT:
+            available = plaza and plaza not in world.get("unavailable_location_ids", [])
+            if pair and available and current_location_id != plaza and last == _ACCEPT:
                 return RuntimeDecision(action_type="move", target_location_id=plaza)
             if speaker and speaker != nearby_agent_id:
                 return RuntimeDecision(action_type="rest")
             if plaza and current_location_id != plaza:
                 if last == _INVITE:
-                    message_hint = _ACCEPT
+                    message_hint = _ACCEPT if available and pair and trust >= 0.4 else _DECLINE
                 elif (
                     pair
                     and last in (_HELLO, _QUESTION)
-                    and world.get("current_location_type") == "home"
-                    and (world.get("nearby_relationship") or {}).get("relationship_level")
-                    in ("family", "close_friend")
+                    and available
+                    and trust >= 0.4
+                    and relationship.get("relationship_level")
+                    in ("family", "close_friend", "friend")
                 ):
                     message_hint = _INVITE
             elif plaza and current_location_id == plaza:

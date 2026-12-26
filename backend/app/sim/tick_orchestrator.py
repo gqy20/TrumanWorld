@@ -542,7 +542,7 @@ class TickOrchestrator:
 
     @staticmethod
     def _apply_pending_reply_bias(intent: ActionIntent, world_ctx: dict) -> ActionIntent:
-        if intent.action_type != "rest":
+        if intent.action_type != "rest" or intent.payload.get("intent_source") == "social_pause":
             return intent
 
         pending_reply = world_ctx.get("pending_reply")
