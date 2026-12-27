@@ -339,6 +339,38 @@ bool ASandboxGameMode::TownInteractionSlot(const FString &Id, FString &SlotName)
     return Key != nullptr;
 }
 
+void UResidentMotion::UseFacility(int32 Code, int32 Focus, const FString& Room, double Now)
+{
+    FacilityRoom=Room;
+    FacilitySlot.Reset();
+    FacilityClip=TEXT("use_object");
+    FacilityArrived=false;
+    FacilityUntil=Now+14.;
+    if (Code==92 || Code==91)
+    {
+        if (Code==92) FacilityClip=TEXT("sit");
+        if (Room==TEXT("Cafe"))
+        {
+            FacilitySlot=Focus==200 ? TEXT("chair") : TEXT("window");
+            if (Code==91) FacilityClip=TEXT("drink");
+        }
+        else if (Room==TEXT("Home") || Room==TEXT("Flat"))
+            FacilitySlot=Focus==202 ? TEXT("desk") : TEXT("sofa");
+        else
+            FacilitySlot=Focus==202 ? TEXT("desk") : TEXT("chair");
+    }
+    else if (Code==65 && (Room==TEXT("Office") || Room==TEXT("Flat")))
+        FacilitySlot=TEXT("desk");
+    else if (Code==93 && Room==TEXT("Cafe"))
+        FacilitySlot=TEXT("machine");
+    else if (Code==90 && Room==TEXT("Mall"))
+        FacilitySlot=TEXT("checkout");
+    else if ((Code==76 || Code==90) && Room==TEXT("Cafe"))
+        FacilitySlot=TEXT("queue");
+    if (!FacilitySlot.IsEmpty())
+        UE_LOG(LogTemp,Display,TEXT("TW_FACILITY_REQUEST code=%d slot=%s"),Code,*FacilitySlot);
+}
+
 bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
 {
     if (!TownInteractions)
@@ -349,6 +381,11 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
         return false;
     TArray<FStationRequest> Requests;
     const int32 Tick = Data->GetIntegerField(TEXT("tick"));
+    const TSharedPtr<FJsonObject>* Player=nullptr;
+    FString Controlled;
+    bool Entered=false;
+    if (Data->TryGetObjectField(TEXT("player"),Player) && (*Player)->TryGetBoolField(TEXT("entered"),Entered) && Entered)
+        (*Player)->TryGetStringField(TEXT("id"),Controlled);
     for (const auto &Value : Data->GetArrayField(TEXT("items")))
     {
         const auto Row = Value->AsObject();
@@ -373,9 +410,25 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
              (State.View == TEXT("Mall") && Interaction == TEXT("pay"))))
             Request.Action = TEXT("use_object");
         Request.Choices = PreferredStations(State.View, Resource, Request.Action, Interaction, Request.Priority);
+        bool HasCue=false;
+        if (Request.Id==Controlled && Request.Priority<3)
+        {
+            auto* Avatar=WorldAgents.FindRef(Request.Id).Get();
+            auto* Motion=Avatar ? Cast<UResidentMotion>(Avatar->GetSkeletalMeshComponent()->GetAnimInstance()) : nullptr;
+            if (Motion && Motion->FacilityRoom==State.View && State.Stations.Contains(Motion->FacilitySlot) &&
+                Motion->FacilityUntil>GetWorld()->GetTimeSeconds())
+            {
+                HasCue=true;
+                Request.Choices={Motion->FacilitySlot};
+                if (State.View==TEXT("Cafe") && IsChair(Motion->FacilitySlot))
+                    Request.Choices.Add(Motion->FacilitySlot==TEXT("window") ? TEXT("chair") : TEXT("window"));
+                Request.Action=Motion->FacilityClip;
+                Request.Priority=2;
+            }
+        }
         const FString Old = State.Assignments.FindRef(Request.Id);
         Request.Incumbent = Request.Choices.Contains(Old);
-        if (Request.Incumbent && Request.Action != TEXT("queue"))
+        if (!HasCue && Request.Incumbent && Request.Action != TEXT("queue"))
             Request.Choices.Swap(0, Request.Choices.Find(Old));
     }
     const auto Next = AssignStations(Requests, State.Stations);
@@ -475,6 +528,14 @@ void ASandboxGameMode::StepTownInteractions(float Delta)
             }
             Station.Occupied = true;
             UE_LOG(LogTemp, Display, TEXT("TW_OCCUPIED slot=%s agent=%s view=%s"), *Pair.Key, *Station.Agent, *TownInteractions->View);
+        }
+        if (!Motion->FacilityArrived && Motion->FacilityRoom==TownInteractions->View &&
+            Motion->FacilityUntil>GetWorld()->GetTimeSeconds() && Motion->FacilityClip==Station.Action &&
+            (Pair.Key==Motion->FacilitySlot || (IsChair(Pair.Key) && IsChair(Motion->FacilitySlot))))
+        {
+            Motion->FacilityArrived=true;
+            UE_LOG(LogTemp,Display,TEXT("TW_FACILITY_READY slot=%s agent=%s clip=%s seated=%d"),
+                   *Pair.Key,*Station.Agent,*Station.Action,Motion->Seated);
         }
         if (Pair.Key == TEXT("service"))
             Sender = Motion;
