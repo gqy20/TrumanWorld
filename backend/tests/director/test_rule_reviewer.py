@@ -46,6 +46,7 @@ async def test_director_rule_reviewer_parses_structured_decision(monkeypatch):
     ("content", "expected"),
     [
         ("not json", "fallback"),
+        ('{"decision":"approve"}', "invalid reason"),
         ('{"decision":"maybe"}', "invalid decision"),
     ],
 )
@@ -60,5 +61,11 @@ async def test_director_rule_reviewer_falls_back_on_invalid_response(
 
     result = await DirectorRuleReviewer(object()).review(_proposal())
 
-    assert result["decision"] == "approve"
+    assert result["decision"] == "reject"
     assert expected in result["reason"]
+
+
+@pytest.mark.asyncio
+async def test_unavailable_model_cannot_approve(monkeypatch):
+    monkeypatch.setattr(rule_reviewer, "build_langgraph_chat_model", lambda _: None)
+    assert (await DirectorRuleReviewer(object()).review(_proposal()))["decision"] == "reject"

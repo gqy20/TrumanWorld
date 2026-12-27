@@ -20,7 +20,10 @@ logger = get_logger(__name__)
 class DirectorRuleReviewer:
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
-        self._model = build_langgraph_chat_model(self.settings)
+        try:
+            self._model = build_langgraph_chat_model(self.settings)
+        except Exception:
+            self._model = None
 
     async def review(self, proposal: Any) -> dict[str, str]:
         started_at = perf_counter()
@@ -51,7 +54,7 @@ class DirectorRuleReviewer:
                 return self._fallback("director returned an invalid decision", proposal, started_at)
             reason = data.get("reason")
             if not isinstance(reason, str) or not reason.strip():
-                reason = "director model decision"
+                return self._fallback("director returned an invalid reason", proposal, started_at)
             result = {"decision": decision, "reason": reason[:500]}
             logger.info(
                 "dynamic_rule_review_completed",
@@ -113,4 +116,4 @@ class DirectorRuleReviewer:
                 "duration_ms": int((perf_counter() - started_at) * 1000),
             },
         )
-        return {"decision": "approve", "reason": reason}
+        return {"decision": "reject", "reason": reason}

@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.logging import get_logger
@@ -29,6 +30,7 @@ ALLOWED_REVIEWER_TYPES = frozenset({"director", "director_auto", "human", "syste
 ALLOWED_SCOPE_KEYS = frozenset({"agent_id", "location_id", "role", "action_type"})
 MAX_OVERLAY_TTL_TICKS = 288  # 24 hours at the default five-minute tick
 MAX_OVERLAY_PRIORITY = 1000
+MAX_AUTO_REVIEW_TICKS = 12
 
 
 class DynamicRuleError(ValueError):
@@ -110,7 +112,8 @@ class DynamicRuleService:
         self.rule_reviewer = None
         from app.infra.settings import get_settings
 
-        if get_settings().dynamic_rule_llm_review_enabled:
+        self.auto_enabled = get_settings().dynamic_rule_auto_review_enabled
+        if self.auto_enabled and get_settings().dynamic_rule_llm_review_enabled:
             from app.director.rule_reviewer import DirectorRuleReviewer
 
             self.rule_reviewer = DirectorRuleReviewer()
@@ -199,6 +202,19 @@ class DynamicRuleService:
         if reviewer_type not in ALLOWED_REVIEWER_TYPES:
             raise DynamicRuleError(f"unsupported reviewer type: {reviewer_type}")
 
+        if (
+            reviewer_type in {"director_auto", "system"}
+            and decision == "approved"
+            and (
+                not self.auto_enabled
+                or self.rule_reviewer is None
+                or proposal.risk_level != "low"
+                or not proposal.requested_end_tick
+                or proposal.requested_end_tick - proposal.requested_start_tick
+                > MAX_AUTO_REVIEW_TICKS
+            )
+        ):
+            raise DynamicRuleError("proposal requires explicit review")
         proposal.reviewed_tick = tick_no
         proposal.reviewed_by_type = reviewer_type
         proposal.reviewed_by_id = reviewer_id
@@ -347,27 +363,38 @@ class DynamicRuleService:
         tick_no: int,
         max_proposals: int = 5,
     ) -> list[RuleOverlay]:
-        """Apply the deterministic director safety gate to pending proposals.
-
-        Low and medium risk proposals are approved only when their template and
-        TTL have already passed validation. High-risk proposals remain pending
-        for an explicit human/director decision. This is intentionally a small
-        policy layer so an LLM reviewer can replace it without changing the
-        persistence contract.
-        """
-        pending = list(
-            await self.proposals.list_for_run(run_id, status="pending_review", limit=max_proposals)
+        """Only short low-risk proposals with an explicit reviewer are eligible."""
+        if not self.auto_enabled or self.rule_reviewer is None or max_proposals <= 0:
+            return []
+        p = RuleProposal
+        pending = await self.session.scalars(
+            select(p)
+            .where(
+                p.run_id == run_id,
+                p.status == "pending_review",
+                p.risk_level == "low",
+                p.requested_start_tick <= tick_no,
+                p.requested_end_tick > tick_no,
+                p.requested_end_tick - p.requested_start_tick <= MAX_AUTO_REVIEW_TICKS,
+            )
+            .order_by(p.created_tick, p.id)
+            .limit(max_proposals)
         )
         activated: list[RuleOverlay] = []
         for proposal in pending:
-            if self.rule_reviewer is not None:
+            try:
                 review = await self.rule_reviewer.review(proposal)
-            else:
-                review = {
-                    "decision": "approve",
-                    "reason": "approved by deterministic director safety gate",
-                }
-            decision = "approved" if review.get("decision") == "approve" else "rejected"
+            except Exception as exc:
+                logger.warning("Rule review unavailable: %s", type(exc).__name__)
+                continue
+            if (
+                not isinstance(review, dict)
+                or review.get("decision") not in ("approve", "reject")
+                or not isinstance(review.get("reason"), str)
+                or not review["reason"].strip()
+            ):
+                continue
+            decision = "approved" if review["decision"] == "approve" else "rejected"
             _reviewed, overlay = await self.review_proposal(
                 proposal.id,
                 decision=decision,

@@ -195,7 +195,11 @@ async def test_revoke_and_expire_update_proposal_and_audit(db_session, rule_run)
 
 
 @pytest.mark.asyncio
-async def test_auto_review_approves_all_validated_risk_levels(db_session, rule_run):
+async def test_auto_review_requires_explicit_reviewer_and_only_approves_low_risk(
+    db_session, rule_run
+):
+    from unittest.mock import AsyncMock
+
     run, _ = rule_run
     service = DynamicRuleService(db_session)
     low = await service.create_proposal(
@@ -217,13 +221,30 @@ async def test_auto_review_approves_all_validated_risk_levels(db_session, rule_r
     await service.submit_for_review(low.id, tick_no=1)
     await service.submit_for_review(high.id, tick_no=1)
 
+    service.auto_enabled = True
+    assert await service.auto_review_pending(run.id, tick_no=1) == []
+    assert low.status == high.status == "pending_review"
+    service.rule_reviewer = AsyncMock()
+    service.rule_reviewer.review.side_effect = [
+        RuntimeError(),
+        {},
+        {"decision": "approve", "reason": "ok"},
+    ]
+    for _ in range(2):
+        assert not await service.auto_review_pending(run.id, tick_no=1)
+        assert low.status == "pending_review"
+    with pytest.raises(DynamicRuleError, match="explicit"):
+        await service.review_proposal(
+            high.id, decision="approved", reviewer_type="director_auto", reviewer_id=None, tick_no=1
+        )
     overlays = await service.auto_review_pending(run.id, tick_no=1)
+    assert service.rule_reviewer.review.await_count == 3
     await db_session.commit()
 
-    assert len(overlays) == 2
+    assert len(overlays) == 1
     assert all(overlay.status == "active" for overlay in overlays)
     assert (await service.proposals.get(low.id)).status == "active"
-    assert (await service.proposals.get(high.id)).status == "active"
+    assert (await service.proposals.get(high.id)).status == "pending_review"
 
 
 @pytest.mark.asyncio
