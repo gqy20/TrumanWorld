@@ -13,12 +13,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogDirectorDesk, Log, All);
 void UDirectorDesk::NativeConstruct()
 {
     Super::NativeConstruct();
+    Showcase = FParse::Param(FCommandLine::Get(), TEXT("TWShowcase"));
     if (FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
     {
         MenuPage = 1;
         FFileHelper::LoadFileToStringArray(Saves, *(ASandboxGameMode::EvidenceDir() / TEXT("slots.txt")));
         MenuCheck = FParse::Param(FCommandLine::Get(), TEXT("TWMenuCheck"));
-        if (MenuCheck)
+        if (MenuCheck || Showcase)
             GetWorld()->GetTimerManager().SetTimer(DeskTimer, this, &UDirectorDesk::CheckMenu, 1.5f, true);
         return;
     }
@@ -181,7 +182,10 @@ void UDirectorDesk::PollDesk()
         }
         const FString File = ASandboxGameMode::EvidenceDir() / TEXT("receipt.txt");
         if (IFileManager::Get().FileExists(*File) && FFileHelper::LoadFileToString(MenuMessage, *File))
+        {
             IFileManager::Get().Delete(*File);
+            if (Switching && MenuMessage.Contains(TEXT("失败"))) Switching=false;
+        }
         return;
     }
     const FString Folder = ASandboxGameMode::EvidenceDir();

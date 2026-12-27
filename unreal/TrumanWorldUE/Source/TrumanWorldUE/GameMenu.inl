@@ -63,24 +63,52 @@ if (Role)
 {
     const bool Hero = Role==2;
     const float Mid = W*.5f;
-    Box(24,22,234,50,Ink);
-    Text(42,22,88,50,Hero ? TEXT("楚门") : Role==1 ? TEXT("观察者") : TEXT("导演"),Gold,15);
-    Text(131,22,116,50,D->LiveClock,Paper,12);
-    Button(W-146,24,120,40,TEXT("保存并返回"),EAction::Menu,false,60);
+    const auto* Site=Town->PublicPlaces.Find(HomeSite);
+    const auto* Place=Town->PublicPlaces.Find(SelectedId);
+    Box(22,20,250,54,Ink);
+    Box(36,33,4,28,Gold);
+    Text(52,21,79,52,D->LiveClock,Paper,17);
+    Text(136,22,126,50,Hero && Site ? Site->Name : TEXT("海滨小镇"),Muted,12);
+    Box(Mid-156,20,312,54,Ink);
+    for (int32 I=1; I<=3; ++I)
+        Button(Mid-148+(I-1)*100,28,96,38,I==1 ? TEXT("观察者") : I==2 ? TEXT("楚门") : TEXT("导演"),
+               EAction::Menu,Role==I,70+I);
+    Button(W-159,26,136,42,TEXT("保存并返回"),EAction::Menu,false,60);
     if (Role==1)
     {
         Box(Mid-212,H-74,424,48,Ink);
-        Text(Mid-207,H-74,414,48,TEXT("1 全岛    2 自由镜头    Tab 切换人物    8 自动跟拍"),White,12,true);
+        Text(Mid-207,H-74,414,48,Switching ? TEXT("切换身份…") : TEXT("1 全岛    2 自由镜头    Tab 切换人物    8 自动跟拍"),White,12,true);
         return Layer;
     }
-    const auto* Place = Town->PublicPlaces.Find(SelectedId);
-    Box(Mid-320,H-121,640,102,Ink);
-    Text(Mid-298,H-115,596,32,MenuMessage.IsEmpty() ? TEXT("选择地点后提交行动") : MenuMessage,Muted,12);
-    Button(Mid-300,H-76,40,40,TEXT("<"),EAction::Menu,false,61);
-    Text(Mid-257,H-76,150,40,Place ? Place->Name : TEXT("选择地点"),Paper,14,true);
-    Button(Mid-104,H-76,40,40,TEXT(">"),EAction::Menu,false,62);
-    Button(Mid-44,H-76,112,40,Hero ? TEXT("前往") : TEXT("停业 3 步"),EAction::Menu,true,63);
-    Button(Mid+78,H-76,112,40,Hero ? TEXT("休息") : TEXT("断电 3 步"),EAction::Menu,false,64);
-    Button(Mid+200,H-76,100,40,Hero ? TEXT("工作") : TEXT("全岛"),EAction::Menu,false,65);
+    if (Hero)
+    {
+        const auto* Near=Town->PublicPlaces.Find(NearbySite);
+        Box(22,84,250,43,Ink);
+        Text(37,84,225,43,TEXT("WASD 步行   /   右键环视"),Paper,12);
+        Box(W-325,84,302,158,Ink);
+        Text(W-305,94,265,32,FString::Printf(TEXT("调查笔记     /     %02d"),ClueCount),Gold,13);
+        Text(W-305,130,265,29,ClueTitle.IsEmpty() ? TEXT("留意身边的异常") : ClueTitle,White,15);
+        Text(W-305,164,265,31,ClueDetail.IsEmpty() ? TEXT("按 E 调查当前地点") : ClueDetail,Muted,12);
+        Text(W-305,201,265,30,Finding.IsEmpty() ? TEXT("询问在场居民，核对线索") : Finding,Mint,12);
+        Box(Mid-208,H-163,416,54,Ink);
+        Button(Mid-198,H-155,175,38,TEXT("E    现场调查"),EAction::Menu,true,66);
+        Button(Mid-13,H-155,211,38,Witness.IsEmpty() ? TEXT("暂无问话对象") : TEXT("F    询问 ")+WitnessName,EAction::Menu,false,67);
+        if (Near && NearbySite!=HomeSite)
+            Button(22,137,250,42,TEXT("到访  ·  ")+Near->Name,EAction::Menu,true,68);
+    }
+    else if (Place)
+    {
+        Box(W-298,85,275,94,Ink);
+        Text(W-280,95,240,30,Place->Name,Gold,14);
+        Text(W-280,130,240,32,Place->bPowerOutage ? TEXT("供电中断") : Place->bClosed ? TEXT("暂停开放") : TEXT("正常运行"),Paper,13);
+    }
+    Box(Mid-325,H-105,650,91,Ink);
+    Text(Mid-302,H-101,604,30,MenuMessage.IsEmpty() ? (Hero ? TEXT("选择目的地，或在附近步行探索") : TEXT("选定地点后，干预将在世界推进时生效")) : MenuMessage,Muted,12);
+    Button(Mid-305,H-66,40,38,TEXT("<"),EAction::Menu,false,61);
+    Text(Mid-260,H-66,150,38,Place ? Place->Name : TEXT("选择地点"),Paper,14,true);
+    Button(Mid-104,H-66,40,38,TEXT(">"),EAction::Menu,false,62);
+    Button(Mid-44,H-66,112,38,Hero ? TEXT("前往") : TEXT("停业 3 步"),EAction::Menu,!Hero,63);
+    Button(Mid+78,H-66,112,38,Hero ? TEXT("休息") : TEXT("断电 3 步"),EAction::Menu,false,64);
+    Button(Mid+200,H-66,100,38,Hero ? TEXT("工作") : TEXT("全岛"),EAction::Menu,false,65);
     return Layer;
 }

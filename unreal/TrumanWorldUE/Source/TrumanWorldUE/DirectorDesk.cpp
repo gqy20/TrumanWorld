@@ -622,6 +622,11 @@ FReply UDirectorDesk::NativeOnMouseMove(const FGeometry &G, const FPointerEvent 
     if (Drag.IsValid() && !Delta.IsNearlyZero() && D && D->Camera.IsValid() && D->Town.IsValid() &&
         D->Town->ActiveInterior().IsEmpty())
     {
+        if (Role == 2)
+        {
+            WalkYaw += Delta.X * .24;
+            return FReply::Handled();
+        }
         if (D->Mode != 2)
             D->SelectMode(2);
         auto Turn = D->Camera->GetActorRotation();

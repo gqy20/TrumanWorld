@@ -5,13 +5,22 @@
 #include "ResidentBubbleMotion.h"
 #include "DirectorDesk.generated.h"
 
+class FJsonObject;
+
 UCLASS()
 class UDirectorDesk : public UUserWidget
 {
     GENERATED_BODY()
 
     int32 MenuPage = 0, Population = 6, Slot = -1, Role = 0;
-    FString MenuMessage;
+    friend class ATownDirector;
+    FString MenuMessage, HomeSite, Witness, WitnessName, Finding, ClueTitle, ClueDetail, NearbySite;
+    bool Switching = false, Steering = false, Showcase = false, PendingInput = false;
+    double ShowStart = -1, WalkYaw = 0;
+    int32 ShowTick = -1, ClueCount = 0;
+    void ApplyPlayerFrame(class ATownDirector& D, const FJsonObject& Scene);
+    void PlayerStep(class ATownDirector& D);
+    void ShowStep(class ATownDirector& D, double Seconds);
     TArray<FString> Saves;
     bool MenuCheck = false;
     void MenuInput(int32 Index);

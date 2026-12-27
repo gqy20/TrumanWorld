@@ -180,17 +180,17 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     int32 PlayRole = 0;
     FParse::Value(FCommandLine::Get(), TEXT("TWPlayRole="), PlayRole);
     if (PlayRole == 2) Mode = 3;
-    if (PlayRole != 2 && !FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
+    if (!FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
     {
         int32 LensIndex = 0;
         for (const FKey &Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four,
                                  EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight})
         {
             ++LensIndex;
-            Bind(Key, [this,LensIndex] { SelectMode(LensIndex); });
+            Bind(Key, [this,LensIndex] { if (!Desk || Desk->Role!=2) SelectMode(LensIndex); });
         }
         Bind(EKeys::Tab, [this] {
-            if (CastList.IsEmpty())
+            if (CastList.IsEmpty() || (Desk && Desk->Role==2))
                 return;
             Selected = (Selected + 1) % CastList.Num();
             if (Desk)
@@ -202,6 +202,11 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
             if (Desk)
                 Desk->SetVisibility(HideOverlay ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
         });
+    }
+    if (PlayRole)
+    {
+        Bind(EKeys::E, [this] { if (Desk && Desk->Role==2) Desk->MenuInput(66); });
+        Bind(EKeys::F, [this] { if (Desk && Desk->Role==2) Desk->MenuInput(67); });
     }
     Bind(EKeys::SpaceBar, [this] {
         if (Script)
@@ -412,6 +417,7 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
     LiveBeat = Beat;
     Peer = Shot.Peer;
     Selected = FMath::Max(0, CastList.IndexOfByPredicate([&](const FResident &R) { return R.Id == Focus; }));
+    if (Desk && Desk->Role) Desk->ApplyPlayerFrame(*this, *Scene);
 }
 
 FString ATownDirector::FollowedResident(const TSharedPtr<FJsonObject> &Scene) const
@@ -727,6 +733,7 @@ void ATownDirector::Advance()
             }
         }
     }
+    if (Desk && Desk->Role && !Desk->MenuPage) Desk->PlayerStep(*this);
     if (!(Script && Paused && InPassage))
         Frame();
     if (Script && !Paused && Cue >= 0 && ActorAt(HeroIndex))
@@ -888,6 +895,12 @@ void ATownDirector::Frame()
         Aim = {80,0,0};
         Eye = FRotator(0,Script ? 10 * FMath::Sin(Seconds*.07f) : 0,0).RotateVector({-2420,0,3550});
         Fov = 90;
+    }
+    else if (Desk && Desk->Role==2 && Lens==3)
+    {
+        Aim.Z += 12;
+        Eye = Aim + FRotator(0,Desk->WalkYaw,0).RotateVector(FVector(-438,0,225));
+        Fov = 62;
     }
     else if (Lens == 4)
     {

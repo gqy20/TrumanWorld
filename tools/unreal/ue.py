@@ -736,6 +736,9 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             if set(sample["clips"]) != set(characters["alice"]["clips"]):
                 raise ValueError("Alice C 动作清单不匹配")
             characters["alice"] = sample
+    showcase = getattr(opts,"showcase",False)
+    if showcase:
+        args.extend(["-TWShowcase", "-TWRecordHUD", "-RenderOffscreen", "-ForceRes", "-ExecCmds=t.MaxFPS 30"])
     if name == "live":
         assets = [
             json.loads(path.read_text(encoding="utf-8"))
@@ -753,8 +756,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 "/Engine/Maps/Entry",
                 "-game",
                 "-windowed",
-                "-ResX=960",
-                "-ResY=540",
+                "-ResX=1280" if showcase else "-ResX=960",
+                "-ResY=720" if showcase else "-ResY=540",
                 "-TWLive",
                 f"-TWEvidence={RUN.name}",
             ]
@@ -773,7 +776,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             name,
             args,
             markers,
-            timeout=opts.duration + 150 if opts.duration else None,
+            timeout=300 if showcase else opts.duration + 150 if opts.duration else None,
             context=dict(
                 simulation_run_id=bridge.run,
                 map_id=bridge.last["map_id"],
@@ -911,7 +914,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append(
             f"TW_SNAPSHOT_READY tick={scene['tick']} agents={agents} places={places} roads={len(scene['roads'])}"
         )
-    args.extend([level, "-game", "-windowed", "-ResX=960", "-ResY=540", "-ForceRes"])
+    args.extend([level, "-game", "-windowed", "-ResX=1280" if showcase else "-ResX=960", "-ResY=720" if showcase else "-ResY=540", "-ForceRes"])
     if name == "test":
         args.extend(
             [
@@ -935,7 +938,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         if opts.check:
             args.extend(["-TWMenuCheck", "-RenderOffscreen"])
             markers.append("TW_MENU_OK")
-        return execute(name, args, markers, timeout=300 if opts.check else None, context=context)
+        return execute(name, args, markers, timeout=300 if opts.check or showcase else None, context=context)
     if name == "snapshot" and getattr(opts, "director_check", False):
         args.extend(["-TWDirector", "-TWDeskCheck", "-RenderOffscreen", f"-TWEvidence={RUN.name}"])
         markers.extend(["TW_DESK_READY", "TW_DESK_CHECK_OK"])

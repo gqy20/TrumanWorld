@@ -41,7 +41,12 @@ void UDirectorDesk::MenuInput(int32 Index)
     else if (Index>=41 && Index<=43) Role=Index-40;
     else if (Index>=50 && Index<=52) Slot=Slot/3*3+Index-50;
     else if (Index==53 || Index==54) Slot=Slot/3*3+(Index==53 ? -3 : 3);
-    else if (Index>=61 && Index<=65)
+    else if (Index==68 && !NearbySite.IsEmpty())
+    {
+        SelectedId=NearbySite;
+        MenuInput(63);
+    }
+    else if ((Index>=61 && Index<=67) || (Index>=71 && Index<=73))
     {
         TArray<FString> Keys;
         D->Town->PublicPlaces.GetKeys(Keys);
@@ -52,18 +57,40 @@ void UDirectorDesk::MenuInput(int32 Index)
             const int32 Current = Keys.IndexOfByKey(SelectedId);
             SelectedId = Keys[(Keys.Num()+Current+(Index==61 ? -1 : 1))%Keys.Num()];
         }
+        else if (Switching || (Index>=71 && Role==Index-70)) return;
+        else if (Index<70 && Role==2 && PendingInput) MenuMessage=TEXT("本步行动已提交");
+        else if (Index==67 && Witness.IsEmpty()) MenuMessage=TEXT("附近暂时没有可以询问的居民");
         else if (Role==3 && Index==65) D->SelectMode(1);
-        else if ((Role==3 || Index==63) && !Keys.Contains(SelectedId)) MenuMessage=TEXT("请先选择地点");
+        else if (Index<70 && (Role==3 || Index==63) && !Keys.Contains(SelectedId)) MenuMessage=TEXT("请先选择地点");
         else if (D->Town->bLiveStale || IFileManager::Get().FileExists(*(Dir / TEXT("action.txt"))))
             MenuMessage=TEXT("等待世界同步");
-        else if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),D->Town->LiveTick,Index,*SelectedId)))
-            MenuMessage=TEXT("正在提交…");
+        else
+        {
+            const FString Target = Index==67 ? Witness : (Index>=70 || Index==66) ? FString() : SelectedId;
+            if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),D->Town->LiveTick,Index,*Target)))
+            {
+                Switching = Index>=70;
+                MenuMessage=Switching ? TEXT("切换身份…") : TEXT("正在提交…");
+            }
+        }
     }
 }
 
 void UDirectorDesk::CheckMenu()
 {
     if (FScreenshotRequest::IsScreenshotRequested() || GetWorld()->GetTimeSeconds()<5.f) return;
+    if (Showcase)
+    {
+        switch (CheckStage++)
+        {
+        case 0: MenuInput(1); break;
+        case 1: MenuInput(30); break;
+        case 2: MenuInput(5); break;
+        case 3: MenuInput(43); break;
+        case 5: MenuInput(5); break;
+        }
+        return;
+    }
     const TCHAR* Names[] = {TEXT("Title"), TEXT("Population"), TEXT("Roles"), TEXT("Continue")};
     if (CheckStage==1) {MenuInput(1); MenuInput(30);}
     if (CheckStage==2) {MenuInput(5); MenuInput(42);}
