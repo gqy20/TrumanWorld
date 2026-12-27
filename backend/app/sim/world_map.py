@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from app.sim.movement import AgentMovementState
 
 ROAD_STEP_DISTANCE = 0.5
+SIDE_ACCESS_CM = 50
 
 
 class MappableLocation(Protocol):
@@ -183,7 +184,10 @@ def build_authoritative_world_map(
         entrances[location.id] = manifest_location.entrance_node_id
     # Extra approach distance on occupied frontages. Keep node IDs stable for ongoing journeys.
     detours = {
-        entrances[p["location_id"]]: p["depth"] / 100
+        entrances[p["location_id"]]: max(
+            0, p["depth"] - (SIDE_ACCESS_CM if p.get("site") == 1 else 0)
+        )
+        / 100
         for p in (town or {}).get("projects", [])
         if p["location_id"] in entrances
         and p["status"] in ("building", "active")

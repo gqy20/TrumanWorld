@@ -7,6 +7,7 @@ from app.sim.economic_state_service import (
     agent_account,
 )
 from app.sim.town_civic import cafe_closed
+from app.sim.world_map import SIDE_ACCESS_CM
 
 
 @dataclass(frozen=True)
@@ -30,14 +31,52 @@ LOTS = {
 CLOSED = {"removed", "rejected"}
 
 
+def footprint(key, site, width):
+    lot = LOTS[key]
+    return dict(
+        site=site,
+        x=lot.x + (100 if site and key != "square" else 0),
+        y=lot.y - (100 if site and key == "square" else 0),
+        width=width,
+        clearance=lot.frontage - width + (SIDE_ACCESS_CM if site and lot.seats else 0),
+    )
+
+
+def advice(ctx, key, actions):
+    """Only accept public suggestions. The engine owns coordinates, money and votes."""
+    proposals = ctx.state.get("space_advice")
+    row = proposals.get(key) if isinstance(proposals, dict) else None
+    if not isinstance(row, dict) or row.get("source") != "llm":
+        return None
+    site = row.get("site")
+    reason = row.get("decision")
+    action = row.get("action", "propose")
+    if (
+        type(site) is not int
+        or site not in (0, 1)
+        or not isinstance(reason, str)
+        or not reason.strip()
+        or len(reason) > 120
+        or not reason.isprintable()
+        or action not in actions
+    ):
+        return None
+    proposals.pop(key)
+    return site, reason.strip(), action
+
+
 def placement_error(plan, projects):
     lot = LOTS[plan["id"]]
     x, y, w, d = (plan[k] for k in ("x", "y", "width", "depth"))
     if any(type(n) is not int or n % 25 for n in (x, y, w, d)) or w < lot.width or d != lot.depth:
         return "尺寸或网格不符"
-    if abs(x - lot.x) * 2 + w > lot.width + 50 or abs(y - lot.y) > 25:
+    site = plan.get("site", 0)
+    if type(site) is not int or site not in (0, 1):
         return "超出许可地块"
-    if lot.frontage - w < 150:
+    allowed = footprint(plan["id"], site, w)
+    if x != allowed["x"] or y != allowed["y"] or w > lot.width + 50:
+        return "超出许可地块"
+    if allowed["clearance"] < 150:
         return "通道不足 1.5 米"
     for other in projects:
         if other is plan or other["status"] in CLOSED:
@@ -50,14 +89,14 @@ def placement_error(plan, projects):
     return ""
 
 
-def change(ctx, p, state, reason):
+def change(ctx, p, state, reason, *, action=None, actor=None):
     p.update(status=state, reason=reason, changed=ctx.tick)
     ctx.emit(
         "town_project",
         project_id=p["id"],
-        actor=p["proposer_id"],
+        actor=actor or p["proposer_id"],
         location=p["location_id"],
-        action=state,
+        action=action or state,
         amount=p["paid"],
         target=p.get("worker_id") or None,
     )
@@ -81,18 +120,25 @@ def propose(ctx, key, place, person):
         raise ValueError("Not employed at this cafe")
     if key == "square" and ctx.world.locations[place].location_type != "plaza":
         raise ValueError("Not public square")
-    width = lot.width + (50 if key == "terrace" else 0)
+    suggestion = advice(ctx, key, ("propose",))
+    visitors = [k for k in present(ctx, place) if ctx.world.agents[k].workplace_id != place]
+    busy = len(visitors) > (lot.seats or 1)
+    site = suggestion[0] if suggestion else int(busy)
+    width = lot.width + (50 if key == "terrace" and not site else 0)
     p = dict(
         id=key,
         name=lot.title,
         location_id=place,
         rights=lot.rights,
         proposer_id=person,
-        x=lot.x,
-        y=lot.y,
-        width=width,
+        **footprint(key, site, width),
         depth=lot.depth,
-        clearance=lot.frontage - width,
+        decision=suggestion[1]
+        if suggestion
+        else ("人多，选侧位避让" if busy else "选近位，方便使用"),
+        source="llm" if suggestion else "heuristic",
+        complaints=0,
+        moves=0,
         cost=lot.cost,
         paid=0,
         labor=0,
@@ -106,6 +152,11 @@ def propose(ctx, key, place, person):
         abstain=0,
         worker_id="",
     )
+    # Check the final footprint before reserving a lot. The initial wide proposal still needs review.
+    if placement_error(dict(p, width=lot.width), projects):
+        alternate = footprint(key, 1 - site, lot.width)
+        if not placement_error({**p, **alternate}, projects):
+            p.update(**alternate, decision="原址有占用，改选空位", source="heuristic")
     projects.append(p)
     change(
         ctx,
@@ -245,12 +296,80 @@ def discover(ctx):
                 propose(ctx, "yard", site.id, sorted(owners)[0])
 
 
+def review_complaint(ctx, p, complainant):
+    """Re-use the paid furniture. A new permit cannot be created by a model reply."""
+    key = p["id"]
+    others = [other for other in ctx.state["projects"] if other is not p]
+    suggestion = advice(ctx, key, ("move", "remove", "keep"))
+    site, reason, action = suggestion or (1, "侧移设施，腾出等候空间", "move")
+    candidate = footprint(key, site, LOTS[key].width)
+    if action == "move" and (
+        candidate["clearance"] <= p["clearance"] or placement_error({**p, **candidate}, others)
+    ):
+        suggestion = None
+        action = "keep"
+    if action == "keep" and not suggestion:
+        reason = "无更宽的可用位置，轮换座位"
+    p.update(positions=[], support=0, oppose=0, abstain=0)
+    for person, resident in ctx.residents.items():
+        if action == "remove":
+            agree = resident["arrears"] > 0 or person == complainant
+            why = "整改负担过重" if agree else "仍需保留座位"
+        elif action == "move":
+            agree = not resident["arrears"] or person == complainant
+            why = "移位让出通道" if agree else "优先处理欠薪"
+        else:
+            agree = person != complainant
+            why = "轮换座位" if agree else "希望改善通行"
+        stance = "support" if agree else "oppose"
+        p[stance] += 1
+        p["positions"].append(dict(id=person, stance=stance, reason=why))
+    p.update(decision=reason, source="llm" if suggestion else "heuristic")
+    if p["support"] * 2 <= len(ctx.residents):
+        change(ctx, p, "active", "整改未过半，原址轮换座位", action="retained")
+    elif action == "remove":
+        p["users"] = []
+        change(ctx, p, "removed", "投诉后表决撤除设施")
+    elif action == "move":
+        p.update(**candidate, moves=p.get("moves", 0) + 1)
+        change(ctx, p, "active", "复议通过，移至侧位并轮换座位", action="moved")
+    else:
+        change(ctx, p, "active", "复议通过，原址轮换座位", action="retained")
+
+
 def allocate(ctx, p):
+    if not p["seats"]:
+        return
+    if p.get("_wait_tick") == ctx.tick:
+        return
+    claimant = p.pop("_petition", None)
+    if claimant:
+        review_complaint(ctx, p, claimant)
+        if p["status"] == "removed":
+            return
     people = present(ctx, p["location_id"])
     eligible = [k for k in people if ctx.world.agents[k].workplace_id != p["location_id"]]
     previous = p["users"]
-    p["users"] = sorted(eligible, key=lambda k: k not in previous)[: p["seats"]]
+    waiting = p.get("_waiting", [])
+    # After a complaint, give waiting residents priority without counting continuing occupants twice.
+    priority = waiting if p.get("complaints") else previous
+    order = [k for k in priority if k in eligible] + [k for k in eligible if k not in priority]
+    p["users"] = order[: p["seats"]]
     p["visits"] += len(set(p["users"]) - set(previous))
+    denied = order[p["seats"] :]
+    p["_waiting"] = denied
+    if not denied:
+        p.pop("_crowded", None)
+    elif not p.get("_crowded"):
+        repeated = next((k for k in denied if k in waiting), None)
+        if repeated:
+            p["_petition"] = repeated
+            p["_crowded"] = True
+            p["complaints"] = p.get("complaints", 0) + 1
+            change(
+                ctx, p, "active", "连续等候无座，申请调整布局", action="complaint", actor=repeated
+            )
+    p["_wait_tick"] = ctx.tick
 
 
 async def advance(ctx):
@@ -266,8 +385,8 @@ async def advance(ctx):
             error = placement_error(p, projects)
             if p["id"] != "yard":
                 ballot(ctx, p)
-            if cafe and status == "proposed" and error:
-                p.update(width=LOTS["terrace"].width, clearance=175)
+            if cafe and status == "proposed" and error == "通道不足 1.5 米":
+                p.update(**footprint("terrace", p.get("site", 0), LOTS["terrace"].width))
                 change(ctx, p, "revised", "缩减占地，保留 1.75 米通道")
             elif error or (p["positions"] and p["support"] * 2 <= len(ctx.residents)):
                 change(ctx, p, "rejected", error or "未获全体居民过半支持")
@@ -317,6 +436,8 @@ async def advance(ctx):
                 )
                 if closed and p["status"] == "active":
                     p["users"] = []
+                    p.pop("_waiting", None)
+                    p.pop("_crowded", None)
                     change(ctx, p, "stored", "闭店收起，次日复用")
                 elif not closed and p["status"] == "stored":
                     change(ctx, p, "active", "营业恢复，重新摆放")
