@@ -7,8 +7,8 @@
 开发机需要 UE 5.9、已生成的小镇及 Studio 角色资产。编译后双击 [PlayTown.cmd](../../tools/unreal/PlayTown.cmd) 启动，也可以在仓库根目录执行：
 
 ```powershell
-uv run --project backend --frozen python tools/unreal/ue.py build
-uv run --project backend --frozen python tools/unreal/play.py
+make ue-build
+make ue-play
 ```
 
 新建世界可选 6、12、30 人。继续游戏从本机存档选择世界，再选身份。进入小镇和返回菜单时会重启 UE 游戏进程，启动终端需保持打开。UE 确认首帧后开始推进。每步写入 `unreal/TrumanWorldUE/Saved/LocalWorlds/live.sqlite`，清理 Saved 前先关闭游戏并备份 LocalWorlds。
@@ -21,7 +21,9 @@ uv run --project backend --frozen python tools/unreal/play.py
 
 点击顶部身份按钮可在同一局切换。楚门步行只改变本地位置，靠近地点点击“到访”或选择“前往”后，以世界推进结果确认抵达。调查笔记只对楚门可见，居民可能拒绝透露消息。切换身份会取消尚未执行的行动。
 
-自动演示使用临时存档。按[录制说明](UE_HUD_RECORDING.md)设置 `TW_FFMPEG` 后运行 `tools\unreal\PlayTown.cmd --check showcase`。菜单和小镇各输出一个运行目录，录像文件均为 `HUD.mp4`。
+`make ue-play POPULATION=30 ROLE=director` 直接新建本地存档。人数可选 6、12、30，身份为 observer、truman 或 director。
+
+`make ue-showcase` 使用临时存档，包含增量构建、菜单、30 人世界和[录制验收](UE_HUD_RECORDING.md)。两段原片各自保留，成片在第二个运行目录的 `Showcase.mp4`。
 
 点击“保存并返回”后，宿主暂停世界并释放身份。已排队但未执行的行动会随释放失效。异常断开时，角色租约在最后一次续期 60 秒后过期。单机宿主可重新选择身份，存档由同一个人管理。
 
@@ -118,11 +120,9 @@ function Invoke-TownTool {
     if ($LASTEXITCODE) { throw "执行失败 $args" }
 }
 git lfs pull
-uv sync --project backend
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend assets:world
-Invoke-TownTool tools/unreal/ue.py doctor
-Invoke-TownTool tools/unreal/ue.py build
+make install
+make assets-world
+make ue-build
 Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/demo" --demo --plan
 ```
 
@@ -155,7 +155,7 @@ $result = @(Invoke-TownTool tools/unreal/ue.py lod --folder "$out/HarborCafe")
 $lod = ($result[0] | ConvertFrom-Json).run
 if (-not $lod) { throw '未取得咖啡馆 LOD 运行 ID' }
 Copy-Item -LiteralPath "$out/runs/$lod/ue-lods.json" -Destination "$out/CafeProps.json" -ErrorAction Stop
-Invoke-TownTool tools/unreal/ue.py import
+make ue-import
 ```
 
 已有成功的 `lod` 运行及其 UE 资产时，可直接使用该运行 ID 复制清单。完整导入先生成基础场景，然后合并咖啡馆道具、分批导入 Demo，最终更新 `$out/models.json`。每批最多 4 件，独立启动 UE，避免纹理在同一进程中累积。
@@ -164,7 +164,7 @@ Invoke-TownTool tools/unreal/ue.py import
 
 ```powershell
 Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/demo" --demo --names A01 D01
-Invoke-TownTool tools/unreal/ue.py import --demo-only --names A01 D01
+make ue-import UE_ARGS="--demo-only --names A01 D01"
 ```
 
 增量导入会核对原件、三档哈希、面数、UE 文件与 `$out/Demo/ue-lods.json`。同一工程请串行运行导入。临时缺少模型时部分装饰会省略或使用基础几何体，成功出图不能证明全部 60 项已到货。
@@ -172,7 +172,7 @@ Invoke-TownTool tools/unreal/ue.py import --demo-only --names A01 D01
 ### 4. 重建六名居民和动作
 
 ```powershell
-Invoke-TownTool tools/unreal/ue.py characters
+make ue-characters
 $folders = @("$out/Alice-C")
 foreach ($id in 'bob','neighbor','friend','spouse','truman') {
     $folders += "$out/StudioCast/$id"
@@ -193,7 +193,7 @@ foreach ($mode in '-TWAliceSample','-TWStudioCast') {
 
 ```powershell
 foreach ($view in 'Island','Garden','Lane','Coast','Pier','Home','Flat','Cafe','Office','Clinic','Mall') {
-    Invoke-TownTool tools/unreal/ue.py snapshot --studio-cast --town-view $view
+    make ue-snapshot VIEW=$view
 }
 Invoke-TownTool tools/unreal/town_benchmark.py --view Island
 ```
@@ -203,7 +203,7 @@ Invoke-TownTool tools/unreal/town_benchmark.py --view Island
 开发时可用一份新的全镇投影直接播放，无需等待打包。不要把截图命令用的 `-TWCapture` 带入播放进程。
 
 ```powershell
-$result = @(Invoke-TownTool tools/unreal/ue.py snapshot --studio-cast)
+$result = @(make -s ue-snapshot)
 $shot = ($result[0] | ConvertFrom-Json).run
 & $editor "$u/TrumanWorldUE.uproject" /Engine/Maps/Entry -game -windowed -TWSnapshot "-TWEvidence=$shot" -TWDemo -TWDemoSeconds=60 -TWDemoExit
 ```
@@ -212,7 +212,7 @@ $shot = ($result[0] | ConvertFrom-Json).run
 
 ### 6. 连接 Live 并核对干预反馈
 
-先执行 `Invoke-TownTool tools/unreal/ue.py build`。该命令编译编辑器，并通过 `resident_tree.py` 生成 `/Game/Generated/Automation/ST_Resident`。这个资源和其他生成资产一起打包。出现 `reason=state_tree` 时检查 `resident-tree.log` 和 `TW_RESIDENT_TREE_READY`，重新生成后再打包。
+先执行 `make ue-build`。该命令编译编辑器，并通过 `resident_tree.py` 生成 `/Game/Generated/Automation/ST_Resident`。这个资源和其他生成资产一起打包。出现 `reason=state_tree` 时检查 `resident-tree.log` 和 `TW_RESIDENT_TREE_READY`，重新生成后再打包。
 
 本地自主演示每 7 秒推进一个时步。数字键 3、4、5、8 可跟随居民进出建筑。切镜不再要求其他居民先离场。后台房间隐藏画面并关闭灯光和碰撞，仍执行动作和交互。手动观察时可使用 `--view Clinic` 或 `--view Mall` 固定机位。
 
@@ -242,7 +242,7 @@ Live 加 `--director` 默认自动选镜。咖啡馆停电或关店优先切到�
 ### 7. 打包并验收
 
 ```powershell
-Invoke-TownTool tools/unreal/package_demo.py build
+make ue-package
 Invoke-TownTool tools/unreal/package_demo.py launch --capture
 Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 ```
@@ -333,8 +333,7 @@ Web 导演控制台从「世界信息」进入「小镇社会」。界面展示�
 **长时联调**　在仓库根目录执行以下命令，使用当前代码的 FastAPI、临时 SQLite、`narrative_world` 与启发式居民，不读取开发库或调用付费模型。记录终端输出的运行目录，替换下方示例路径。
 
 ```powershell
-. ./scripts/dev-env.ps1
-uv run --project backend --frozen python tools/unreal/live_demo.py --duration 3610 --verify-reconnect
+make ue-live UE_ARGS="--duration 3610 --verify-reconnect"
 $run = 'build/automation/TrumanWorldUE/Saved/Automation/runs/<运行目录名>'
 uv run --project backend --frozen python tools/unreal/soak_check.py $run --min-seconds 3600 --verify-reconnect
 uv run --project backend --frozen python tools/unreal/resident_check.py $run
@@ -365,7 +364,7 @@ P3.6 本机复测使用 RTX 4060 Laptop、D3D12 SM5、Win64 Development。旧运
 修改过着色器设置后必须重新执行完整的 `build`。构建成功后在仓库根目录执行以下命令。
 
 ```powershell
-uv run --project backend --frozen python tools/unreal/package_demo.py release
+make ue-release
 uv run --project backend --frozen python tools/unreal/director_benchmark.py --runs 3 --view Office
 uv run --project backend --frozen python tools/unreal/director_benchmark.py --runs 3 --view Island
 ```
@@ -396,7 +395,7 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 在临时库执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 50 --verify-controls`，检查临时关店、暂停、撤销、单步、两倍速继续与时间线，成功标记为 `TW_CONTROL_CHECK_OK`。查看运行目录的 `Closed.png`、`History.png`、`Stepped.png` 和 `Timeline.png`。
 
-在仓库根目录用 `uv run --project backend --frozen python tools/unreal/ue.py snapshot --studio-cast --director-check` 进行编辑器离屏检查。模拟 UMG 鼠标输入，核对跟随、咖啡馆、自由镜头和离线只读。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`、`Workbench.png`。
+在仓库根目录用 `make ue-snapshot UE_ARGS=--director-check` 进行编辑器离屏检查。模拟 UMG 鼠标输入，核对跟随、咖啡馆、自由镜头和离线只读。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`、`Workbench.png`。
 
 更新 Win64 Development 游戏程序后运行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 45 --verify-workbench`。在临时世界内自动点击工作台并提交咖啡馆关闭两步。用请求 ID 对照 `TW_ORDER_SENT`、`director.receipt` 和 `TW_ORDER_RESULT`，再以 `director.observed` 的帧 ID 对照 `live.acknowledged`，检查 `TW_WORKBENCH_CHECK_OK` 和 `Closed.png`。单独运行断线测试，避免故障注入干扰干预验证。
 
@@ -519,11 +518,11 @@ Win64 本地启发式运行 `b5c9da0dca0b46dab21e9b1bb46cf8aa` 持续 155 秒，
 
 本轮加速回放 `20261226T100640-861710Z` 完成 23 幕、900 帧。日志含三次 `TW_DOOR_WALK` 以及依次出现的 `TW_CUP` 四个状态。上文 600 秒记录属于加入过门和取杯之前的版本。取杯动作使用手臂逆向运动学和手腕变换，杯子保持同一个组件。坐姿和手指按这套人物与桌椅校准，未实现任意物品的物理抓取。
 
-自主模式下，narrative_world 的本地启发式策略会根据两人所在位置、上一句发言和当前对方选择回应。家中散步邀请得到明确回应后，双方可提交移动意图，出发和到达按同一 movement_id 核对。此例使用有限的对白规则，导演提示优先。其他居民和事件仍会影响结果。用 `cd backend` 后执行 `uv run pytest tests/api/test_live_story.py`，可单独验证无需手动指定动作的对话和出行。
+自主模式下，narrative_world 的本地启发式策略会根据两人所在位置、上一句发言和当前对方选择回应。家中散步邀请得到明确回应后，双方可提交移动意图，出发和到达按同一 movement_id 核对。此例使用有限的对白规则，导演提示优先。其他居民和事件仍会影响结果。执行 `make backend-test PYTEST_ARGS=tests/api/test_live_story.py`，可单独验证无需手动指定动作的对话和出行。
 
 ## 开发缓存与录制归档
 
-在仓库根目录打开 PowerShell，先执行 `. ./scripts/dev-env.ps1`。环境变量只在当前进程及其子进程生效。要直接启动编辑器，请从这个终端运行 UnrealEditor。通过资源管理器或 Epic Launcher 启动的编辑器不会继承这里的设置。
+Windows 下先运行 `make doctor` 或 `make install`，后续 Make 命令使用仓库内的临时目录。仅在绕过 Make 手动开启编辑器时，需要在 PowerShell 执行 `. ./scripts/dev-env.ps1`。环境变量只在当前进程及其子进程生效。要直接启动编辑器，请从这个终端运行 UnrealEditor。通过资源管理器或 Epic Launcher 启动的编辑器不会继承这里的设置。
 
 | 目录 | 用途 |
 |---|---|
@@ -547,7 +546,7 @@ make cache-prune CACHE_DAYS=14
 make cache-prune CACHE_DAYS=14 APPLY=1
 ```
 
-前两条只读。第三条重新扫描并删除符合条件的文件。保留天数按修改时间计算，默认为 14 天，至少 1 天。可回收范围仅包括根目录和 backend 下的 pytest、Ruff 缓存，`tmp/root-caches` 中的同类缓存，`logs/dev_*.log` 和 `build/temp` 直属的 `.log`、`.tmp` 文件。原有 `make logs-prune` 仍直接清理开发日志，默认保留 7 天。
+前两条只读。第三条重新扫描并删除符合条件的文件。保留天数按修改时间计算，默认为 14 天，至少 1 天。可回收范围仅包括根目录和 backend 下的 pytest、Ruff 缓存，`tmp/root-caches` 中的同类缓存，`logs/dev_*.log` 和 `build/temp` 直属的 `.log`、`.tmp` 文件。`make logs-prune` 预览超过 7 天的开发日志，添加 `APPLY=1` 执行。
 
 按时间清理不会触碰模型下载、安装副本、Zen、UE 截图和录制帧。不会遍历 C 盘用户目录。遇到链接不跟随，文件在扫描后变化时停止删除。
 
@@ -556,8 +555,8 @@ make cache-prune CACHE_DAYS=14 APPLY=1
 需要 PATH 中的 ffmpeg（支持 libx264）和 ffprobe。使用录制时的实际帧率。下面的运行 ID 需替换为自己的目录名。
 
 ```powershell
-uv run --project backend --frozen python tools/unreal/project_cache.py encode RUN_ID --source packaged --series Frame --fps 30
-uv run --project backend --frozen python tools/unreal/project_cache.py encode RUN_ID --source editor --series Motion --fps 30 --remove-frames
+make ue-encode RUN_ID=<运行ID> SOURCE=packaged SERIES=Frame FPS=30
+make ue-encode RUN_ID=<运行ID> SOURCE=editor SERIES=Motion FPS=30 APPLY=1
 ```
 
 两个例子分别处理打包版和编辑器中的不同录制。输出为 `dist/recordings/<来源>-<运行 ID>-<序列>.mp4`，同名文件不会覆盖。工具检查序列从 0000 连续编号，再完整解码成片，核对帧数和时长。默认保留原帧。只有本次合成指定 `--remove-frames` 且验证通过才回收选中的序列。需要人工检查画面或以后重剪时，请保留原帧。工具不会依据旧 MP4 的时长反推并删除历史帧。

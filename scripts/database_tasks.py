@@ -13,7 +13,7 @@ from sqlalchemy.exc import ArgumentError
 
 def test_database(env):
     # Do not load .env or accept libpq query overrides such as dbname or service.
-    raw = env.get("TRUMANWORLD_TEST_DATABASE_URL", env.get("TRUMANWORLD_DATABASE_URL", ""))
+    raw = env.get("TRUMANWORLD_TEST_DATABASE_URL", "")
     try:
         url = make_url(raw)
     except (ArgumentError, ValueError):

@@ -12,18 +12,21 @@
 |---|---|---|
 | 看一天的编排剧情 | `StartDemo.cmd` | 解压完整 Win64 包，无需后端 |
 | 自由切换镜头、查看室内 | `Director.cmd` | 同一份离线快照，世界时间不推进 |
-| 跟拍自主行动的居民 | 仓库内 `tools/unreal/LiveDemo.cmd` | 本机已有 `dist/UE-Demo/Windows/` 和后端依赖。每次建立临时世界 |
+| 跟拍自主行动的居民 | `make ue-live` | 本机已有 `dist/UE-Demo/Windows/` 和后端依赖。每次建立临时世界 |
+| 在导演、楚门和观察者间切换 | `make ue-build ue-play` | UE 5.9 开发机，需[小镇与角色资产](docs/operations/TOWN_DEMO.md) |
 | 创建长期运行的世界、查询人物和事件 | Web 导演控制台 | 启动下方服务，数据保存在所选数据库 |
 
 ## 本地启动 Web 控制台
 
-需要 Python 3.13、uv、Node.js 24、pnpm 和 Make。以下命令在 Bash 中执行。已有配置时跳过对应的复制命令。
+需要 Python 3.13、uv、Node.js 24、pnpm 和 GNU Make 4.4。以下命令可在 PowerShell 或 Bash 中执行。已有配置时跳过对应的复制命令。
 
 ```bash
 git clone https://github.com/gqy20/TrumanWorld.git
 cd TrumanWorld
 cp .env.example .env
 cp frontend/.env.local.example frontend/.env.local
+make help
+make doctor
 make install
 ```
 
@@ -49,6 +52,6 @@ make install
 
 [开发环境](docs/engineering/DEVELOPMENT.md) · [CLI](docs/engineering/CLI.md) · [系统架构](docs/engineering/CURRENT_ARCHITECTURE.md) · [跨端契约](contracts/README.md) · [贡献指南](CONTRIBUTING.md)
 
-`make test` 运行后端非集成测试和前端 Jest。`make contracts-check` 验证后端与 UE 的快照约定。完整检查用 `make ci`。
+`make test` 运行后端非集成测试、前端 Jest、工程和 UE 工具测试。配置独立 PostgreSQL 测试库后运行 `make ci`。UE 开发机用 `make acceptance-local` 创建临时数据库并验收完整游戏流程，详见[开发指南](docs/engineering/DEVELOPMENT.md#测试与-ci)。
 
 [MIT 许可](LICENSE) · [作者主页](https://home.gqy20.top/) · 记忆与规划设计参考 [Generative Agents](https://github.com/joonspk-research/generative_agents)，角色配置参考 [IssueLab](https://github.com/gqy20/IssueLab)。

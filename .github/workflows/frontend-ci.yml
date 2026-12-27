@@ -7,6 +7,7 @@ on:
       - "frontend/**"
       - "agents/**"
       - "Makefile"
+      - "make/**"
       - ".nvmrc"
       - "docker-compose.yml"
       - ".github/workflows/frontend-ci.yml"
@@ -16,6 +17,7 @@ on:
       - "frontend/**"
       - "agents/**"
       - "Makefile"
+      - "make/**"
       - ".nvmrc"
       - "docker-compose.yml"
       - ".github/workflows/frontend-ci.yml"
@@ -45,8 +47,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
-        working-directory: ./frontend
-        run: pnpm install --frozen-lockfile
+        run: make frontend-install
 
       - name: Run ESLint
         run: make frontend-eslint
@@ -70,8 +71,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
-        working-directory: ./frontend
-        run: pnpm install --frozen-lockfile
+        run: make frontend-install
 
       - name: Run type check
         run: make frontend-typecheck
@@ -98,8 +98,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
-        working-directory: ./frontend
-        run: pnpm install --frozen-lockfile
+        run: make frontend-install
 
       - name: Run build
         run: make frontend-build
@@ -126,8 +125,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
-        working-directory: ./frontend
-        run: pnpm install --frozen-lockfile
+        run: make frontend-install
 
       - name: Run Jest
         run: make frontend-test

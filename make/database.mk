@@ -5,12 +5,10 @@ DB_PASSWORD := $(or $(TRUMANWORLD_DB_PASSWORD),truman)
 DB_NAME := $(or $(TRUMANWORLD_DB_NAME),trumanworld)
 DATABASE_URL := postgresql+psycopg://$(DB_USER):$(DB_PASSWORD)@127.0.0.1:$(DB_PORT)/$(DB_NAME)
 
-.PHONY: migrate db-migrate local-db-migrate backend-migration-check db-start db-stop db-status db-clean db-wait
+.PHONY: migrate local-db-migrate backend-migration-check db-start db-stop db-status db-clean db-wait
 
 migrate: ## 在当前配置的数据库执行 Alembic 迁移
 	uv run --directory $(BACKEND_DIR) --frozen alembic upgrade head
-
-db-migrate: migrate ## 迁移当前配置的数据库（migrate 别名）
 
 backend-migration-check: ## 仅在显式指定的 PostgreSQL 测试库验证迁移
 	$(PY) scripts/database_tasks.py check
@@ -31,7 +29,8 @@ db-stop: ## 停止本地 PostgreSQL 容器
 db-status: ## 查看本地 PostgreSQL 容器状态
 	$(PY) scripts/database_tasks.py status
 
-db-clean: ## 删除本地 PostgreSQL 容器
+db-clean: ## 删除本地 PostgreSQL 容器，需 APPLY=1
+	$(if $(filter 1,$(APPLY)),,$(error Set APPLY=1 to delete the local database container))
 	$(PY) scripts/database_tasks.py clean
 
 db-wait: ## 等待本地 PostgreSQL 容器就绪

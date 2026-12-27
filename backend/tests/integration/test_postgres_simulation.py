@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import os
+import sys
 from pathlib import Path
 from uuid import uuid4
 
@@ -31,6 +33,13 @@ from app.store.repositories import (
 
 
 pytestmark = pytest.mark.integration
+
+
+if sys.platform == "win32":
+    # psycopg requires a selector loop. Other integration modules need subprocess support.
+    @pytest.fixture(scope="module")
+    def event_loop_policy():
+        return asyncio.WindowsSelectorEventLoopPolicy()
 
 
 class TokenProvider(AgentDecisionProvider):
@@ -66,6 +75,8 @@ async def postgres_session(archive_inserted_test_runs):
             with conn.cursor() as cur:
                 cur.execute(f'CREATE DATABASE "{db_name}"')
     except psycopg.Error as exc:
+        if os.getenv("TRUMANWORLD_TEST_POSTGRES_URL"):
+            raise
         pytest.skip(f"PostgreSQL not available for integration tests: {exc}")
 
     engine = create_async_engine(app_url.render_as_string(hide_password=False), echo=False)

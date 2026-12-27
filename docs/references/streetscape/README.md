@@ -45,7 +45,7 @@ foreach ($view in "Island", "Garden", "Coast", "Pier", "Lane") {
 
 ```powershell
 uv run --project backend --no-sync python scripts/assets/blender/build_street_lods.py art/tripo/narrative_world/buildings
-uv run --project backend --no-sync python tools/unreal/ue.py build
+make ue-build
 uv run --project backend --no-sync python tools/unreal/ue.py import
 uv run --project backend --no-sync python tools/unreal/ue.py generate
 uv run --project backend --no-sync python tools/unreal/ue.py snapshot --studio-cast

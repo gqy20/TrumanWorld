@@ -21,8 +21,8 @@ TRUMANWORLD_LOG_FORMAT=json
 本地 `make backend-dev` 和 `make frontend-dev` 会将输出写入 `logs/dev_*.log`。需要回收旧文件时显式执行：
 
 ```bash
-make logs-prune                       # 默认删除 7 天前的开发日志
-make logs-prune LOG_RETENTION_DAYS=14
+make logs-prune                       # 预览 7 天前的开发日志
+make logs-prune LOG_RETENTION_DAYS=14 APPLY=1
 ```
 
 Docker Compose 对每个容器限制为 5 个、每个 20MB 的日志文件。生产部署保持 stdout/stderr 输出，由部署平台负责保留和集中检索。

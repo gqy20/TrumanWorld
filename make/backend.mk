@@ -1,5 +1,4 @@
 BACKEND_MYPY_TARGETS := app/api/errors.py app/api/auth.py app/infra/settings.py app/store
-BACKEND_RUN = uv run --directory $(BACKEND_DIR) --frozen
 BACKEND_TEST_ENV := test-key
 CLI_ARGS ?= --help
 RECORD_RUN_NAME ?=
@@ -39,7 +38,7 @@ format: ## 格式化后端代码与测试
 backend-test backend-test-ci backend-integration-test: export TRUMANWORLD_LLM_API_KEY := $(BACKEND_TEST_ENV)
 
 backend-test: ## 运行后端非集成测试
-	$(BACKEND_RUN) python -X utf8 -m pytest -m "not integration"
+	$(BACKEND_RUN) python -X utf8 -m pytest -m "not integration" $(PYTEST_ARGS)
 
 backend-test-ci: ## 运行后端测试并生成覆盖率 XML
 	$(BACKEND_RUN) python -X utf8 -m pytest -m "not integration" -v --cov=app --cov-report=xml

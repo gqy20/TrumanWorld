@@ -10,6 +10,7 @@ on:
       - "agents/**"
       - "scenarios/**"
       - "Makefile"
+      - "make/**"
       - ".env.example"
       - "docker-compose.yml"
       - "scripts/**"
@@ -23,6 +24,7 @@ on:
       - "agents/**"
       - "scenarios/**"
       - "Makefile"
+      - "make/**"
       - ".env.example"
       - "docker-compose.yml"
       - "scripts/**"
@@ -51,14 +53,13 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        working-directory: ./backend
-        run: uv lock --check && uv sync --group dev --frozen
+        run: make backend-lock-check backend-install
 
       - name: Run tests
         run: make backend-test-ci
 
-      - name: Verify Unreal consumer contracts
-        run: uv run --project backend --frozen python -m unittest discover -s tools/unreal -p "test_contracts.py"
+      - name: Verify engineering and Unreal tools (including contracts)
+        run: make engineering-test ue-tools-test
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
@@ -100,16 +101,14 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        working-directory: ./backend
-        run: uv lock --check && uv sync --group dev --frozen
+        run: make backend-lock-check backend-install
 
       - name: Run database migrations
         env:
-          TRUMANWORLD_DATABASE_URL: postgresql+psycopg://truman:truman123@localhost:5432/trumanworld_test
+          TRUMANWORLD_TEST_DATABASE_URL: postgresql+psycopg://truman:truman123@localhost:5432/trumanworld_test
         run: make backend-migration-check
 
       - name: Run PostgreSQL integration tests
         env:
           TRUMANWORLD_TEST_POSTGRES_URL: postgresql+psycopg://truman:truman123@localhost:5432/postgres
-        working-directory: ./backend
-        run: uv run pytest -m integration
+        run: make backend-integration-test

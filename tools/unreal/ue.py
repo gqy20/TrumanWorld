@@ -996,7 +996,7 @@ def main():
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
     parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用 Studio 核心角色和已导入的普通居民")
     parser.add_argument("--director-check", action="store_true", help="snapshot: 离屏验证导演面板、鼠标与镜头")
-    parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier",
+    parser.add_argument("--town-view", type=str.capitalize, choices=("Island", "Garden", "Coast", "Lane", "Pier",
                                                "Home", "Flat", "Cafe", "Office", "Clinic", "Mall"),
                         help="snapshot: 全岛、住宅、海岸或后街")
     parser.add_argument("--film", action="store_true", help="live: 离屏记录动作序列，每秒最多 15 张 PNG")

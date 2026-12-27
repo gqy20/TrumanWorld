@@ -1,0 +1,63 @@
+.PHONY: ue-launch
+ue-launch: ## 启动已打包的 UE 客户端，参数通过 UE_ARGS 传入
+	$(PY) tools/unreal/package_demo.py launch $(UE_ARGS)
+
+PLAY := $(PY) tools/unreal/play.py
+DURATION ?= 120
+.PHONY: ue-doctor ue-build ue-import ue-characters ue-test ue-check ue-tools-test ue-logs ue-snapshot ue-play ue-live ue-test-menu ue-test-live ue-showcase ue-record ue-video ue-package ue-release ue-run
+ue-doctor: ## 检查 UE 5.9 与编译工具链
+	$(UET) doctor
+
+ue-build: ue-doctor ## 增量编译与居民行为树
+	$(UET) build
+
+ue-test: ue-build ## UE 自动化测试
+	$(UET) test
+
+ue-check: ## 重建资产并跑 UE 全管线
+	$(UET) check
+
+ue-tools-test: ## 无需引擎的 UE 工具链测试
+	$(PY) -m unittest discover -s tools/unreal
+
+ue-import: ## 导入小镇资产
+	$(UET) import $(UE_ARGS)
+
+ue-characters: ## 构建基础居民
+	$(UET) characters
+
+ue-snapshot: ## Studio 场景截图，VIEW=Island
+	$(UET) snapshot --studio-cast $(if $(VIEW),--town-view "$(VIEW)") $(UE_ARGS)
+
+ue-logs: ## 查询最近一次或指定 RUN_ID 的日志
+	$(UET) logs $(if $(RUN_ID),--run-id "$(RUN_ID)")
+
+ue-play: ## 本地存档，选填 POPULATION=30 ROLE=director
+	$(PLAY) $(if $(POPULATION),--population "$(POPULATION)") $(if $(ROLE),--role "$(ROLE)")
+
+ue-live: ## 用已打包客户端启动临时世界
+	$(PY) tools/unreal/live_demo.py $(UE_ARGS)
+
+ue-record: ## 录制打包客户端，DURATION 为秒，OUTPUT 为新 MP4 路径
+	$(PY) tools/unreal/live_demo.py --duration "$(DURATION)" --record "$(or $(OUTPUT),build/live.mp4)"
+
+ue-test-menu: ## 验证菜单
+	$(PLAY) --check menu
+
+ue-test-live: ## 验证实时行动
+	$(PLAY) --check live
+
+ue-showcase: ue-build ## 临时世界完整玩法验收、录制、拼接与解码
+	$(PLAY) --check showcase
+
+ue-video: ## 重新拼接 MENU_ID 和 RUN_ID 对应的 HUD 录像
+	$(PY) tools/unreal/hud_video.py "$(MENU_ID)" "$(RUN_ID)"
+
+ue-package: ## 构建 UE Win64 包
+	$(PY) tools/unreal/package_demo.py build
+
+ue-release: ## 生成便携客户端
+	$(PY) tools/unreal/package_demo.py release
+
+ue-run: ## 其他 UE 子命令，UE_ARGS 指定完整参数
+	$(UET) $(UE_ARGS)

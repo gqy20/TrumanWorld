@@ -1,0 +1,67 @@
+"""Make surface regressions, independent of UE, Docker and a configured database."""
+
+import subprocess
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import test_cluster
+
+
+class MakeTests(unittest.TestCase):
+    def run_make(self, *args):
+        return subprocess.run(
+            ["make", "--no-print-directory", *args],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            text=True,
+            encoding="utf8",
+            errors="replace",
+        )
+
+    def test_default_and_documented_workflows(self):
+        menu = self.run_make()
+        self.assertEqual(menu.returncode, 0, menu.stderr)
+        for target in [
+            "doctor",
+            "backend-test",
+            "ue-build",
+            "ue-showcase",
+            "acceptance-local",
+        ]:
+            self.assertIn(target, menu.stdout)
+        plan = self.run_make("-n", "acceptance")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertEqual(plan.stdout.count("ue.py build"), 1)
+        for cmd in (
+            "ue.py test",
+            "play.py --check showcase",
+            "database_tasks.py check",
+            "frontend build",
+        ):
+            self.assertIn(cmd, plan.stdout)
+
+    def test_guarded_clean(self):
+        # Dry runs still expand Make's required argument checks.
+        self.assertNotEqual(
+            self.run_make("-n", "db-clean", "APPLY=").returncode, 0
+        )
+        self.assertNotIn("--apply", self.run_make("-n", "logs-prune", "APPLY=").stdout)
+
+    @patch("test_cluster.shutil.which", side_effect=lambda cmd, **kw: cmd)
+    @patch("test_cluster.subprocess.run")
+    def test_temporary_cluster_stops_after_failure(self, run, which):
+        run.side_effect = [
+            None,
+            None,
+            None,
+            subprocess.CalledProcessError(1, "make"),
+            None,
+        ]
+        with self.assertRaises(subprocess.CalledProcessError):
+            test_cluster.main()
+        acceptance = run.call_args_list[3]
+        self.assertTrue(
+            acceptance.kwargs["env"]["TRUMANWORLD_TEST_DATABASE_URL"].endswith("_test")
+        )
+        self.assertEqual(run.call_args.args[0][-1], "stop")

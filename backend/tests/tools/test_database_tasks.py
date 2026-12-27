@@ -28,8 +28,7 @@ URL = "postgresql+psycopg://app:hide%40me@localhost:5432/"
     ],
 )
 def test_rejects_implicit_and_non_test_targets(target, monkeypatch):
-    monkeypatch.delenv("TRUMANWORLD_TEST_DATABASE_URL", raising=False)
-    monkeypatch.setenv("TRUMANWORLD_DATABASE_URL", target)
+    monkeypatch.setenv("TRUMANWORLD_TEST_DATABASE_URL", target)
     call = Mock()
     monkeypatch.setattr(tasks.subprocess, "run", call)
     with pytest.raises(SystemExit, match="_test") as exc:
@@ -38,11 +37,14 @@ def test_rejects_implicit_and_non_test_targets(target, monkeypatch):
     call.assert_not_called()
 
 
-@pytest.mark.parametrize("name", ["TRUMANWORLD_TEST_DATABASE_URL", "TRUMANWORLD_DATABASE_URL"])
-def test_migration_uses_only_selected_test_database(name, monkeypatch):
-    monkeypatch.delenv("TRUMANWORLD_TEST_DATABASE_URL", raising=False)
+def test_missing_target_never_falls_back_to_development_database():
+    with pytest.raises(SystemExit, match="_test"):
+        tasks.test_database({"TRUMANWORLD_DATABASE_URL": URL + "development_test"})
+
+
+def test_migration_uses_only_selected_test_database(monkeypatch):
     monkeypatch.setenv("TRUMANWORLD_DATABASE_URL", URL + "live")
-    monkeypatch.setenv(name, URL + "trumanworld_test")
+    monkeypatch.setenv("TRUMANWORLD_TEST_DATABASE_URL", URL + "trumanworld_test")
     call = Mock()
     monkeypatch.setattr(tasks.subprocess, "run", call)
     tasks.migrate(False)

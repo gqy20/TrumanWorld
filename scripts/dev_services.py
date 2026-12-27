@@ -203,7 +203,6 @@ def main():
         choices=(
             *SERVICES,
             "check-ports",
-            "frontend-clean-port",
             "kill-ports",
             "docker-dev",
             "docker-down",

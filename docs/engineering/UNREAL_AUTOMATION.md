@@ -5,10 +5,10 @@
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 
 ```powershell
-uv run --project backend --no-sync python tools/unreal/ue.py check
+make ue-check
 ```
 
-也可用 `make ue-check`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
+日常增量编译用 `make ue-build`，游戏验收用 `make ue-showcase`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
 
 ## 人物生成前置条件
 
@@ -51,7 +51,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py check
 - 编辑 `Content/Python/sandbox.py` 的 `SHAPES` 修改布局（位置单位厘米，缩放相对引擎基础体）。住宅、咖啡馆和橡树由 `PLACEMENTS` 指定资产 ID、底面中心 X/Y 和展示高度（厘米）。按包围盒等比缩放，正面朝向道路。Alice 与 Bob 使用骨骼角色，验证 idle、walk、talk 及暂停恢复。使用 Actor Tag 而非自动生成对象名。新增对象时同步更新 C++ 测试。
 - 重新执行 `generate`、`inspect`、`test` 和 `capture`。检查截图与 JSON，不能把进程正常退出等同于画面正确。重复生成时比较 `world.json`，不要求 `.umap` 二进制一致。
 - `Content/Generated/Automation` 为可覆盖、可重建的保留目录。手工地图放在其他目录，用 Git LFS 管理。编辑器默认打开引擎 Entry 空地图，生成后可在内容浏览器打开 `Generated/Automation/Sandbox`。
-- 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `uv run --project backend --no-sync python -m unittest discover -s tools/unreal -v` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。
+- 调整 C++ 后从 `build` 开始。CLI 的失败路径可用 `make ue-tools-test` 单独测试。不要并发执行多个命令写同一结果；失败后不要将上一次成功的 JSON 或截图当成新证据。
 - 当前只验证静态沙盒，不提供实时世界同步、AI 决策、寻路或打包。编辑器脚本不进入游戏逻辑。
 
 ## AI 排错顺序
@@ -80,7 +80,7 @@ uv run --project backend --no-sync python tools/unreal/ue.py snapshot --fixture 
 
 运行 UE Python Commandlet 脚本 `Content/Python/town_review.py` 生成 `/Game/Generated/Automation/Previews/Residents` 和 `HarborStreet`。传入 `-TWAliceSample` 可在居民对照中使用精细 Alice。街景按展示顺序并排摆放七处外观，实际位置以 snapshot 为准。
 
-在仓库根目录用 `node frontend/scripts/generate-world-assets.mjs` 重建七处建筑、橡树和灯柱花坛。依次运行 `ue.py import`、`ue.py build` 和 `ue.py snapshot --studio-cast` 查看实际路网及六名居民。旧清单缺少 garden.lantern 时仍使用简易道路。花坛与滨水围栏按当前叙事地图摆放，修改地图时需复核入口。在已有精制角色清单的环境中给 town_review.py 传入 `-TWStudioCast` 可生成 StudioStreet，专门对照 Alice、Truman 和店铺的比例。
+在仓库根目录用 `node frontend/scripts/generate-world-assets.mjs` 重建七处建筑、橡树和灯柱花坛。依次运行 `make ue-import`、`make ue-build` 和 `make ue-snapshot` 查看实际路网及六名居民。旧清单缺少 garden.lantern 时仍使用简易道路。花坛与滨水围栏按当前叙事地图摆放，修改地图时需复核入口。在已有精制角色清单的环境中给 town_review.py 传入 `-TWStudioCast` 可生成 StudioStreet，专门对照 Alice、Truman 和店铺的比例。
 
 [咖啡馆](../references/streetscape/cafe.png)与[住宅](../references/streetscape/home.png)为外观样板参考。运行 `ue.py pbr --glb <咖啡馆模型路径>` 校验贴图和网格。向同一出图脚本传入 `-TWStudioCast -TWCafeSample=<pbr 运行 ID>`，会单独生成 StudioCafe。相机、人物和灯光与 StudioStreet 一致，咖啡馆按 320 cm 总高放置。检查门高、入口位置和朝向后再决定是否替换正式模型。
 
@@ -123,7 +123,7 @@ C++ 以 30Hz 按回放秒线性插值位置，跨帧精确落位并输出 `TW_FR
 
 **变更顺序**　双方先约定字段含义、单位、可空性和旧客户端行为。后端维护 API 与真实响应测试，UE 侧同步 [样例](../../tools/unreal/fixtures/narrative.json)、投影、消费代码和测试。新增可选字段应允许旧快照继续运行。更换字段含义或删除字段前先验证兼容迁移。当前没有独立的世界快照版本协商，日志 `schema_version` 只描述日志结构。
 
-联调时运行 `cd backend; uv run --no-sync python -m pytest -q tests/tools/test_unreal_snapshot.py`，再从仓库根执行 `uv run --project backend --no-sync python -m unittest discover -s tools/unreal`。涉及动态表现时，还应让 Win64 Live 消费真实快照，核对下列事件。
+联调时在仓库根目录执行 `make contracts-check ue-tools-test`。涉及动态表现时，还应让 Win64 Live 消费真实快照，核对下列事件。
 
 - 按同一 `simulation_run_id` 和 `request_id` 查找 `live.received`、`live.published`、`TW_LIVE_BEGIN`、`TW_LIVE_APPLIED` 和 `live.acknowledged`。重复投影只接收，不发布。文件删除表示已消费，人物到达要另查 `TW_ARRIVED`。确认事件的 `recovered=true` 表示本次重连的完整投影已消费。
 - 本地 `live.json` 通过 `live_version=1` 标识桥接到 UE 的协议，与后端 API 和日志版本分别演进。兼容未标版本的旧投影。UE 在修改场景前校验版本、运行、地图、时步和播放状态，拒绝原因查 `TW_LIVE_REJECTED`。

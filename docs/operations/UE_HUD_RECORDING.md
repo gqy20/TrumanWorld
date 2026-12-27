@@ -1,9 +1,18 @@
 # UE 原生 HUD 实时录制
 
+## 录制完整演示
+
+在已导入资产的 Windows 开发机运行 `make ue-showcase`。命令增量编译，创建独立的临时世界，验证导演干预、楚门步行与调查、切换观察者及返回导演。默认从 PATH 查找 FFmpeg，也支持 `TW_FFMPEG` 指定实际路径。需要 NVENC 和同目录的 ffprobe。
+
+两个运行目录各保留 `HUD.mp4`。成片位于 `unreal/TrumanWorldUE/Saved/Automation/runs/<小镇运行 ID>/Showcase.mp4`，无音频。输出前完成拼接、全片解码与帧数核对。复用已有原片可执行 `make ue-video MENU_ID=<菜单运行 ID> RUN_ID=<小镇运行 ID>`，成功后替换该次运行的成片。
+
+`make ue-record DURATION=120 OUTPUT=build/live.mp4` 走打包客户端的定时录制，要求已有 Win64 包和未占用的输出文件名。编排的多身份 HUD 演示使用上述 showcase 命令。
+
+## 底层采集参数
+
 在 Windows UE 5.9 Development 游戏进程中使用 `-TWRecordHUD`。需要支持 H.264 NVENC 的 FFmpeg，指定实际可执行文件。以下是本机验证过的路径。
 
 ```powershell
-. ./scripts/dev-env.ps1
 $env:TW_FFMPEG = "C:/ProgramData/chocolatey/lib/ffmpeg/tools/ffmpeg/bin/ffmpeg.exe"
 ```
 

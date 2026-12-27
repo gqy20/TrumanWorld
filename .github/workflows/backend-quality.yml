@@ -8,6 +8,7 @@ on:
       - "agents/**"
       - "scenarios/**"
       - "Makefile"
+      - "make/**"
       - ".pre-commit-config.yaml"
       - ".env.example"
       - "docker-compose.yml"
@@ -20,6 +21,7 @@ on:
       - "agents/**"
       - "scenarios/**"
       - "Makefile"
+      - "make/**"
       - ".pre-commit-config.yaml"
       - ".env.example"
       - "docker-compose.yml"
@@ -49,8 +51,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        working-directory: ./backend
-        run: uv lock --check && uv sync --group dev --frozen
+        run: make backend-lock-check backend-install
 
       - name: Run ruff check
         run: make backend-lint
@@ -72,8 +73,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        working-directory: ./backend
-        run: uv lock --check && uv sync --group dev --frozen
+        run: make backend-lock-check backend-install
 
       - name: Run ruff format
         run: make backend-format-check
@@ -95,8 +95,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        working-directory: ./backend
-        run: uv lock --check && uv sync --group dev --frozen
+        run: make backend-lock-check backend-install
 
       - name: Run mypy
         run: make backend-typecheck

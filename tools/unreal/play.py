@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -11,6 +12,7 @@ import tempfile
 import time
 
 import httpx
+import hud_video
 import live_demo
 import ue
 from live import Live
@@ -287,7 +289,7 @@ def menu(saves, check=False, showcase=False):
         return choice(path.read_text(encoding="utf8"), saves)
 
 
-def game(api, password, check=False, showcase=False):
+def game(api, password, check=False, showcase=False, initial=None):
     admin = {"X-Demo-Admin-Password": password}
     with httpx.Client(
         base_url=api + "/runs/", headers=admin, trust_env=False, timeout=60
@@ -296,7 +298,12 @@ def game(api, password, check=False, showcase=False):
             runs = host.get(api + "/runs").raise_for_status().json()
             saves = [r for r in runs if r["status"] in ("running", "paused", "created")]
             saves.sort(key=lambda r: r["created_at"] or "", reverse=True)
-            selected = (None, 30, 2) if check else menu(saves, showcase=showcase)
+            selected = initial or (
+                (None, 30, 2) if check else menu(saves, showcase=showcase)
+            )
+            initial = None
+            if showcase:
+                menu_id = ue.RUN.name
             if not selected:
                 return
             run, size, role = selected
@@ -367,6 +374,8 @@ def game(api, password, check=False, showcase=False):
                         host.post(f"{run}/pause").raise_for_status()
                     finally:
                         lease_request(client.delete, "sessions/current")
+            if showcase:
+                hud_video.join(menu_id, folder.name)
             if check or showcase or not (folder / "return.txt").is_file():
                 return
 
@@ -374,7 +383,13 @@ def game(api, password, check=False, showcase=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", choices=("menu", "live", "showcase"))
+    parser.add_argument("--population", choices=(6, 12, 30), type=int)
+    parser.add_argument("--role", choices=ROLES.values())
     args = parser.parse_args()
+    if args.check and (args.population or args.role):
+        parser.error("Cannot override test scenario")
+    if args.check == "showcase":
+        os.environ["TW_FFMPEG"] = str(hud_video.encoder())
     if args.check == "menu":
         menu([dict(name="海湾 01", agent_count=30, current_tick=14)], True)
     elif args.check:
@@ -395,4 +410,8 @@ if __name__ == "__main__":
     else:
         folder = ue.ROOT / "Saved/LocalWorlds"
         folder.mkdir(parents=True, exist_ok=True)
-        asyncio.run(live_demo.run(folder, 0, play=game))
+        initial = None
+        if args.role or args.population:
+            role = next((k for k, v in ROLES.items() if v == args.role), 1)
+            initial = (None, args.population or 30, role)
+        asyncio.run(live_demo.run(folder, 0, play=partial(game, initial=initial)))

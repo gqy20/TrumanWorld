@@ -13,13 +13,17 @@
 
 ## 常用命令
 
+### 打包
+
+`make package-windows` 用静态前端和隔离的 `backend/.venv-build` 生成 Web 单机包。默认产物是 `dist/TrumanWorld/TrumanWorld.exe`，保留旧包时指定其他目录，如 `WEB_DIST=build/web-test`。UE Win64 包使用 `make ue-package` 和 `make ue-release`，见[小镇指南](../operations/TOWN_DEMO.md)。
+
 ### 数据库
 
 ```bash
 make db-start       # 启动 PostgreSQL 容器
 make db-stop        # 停止容器
-make db-migrate     # 迁移 .env 当前选择的数据库
-make db-clean       # 删除容器（数据会丢失）
+make migrate     # 迁移 .env 当前选择的数据库
+make db-clean APPLY=1 # 删除容器（数据会丢失）
 make db-status      # 查看容器状态
 ```
 
@@ -35,7 +39,7 @@ cd frontend && pnpm lint      # 单独执行前端 lint
 ### 测试
 
 ```bash
-make test           # 后端 fast pytest（排除 integration）+ 前端 Jest
+make test           # 后端快速测试、前端 Jest、工程和 UE 工具
 make backend-test   # 后端 fast pytest（排除 integration）
 make backend-integration-test # 后端 integration tests
 cd frontend && pnpm build     # 前端生产构建检查
@@ -125,7 +129,7 @@ plan:
 
 ```bash
 # 设置日志级别
-TRUMANWORLD_LOG_LEVEL=DEBUG make backend-dev
+make backend-dev TRUMANWORLD_LOG_LEVEL=DEBUG
 ```
 
 #### 2. 查询本地容器
@@ -160,16 +164,29 @@ curl -X POST "$api/runs/RUN_ID/start"
 
 ## 测试与 CI
 
-`make hooks-install` 安装提交钩子，`make pre-commit` 检查所有文件，`make ci` 运行完整检查。具体任务见 [GitHub Actions](../../.github/workflows/)，覆盖率阈值见 [codecov.yml](../../codecov.yml)。
+在仓库根运行 `make` 或 `make help` 查看分组命令。使用原生 GNU Make 4.4，Windows 无需 Git Bash。根 Makefile 定义共享变量，`make/*.mk` 按功能维护入口，Python 负责任务执行与进程管理。新增目标需声明 `.PHONY`，在目标行尾用 `##` 写用途，并更新回归检查。
 
-```bash
-cd backend
-uv run pytest -m "not integration"       # 日常回归
-uv run pytest -m integration             # 需要外部服务的测试
-uv run pytest -x -v tests/api/test_runs.py  # 首次失败时停止
-uv run pytest -k test_name               # 按名称过滤
-uv run pytest --cov=app --cov-report=html  # 报告在 htmlcov/index.html
+| 目的 | 命令和条件 |
+|---|---|
+| 开发环境 | `make doctor` 列出基础工具版本，`make ue-doctor` 检查 UE 5.9 与编译器 |
+| 日常回归 | `make test` 跑非集成 pytest、Jest、工程脚本和 UE Python 测试，无需游戏引擎 |
+| 定位失败 | `make backend-test PYTEST_ARGS="-x -v tests/api/test_runs.py"` |
+| 工程和契约 | `make engineering-test ue-tools-test contracts-check` |
+| CI | `make ci` 检查质量、覆盖率、迁移、集成测试、前端测试和构建，以及工具链与契约 |
+| UE | `make ue-test` 编译并执行引擎自动化。`make ue-test-menu ue-test-live` 单测菜单与实时行动 |
+| 完整验收 | `make acceptance` 串行运行基础检查、CI、UE 测试与 [30 人演示录像](../operations/UE_HUD_RECORDING.md) |
+
+**使用临时数据库**　已安装 PostgreSQL 服务端工具的 UE 开发机可直接执行下列命令。只验证迁移与集成测试可用 `make db-test-local`。临时集群只监听回环地址，使用随机端口和密码，在退出时关闭并清理。需要已导入的小镇和 Studio 角色、带 NVENC 的 FFmpeg 和同目录的 ffprobe。
+
+```powershell
+# 若 PostgreSQL 已在 PATH 上，可省略第一行
+$env:PG_BIN = 'D:/tools/pgsql18/pgsql/bin'
+make acceptance-local
 ```
+
+**使用已有测试服务**　运行 `make ci` 或 `make acceptance` 前，设置进程环境变量 `TRUMANWORLD_TEST_DATABASE_URL` 为专用迁移库，设置 `TRUMANWORLD_TEST_POSTGRES_URL` 为同服务上有建库权限的管理连接。前者要求 `postgresql+psycopg`、库名以 `_test` 结尾且无查询参数。后者用于创建并回收临时库。常规开发迁移仍用 `make migrate`，会修改当前配置的数据库。
+
+`make hooks-install` 安装提交钩子，`make pre-commit` 检查全部文件。参见 [GitHub Actions](../../.github/workflows/) 和 [覆盖率配置](../../codecov.yml)。
 
 ## 数据库迁移
 
@@ -188,16 +205,16 @@ uv run pytest --cov=app --cov-report=html  # 报告在 htmlcov/index.html
 
 ```bash
 # 查看当前版本
-cd backend && uv run alembic current
+uv run --directory backend --frozen alembic current
 
 # 升级到最新
-uv run alembic upgrade head
+make migrate
 
 # 回退一个版本
-uv run alembic downgrade -1
+uv run --directory backend --frozen alembic downgrade -1
 
 # 生成新迁移
-uv run alembic revision -m "add_new_column"
+uv run --directory backend --frozen alembic revision -m "add_new_column"
 ```
 
 ---
@@ -215,14 +232,14 @@ uv run alembic revision -m "add_new_column"
 make check-ports
 
 # 确认占用进程可以停止后再执行
-make kill-ports
+make kill-ports APPLY=1  # 仅通知当前工作树托管的服务退出
 ```
 
 ### 数据库无法连接
 
 1. 检查容器状态：`make db-status`
 2. 重启容器：`make db-stop && make db-start`
-3. 重新迁移：`make db-migrate`
+3. 重新迁移：`make migrate`
 
 ### Claude API 调用失败
 

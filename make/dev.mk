@@ -1,18 +1,14 @@
 DEV_TOOL = $(PY) scripts/dev_services.py
 export BACKEND_PORT FRONTEND_PORT
 
-.PHONY: backend-dev frontend-dev frontend-clean-port check-ports kill-ports
+.PHONY: backend-dev frontend-dev check-ports kill-ports
 .PHONY: dev local-dev dev-services docker-dev docker-down docker-clean
-.NOTPARALLEL: dev local-dev frontend-dev
 
 backend-dev: ## 启动后端并监听代码变化
 	@$(DEV_TOOL) backend-dev
 
-frontend-dev: frontend-clean-port sync-agent-logos ## 同步图标并启动前端
+frontend-dev: sync-agent-logos ## 同步图标并启动前端
 	@$(DEV_TOOL) frontend-dev
-
-frontend-clean-port: ## 检查前端端口，保留 Next.js 锁
-	@$(DEV_TOOL) frontend-clean-port
 
 check-ports: ## 检查前后端端口是否可用
 	@$(DEV_TOOL) check-ports

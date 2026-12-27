@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- 开发命令统一到 `make help`，新增本机临时数据库验收、UE 增量编译、游戏启动和 HUD 录像拼接检查。CI 共用测试入口。Web 单机包改用 `make package-windows`，移除独立 PowerShell 打包脚本。
+- Windows 开发服务按工作树管理，端口占用不再自动结束进程。移除 `frontend-clean-port`、`db-migrate`、`clean-logs` 和 `clean-logs-all`，分别用 `check-ports`、`migrate` 和 `logs-prune`。日志清理默认预览，删除需显式指定 `APPLY=1`。
+
 - 小镇内可切换导演、楚门和观察者。楚门支持步行、调查异常与询问同地居民，线索随存档保留。
 - UE 平滑居民步态与跟拍镜头，开发版可录制含 HUD 的游戏画面。
 

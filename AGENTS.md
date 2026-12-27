@@ -6,29 +6,32 @@
 ## Build, Test, and Development Commands
 Use `uv` for Python environments, dependencies, and commands. The Python project and lockfile are in `backend/`. From that directory use `uv sync`, `uv add`, and `uv run` (for example, `uv run pytest -q`). Use `pnpm` in `frontend/`. Unreal Editor and Blender scripts run in their bundled interpreters.
 
-Use the top-level `Makefile` for common workflows:
+Run `make help` from the repo root. Use existing Make targets for routine builds, runs, tests and final acceptance. Use lower-level commands for diagnostics, dependency updates or tasks without a target. Add repeatable workflows in `make/*.mk` with a phony target, inline `##` help, a regression check and matching documentation. Keep recipes usable from native Windows GNU Make and Linux. Reuse the same targets in CI.
+
+- `make ue-build`, `make ue-play`, `make ue-test`, `make ue-showcase`: build, play, test or record the editor demo.
+- `make acceptance-local`: run CI and UE verification against a temporary PostgreSQL cluster. Set `PG_BIN` if necessary. See [development](docs/engineering/DEVELOPMENT.md).
 
 - `make install`: install backend dependencies with `uv` and frontend dependencies with `pnpm`.
 - `make hooks-install`: install the repository pre-commit and pre-push hooks for this clone.
 - `make backend-dev`: run the FastAPI server with reload on `http://127.0.0.1:18080`.
 - `make frontend-dev`: start the Next.js dev server on `http://127.0.0.1:13000`.
 - `make migrate`: apply Alembic migrations.
-- `make lint`: run `ruff check` on backend code.
+- `make lint`: run backend and frontend lint and type checks.
 - `make format`: run `ruff format` on backend code.
 - `make backend-test`: run backend `pytest` excluding `integration` tests.
 - `make backend-integration-test`: run backend tests marked `integration`.
-- `make test`: run backend fast tests and frontend Jest.
+- `make test`: run backend fast tests, frontend Jest, engineering and UE tooling tests.
 - `make ci`: run the same quality, test, and frontend build checks used by CI.
 - `make pre-commit`: run repository pre-commit hooks across all files.
 - `make pre-push`: run repository pre-push hooks across all files.
 
-For frontend dependency and script workflows, use `pnpm` in `frontend/`. For frontend-only checks, run `cd frontend && pnpm lint`, `pnpm test`, or `pnpm build`. Do not add or update `package-lock.json`; keep `frontend/pnpm-lock.yaml` as the frontend lockfile.
+For frontend dependency and script workflows, use `pnpm` in `frontend/`. For frontend-only checks, use `make frontend-lint`, `make frontend-test`, or `make frontend-build`. Do not add or update `package-lock.json`; keep `frontend/pnpm-lock.yaml` as the frontend lockfile.
 
 ## Coding Style & Naming Conventions
 Python targets 3.13+, uses 4-space indentation, and is formatted by Ruff with a 100-character line limit. Keep backend modules `snake_case`, classes `PascalCase`, and constants `UPPER_SNAKE_CASE`. TypeScript/React code in `frontend/` uses 2-space indentation, component names in `PascalCase`, and route files following Next.js App Router conventions such as `app/page.tsx` and `app/layout.tsx`.
 
 ## Testing Guidelines
-Backend tests use `pytest` with `pytest-asyncio`; name files `test_*.py` and keep test names behavior-focused, for example `test_get_agent_returns_404_when_agent_missing`. Add tests alongside backend changes, especially for API endpoints, repositories, and simulation behavior. Frontend tests use Jest + @testing-library/react; test files live in `__tests__/` directories alongside source modules. Run `cd frontend && pnpm test` after UI changes.
+Backend tests use `pytest` with `pytest-asyncio`; name files `test_*.py` and keep test names behavior-focused, for example `test_get_agent_returns_404_when_agent_missing`. Add tests alongside backend changes, especially for API endpoints, repositories, and simulation behavior. Frontend tests use Jest + @testing-library/react; test files live in `__tests__/` directories alongside source modules. Run `make frontend-test` after UI changes.
 
 ## Commit & Pull Request Guidelines
 Use Conventional Commits for all commit messages:
@@ -49,9 +52,9 @@ Use the lightweight `docs/` hierarchy instead of the old flat layout. New featur
 
 ## Simulation and Unreal Engine
 
-- On Windows, dot-source `. ./scripts/dev-env.ps1` in the project shell before development, recordings, model downloads or install verification. It scopes temp files, UE automation and Zen to this checkout's ignored `build/`. Use `build/downloads/` for model staging. Keep browser profiles, secrets and installed user data outside the checkout. Never redirect system-wide AppData.
+- On Windows run `make doctor` or `make install` first. Make uses the workspace temp directory. For tools started manually outside Make, dot-source `. ./scripts/dev-env.ps1` in that shell. It scopes temp files, UE automation and Zen to this checkout's ignored `build/`. Use `build/downloads/` for model staging. Keep browser profiles, secrets and installed user data outside the checkout. Never redirect system-wide AppData.
 - Use a temporary directory under `build/temp/` for install tests, clean it up after the test, and keep final releases in `dist/`. Preserve raw frames until the corresponding video has been verified and any needed source footage archived. See the [demo storage guide](docs/operations/TOWN_DEMO.md#开发缓存与录制归档).
-- Check `make cache-status` and preview `make cache-prune` before applying retention. Never clear build/ wholesale. Use `tools/unreal/project_cache.py encode` for Frame or Motion sequences.
+- Check `make cache-status` and preview `make cache-prune` before applying retention. Never clear build/ wholesale. Use `make ue-encode` for Frame or Motion sequences.
 
 - Before parallel work, verify `git rev-parse --show-toplevel` and `git status -sb`. Main owns UE, tools/unreal, frontend, CI and integration. Use the separate feat/agent-world worktree for backend, agents, scenarios and migrations. Never switch the other window's branch or stage its edits.
 - Start each backend iteration from the integrated baseline with `git merge --ff-only main` in a clean backend worktree. If branches diverge, preserve both histories and coordinate integration. Never reset shared work. Use uv for Python and the frontend's pinned pnpm for Node.
@@ -61,5 +64,5 @@ Use the lightweight `docs/` hierarchy instead of the old flat layout. New featur
 
 - Keep Python authoritative for simulation state. Limit model calls to planning, decisions, event reactions and reflection. Routine movement and work/rest execution stay deterministic. Model responses never write world state directly.
 - Add rollback tests before changing transaction boundaries. Reuse repository no-commit helpers, keep scenario updates separate from persistence, and test seed rollback independently. Day-boundary telemetry remains best-effort.
-- From the repository root after backend setup, run `uv run --project backend --no-sync python tools/unreal/ue.py check`. UE only presents world state. Do not hand-edit `unreal/TrumanWorldUE/Content/Generated/`. Use stable IDs in `TW_` diagnostics and inspect `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl` on failure.
+- From the repository root after backend setup, use `make ue-check` for full asset regeneration or `make ue-test` for routine verification. UE only presents world state. Do not hand-edit `unreal/TrumanWorldUE/Content/Generated/`. Use stable IDs in `TW_` diagnostics and inspect `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/events.jsonl` on failure.
 - See the [UE workflow](docs/engineering/UNREAL_AI_NATIVE_WORKFLOW.md) and [automation guide](docs/engineering/UNREAL_AUTOMATION.md). Default to dry runs for paid services and confirm before uploading project assets.

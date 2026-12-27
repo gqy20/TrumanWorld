@@ -50,13 +50,13 @@ def test_external_listener_and_next_lock(tmp_path, monkeypatch):
         sock.listen()
         port = sock.getsockname()[1]
         monkeypatch.setenv("FRONTEND_PORT", str(port))
-        monkeypatch.setattr(sys, "argv", [str(SCRIPT), "frontend-clean-port"])
+        monkeypatch.setattr(sys, "argv", [str(SCRIPT), "frontend-dev"])
         with pytest.raises(RuntimeError, match=str(port)):
             dev.main()
         with pytest.raises((RuntimeError, dev.psutil.AccessDenied)):
             dev.request_stop([port])
         assert sock.getsockname()[1] == port
-    assert dev.main() == 0
+    dev.check_ports([port])
     assert lock.read_bytes() == b"locked"
 
 
