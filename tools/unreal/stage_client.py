@@ -78,6 +78,10 @@ def stage_host(bundle, stage):
     temp.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=temp) as directory:
         env = Path(directory) / "env"
+        build_env = dict(
+            os.environ, UV_PROJECT_ENVIRONMENT=str(env), UV_LINK_MODE="copy"
+        )
+        build_env.pop("VIRTUAL_ENV", None)
         subprocess.run(
             [
                 "uv",
@@ -96,7 +100,7 @@ def stage_host(bundle, stage):
                 sys.executable,
             ],
             cwd=repo,
-            env=dict(os.environ, UV_PROJECT_ENVIRONMENT=str(env)),
+            env=build_env,
             check=True,
         )
         shutil.copytree(
