@@ -235,6 +235,10 @@ def public_events(data):
         seen.add(event["id"])
         conversation = field == "conversation_id"
         key = (field, link, "" if conversation else actor)
+        outing = payload.get("outing_id")
+        if (kind == "speech" and isinstance(outing, str) and 0 < len(outing) <= 320
+                and outing.isprintable()):
+            key = ("outing_id", outing, "")
         target = event.get("target_agent_id")
         place = event.get("location_id")
         name = event.get("location_name")
@@ -252,14 +256,18 @@ def public_events(data):
             location_name=label(name or places[place]) if place in places else "",
             text=label(payload.get("message"), 160) if kind == "speech" else "",
             conversation_id=link if conversation else "",
+            **({"outing_id": outing} if key[0] == "outing_id" else {}),
         )
 
 
 def timeline(data, events, previous):
     rows = {row["id"]: row for row in previous}
     minutes = data["run"].get("tick_minutes")
-    for _, row in events:
+    for (field, link, _), row in events:
+        trace = f"{field}:{link}" if link else ""
         if row["id"] in rows:
+            if field == "outing_id" and rows[row["id"]].get("link") != trace:
+                rows[row["id"]] = dict(rows[row["id"]], link=trace)
             continue
         stamp = ""
         if type(minutes) is int and minutes > 0 and isinstance(data.get("world_time"), str):
@@ -269,7 +277,7 @@ def timeline(data, events, previous):
                 stamp = time_at.strftime("%Y-%m-%d %H:%M")
             except (ValueError, OverflowError):
                 pass  # A missing or invalid clock still leaves the authoritative tick.
-        rows[row["id"]] = dict(row, stamp=stamp)
+        rows[row["id"]] = dict(row, stamp=stamp, link=trace)
     return sorted(rows.values(), key=lambda row: row["tick"], reverse=True)[:128]
 
 
@@ -297,7 +305,7 @@ def story(data, previous=(), events=None):
     prior = {row["id"] for row in previous}
     continuing = previous[-1]["actor_id"] if previous else None
     subject = data.get("subject_agent_id")
-    for rows in groups.values():
+    for key, rows in groups.items():
         # A turn's structural events can share the same timestamp as its dialogue.
         rows.sort(
             key=lambda r: (
@@ -305,8 +313,11 @@ def story(data, previous=(), events=None):
                 r["event_type"] in ("speech", "move_arrived", "activity_completed"),
             )
         )
-        if len(rows) >= 2 and rows[-1]["tick"] == tick:
-            choices.append(rows[-4:])
+        if rows[-1]["tick"] == tick:
+            if key[0] == "outing_id":
+                return rows[-4:]
+            if len(rows) >= 2:
+                choices.append(rows[-4:])
     return max(
         choices,
         default=[],
@@ -359,6 +370,8 @@ class Live:
         self.recovering = False
         self.workbench = None
         self.read_history = None
+        self.history_tick = None
+        self.history_available = True
 
     def connect(self):
         """Retry only transport failures, before handing the first scene to UE."""
@@ -372,6 +385,59 @@ class Live:
                     raise
                 self.event("live.retry", simulation_run_id=self.run, delay_s=delay)
                 time.sleep(delay)
+
+    def read_window(self, start, end, request_id):
+        """Only the public projection is safe to replay. Keep history off the action path."""
+        conn = self.connection(self.host, timeout=2)
+        try:
+            path = self.path.removesuffix("/world") + f"/events/public?since_tick={start}&through_tick={end}&limit=2000"
+            conn.request("GET", path, headers={"X-Request-ID": request_id})
+            response = conn.getresponse()
+            if response.status == 404:
+                self.history_available = False
+                raise OSError("public window unavailable")
+            if response.status != 200 or response.getheader("X-Request-ID") not in (None, request_id):
+                raise OSError("invalid public window response")
+            payload = response.read(8 * 1024 * 1024 + 1)
+            if len(payload) > 8 * 1024 * 1024:
+                raise ValueError("public window too large")
+            window = json.loads(payload)
+            rows = window["events"]
+            if not isinstance(rows, list) or len(rows) > 2000 or type(window["truncated"]) is not bool:
+                raise ValueError("invalid public window")
+            if any(not isinstance(e, dict) or type(e.get("tick_no")) is not int
+                   or not start <= e["tick_no"] <= end for e in rows):
+                raise ValueError("invalid event tick")
+            return snapshot.public_window({"recent_events": rows}), window["truncated"]
+        finally:
+            conn.close()
+
+    def backfill(self, data, scene, request_id):
+        end = scene["tick"]
+        if self.last is None:
+            self.history_tick = end
+            return
+        start = self.history_tick if self.history_tick is not None else self.last["tick"]
+        if not self.history_available or (start == end and not self.failures):
+            return
+        fields = dict(simulation_run_id=self.run, request_id=request_id, since_tick=start, through_tick=end)
+        try:
+            rows, partial = self.read_window(start, end, request_id)
+            if partial:
+                self.event("live.history_truncated", **fields)
+                # Retry the boundary tick inclusively. Only complete ticks advance the cursor.
+                if not rows or rows[-1]["tick_no"] <= start:
+                    return
+            merged = dict(data, recent_events=snapshot.public_window(data) + list(reversed(rows)))
+            before = {entry["id"] for entry in scene["timeline"]}
+            events = list(public_events(merged))
+            scene["timeline"] = timeline(merged, events, scene["timeline"])
+            self.history_tick = rows[-1]["tick_no"] if partial else end
+            self.event("live.history_read", **fields, events=len(rows),
+                       added=sum(row["id"] not in before for row in scene["timeline"]))
+        except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, AttributeError) as exc:
+            self.event("live.history_failed", **fields, error_type=type(exc).__name__,
+                       fallback=not self.history_available)
 
     def project(self, data):
         if not isinstance(data, dict) or data["run"]["id"] != self.run:
@@ -519,6 +585,7 @@ class Live:
             return
         finally:
             conn.close()
+        self.backfill(data, scene, request_id)
         self.last_success = time.monotonic()
         if self.workbench:
             self.workbench.observe(data, request_id)

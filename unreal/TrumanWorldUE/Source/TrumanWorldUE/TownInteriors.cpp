@@ -888,7 +888,12 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         Shape({90,238,127}, {32,33,42}, TEXT("Bean"), false, TEXT("E04"));
         Shape({90,157,140}, {52,94,68}, TEXT("Sky"), false, TEXT("E02"));
         Shape({90,157,184}, {44,60,20}, TEXT("Clay"), false, TEXT("E08"));
-        Shape({90,78,125}, {34,32,38}, TEXT("Slate"), false, TEXT("E03"));
+        Shape({90,91,125}, {34,32,38}, TEXT("Slate"), false, TEXT("E03"));
+        if (auto *Cup = Shape({125,51,112}, {9,9,12}, TEXT("Paper"), false, TEXT("cup"), 180, true))
+        {
+            Cup->SetMobility(EComponentMobility::Movable);
+            Cup->ComponentTags.Add(TEXT("TW_CounterCup"));
+        }
         Shape({245,-50,193}, {46,98,118}, Trim, false, TEXT("E06"));
         Shape({242,160,71}, {60,113,142}, TEXT("Oak"), true);
         Shape({242,160,161}, {48,95,38}, TEXT("Brass"), false, TEXT("E05"));
@@ -916,8 +921,9 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
             Shape({135,Y,252}, {39,39,50}, TEXT("Brass"), false, TEXT("E07"), 180, true);
         }
         Slot(TEXT("service"), 174, 51, 180);
-        Slot(TEXT("queue"), -23, 51, 0);
-        Slot(TEXT("queue2"), -126, 52, 0);
+        Slot(TEXT("queue"), 9, 51, 0);
+        Slot(TEXT("queue2"), -91, 51, 0);
+        Slot(TEXT("standby1"), -191, 51, 0);
     }
     else if (Clinic)
     {
@@ -1028,7 +1034,7 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         TArray<FVector> Path;
         return ResidentRoute(Entry, Destination, S.Furniture(Entry, Destination), Path);
     };
-    int32 Extra = 0;
+    int32 Extra = Cafe ? 1 : 0;
     for (double Offset = S.HalfWidth - 82; Offset >= 80 && Extra < 5; Offset -= 92)
         for (double Side : {-1.,1.})
             for (double X = -201; X <= 207 && Extra < 5; X += 102)

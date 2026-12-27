@@ -342,6 +342,8 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
                 !(At >= 0 && At <= Tick) || At != int32(At))
                 continue;
             FTimelineEvent Entry;
+            Entry.Id = Label(*Row, TEXT("id"), 320);
+            Entry.Link = Label(*Row, TEXT("link"), 352);
             Entry.Tick = int32(At);
             Entry.ActorId = Label(*Row, TEXT("actor_id"), 320);
             Entry.TargetId = Label(*Row, TEXT("target_id"), 320);

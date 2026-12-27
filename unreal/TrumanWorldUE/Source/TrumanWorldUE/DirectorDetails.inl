@@ -35,8 +35,14 @@ if (Panel == EAction::Resident || Panel == EAction::Room)
             Text(L + 110, Top + 86, 176, 40, Place && !Place->Name.IsEmpty() ? Place->Name : TEXT("未知"), Ink);
         Box(L + 16, Top + 133, 272, 44, FLinearColor(1, .81f, .38f));
         Text(L + 26, Top + 133, 78, 44, TEXT("当前动作"), Ink);
-        Text(L + 110, Top + 133, 164, 44,
-             Resident && !Resident->Action.IsEmpty() ? Label(Resident->Action) : TEXT("未知"), Ink, 13);
+        const FString Phase = Activity(SelectedId);
+        const bool HasGoal = Resident && !Resident->ActivityLabel.IsEmpty() &&
+            Resident->ActivityLabel != TEXT("空闲") && Resident->ActivityLabel != Phase;
+        Text(L + 110, Top + 133, 170, HasGoal ? 23 : 44, Phase, Ink, 11);
+        if (HasGoal)
+            Text(L + 110, Top + 155, 170, 20, TEXT("计划 · ") + Resident->ActivityLabel, Teal, 9);
+        else if (Resident && Resident->ActivityProgress >= 0)
+            Box(L + 110, Top + 171, 158 * Resident->ActivityProgress, 3, Teal, true);
         Text(L + 20, Top + 182, 250, 33, TEXT("近期公开对话"), Ink, 12);
         int32 Shown = 0;
         for (const auto &Speech : Town->PublicSpeech)

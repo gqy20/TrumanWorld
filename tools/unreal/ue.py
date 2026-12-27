@@ -118,7 +118,7 @@ def diagnostic(line):
                 "live_version", "previous_tick", "angle", "rooms",
                 "residents", "resident_assets", "near", "mid", "far", "lots", "tiles",
                 "beds", "roads", "visible", "changed", "total", "standby", "seats",
-                "barriers", "reachable", "duration",
+                "barriers", "reachable", "duration", "audio", "muted", "rain", "instances",
             )
             and value.isdecimal()
         ):
@@ -139,7 +139,7 @@ def diagnostic(line):
         elif key in (
             "id", "request_id", "status", "from", "to", "reason", "clip", "view", "slot", "layout",
             "phase", "intent", "interaction", "location_id", "resource_id", "prop", "leg", "focus", "origin",
-            "event_type",
+            "event_type", "order",
         ):
             fields[key] = value
     return fields
@@ -918,11 +918,15 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={RoomLayout}")
         markers.append("Result={Success} Name={ResidentLabels}")
         markers.append("Result={Success} Name={ResidentBubbleMotion}")
+        markers.append("Result={Success} Name={StoryCamera}")
+        markers.append("Result={Success} Name={TownAtmosphere}")
     if name == "snapshot" and getattr(opts, "director_check", False):
         args.extend(["-TWDirector", "-TWDeskCheck", "-RenderOffscreen", f"-TWEvidence={RUN.name}"])
         markers.extend(["TW_DESK_READY", "TW_DESK_CHECK_OK"])
         result = execute(name, args, markers, context=context)
-        images = [RUN / f"{view}.png" for view in ("Overview", "Follow", "Cafe", "Workbench", "Labels")]
+        images = [RUN / f"{view}.png" for view in (
+            "Overview", "Follow", "Cafe", "Workbench", "Labels", "StoryTrace"
+        )]
         for path in images:
             check_png(path)
         return {**result, "images": [str(path) for path in images]}

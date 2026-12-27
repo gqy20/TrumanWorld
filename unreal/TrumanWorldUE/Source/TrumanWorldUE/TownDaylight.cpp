@@ -12,6 +12,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "TimerManager.h"
+#include "TownAtmosphere.h"
 
 void ASandboxGameMode::InitDaylight(ADirectionalLight *Sun, ADirectionalLight *Fill, float Hour)
 {
@@ -44,16 +46,32 @@ void ASandboxGameMode::InitDaylight(ADirectionalLight *Sun, ADirectionalLight *F
         Light->SetAttenuationRadius(455);
         Lanterns.Add(Lamp);
     }
-    Overcast = FParse::Param(FCommandLine::Get(), TEXT("TWOvercast"));
+    Raining = FParse::Param(FCommandLine::Get(), TEXT("TWRain"));
+    Overcast = Raining || FParse::Param(FCommandLine::Get(), TEXT("TWOvercast"));
     FParse::Value(FCommandLine::Get(), TEXT("TWHour="), Hour);
     SetTownHour(Hour);
+    auto Atmosphere = MakeShared<FTownAtmosphere>();
+    Atmosphere->Init(Sun);
+    FTimerHandle WeatherTimer;
+    GetWorldTimerManager().SetTimer(WeatherTimer, FTimerDelegate::CreateWeakLambda(this, [this, Atmosphere] {
+        if (KeyLight.IsValid())
+            Atmosphere->Step(KeyLight.Get(), WorldAgents, Raining, !ActiveInterior().IsEmpty(),
+                             bLiveStale || (LiveTick >= 0 && MotionRate <= 0));
+    }), 1.f / 24, true);
     auto *Player = GetWorld()->GetFirstPlayerController();
     if (Player)
     {
         EnableInput(Player);
+        FInputKeyBinding Mute(FInputChord(EKeys::F8), IE_Pressed);
+        Mute.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, [Atmosphere] {
+            Atmosphere->ToggleMute();
+        });
+        InputComponent->KeyBindings.Add(MoveTemp(Mute));
         FInputKeyBinding Weather(FInputChord(EKeys::F9), IE_Pressed);
         Weather.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, [this] {
-            Overcast = !Overcast;
+            const bool WasRain = Raining;
+            Raining = Overcast && !WasRain;
+            Overcast = !WasRain;
             const float HourNow = LastHour;
             LastHour = -1;
             SetTownHour(HourNow);
@@ -85,7 +103,7 @@ void ASandboxGameMode::SetTownHour(float Hour)
     Sun->SetLightColor(FMath::Lerp(FLinearColor(.30f,.44f,.81f), Gold, Day));
     Sun->SetIntensity((.48f + Day * (1.18f + Noon * 1.09f)) * (Overcast ? .45f : 1.f));
     Fill->SetLightColor(FMath::Lerp(FLinearColor(.46f,.59f,.88f), FLinearColor(.82f,.91f,1), Day));
-    Fill->SetIntensity(.67f + Day * (.54f + Noon * 1.03f));
+    Fill->SetIntensity(.67f + Day * (.54f + Noon * 1.03f) + .65f * Day * (1 - Noon));
     if (auto *Post = KeyLight->FindComponentByClass<UPostProcessComponent>())
         Post->Settings.AutoExposureBias = GetDefault<UPostProcessComponent>()->Settings.AutoExposureBias
             + .22f - .27f * Day + (Overcast ? .18f : 0.f);
@@ -98,13 +116,13 @@ void ASandboxGameMode::SetTownHour(float Hour)
             });
             Lamp->GetLightComponent()->SetIntensity(Dark ? 0.f : 1120.f * Lamps);
         }
-    SetTownWeather(KeyLight.Get(), Overcast);
+    SetTownWeather(KeyLight.Get(), Overcast, Raining);
     auto *Fog = TownFog->GetComponent();
-    Fog->SetFogDensity(Overcast ? .048f : .003f + (1 - Noon) * Day * .009f);
+    Fog->SetFogDensity(Raining ? .075f : Overcast ? .048f : .003f + (1 - Noon) * Day * .009f);
     Fog->SetStartDistance(950);
     Fog->SetFogInscatteringColor(FMath::Lerp(FLinearColor(.015f,.025f,.08f),
                                               FLinearColor(.45f,.53f,.65f), Day));
     if (FMath::FloorToInt(LastHour) != FMath::FloorToInt(Hour))
-        UE_LOG(LogTemp, Display, TEXT("TW_DAYLIGHT hour=%.2f overcast=%d lights=%d"), Hour, Overcast, Lanterns.Num());
+        UE_LOG(LogTemp, Display, TEXT("TW_DAYLIGHT hour=%.2f overcast=%d lights=%d rain=%d"), Hour, Overcast, Lanterns.Num(), Raining);
     LastHour = Hour;
 }

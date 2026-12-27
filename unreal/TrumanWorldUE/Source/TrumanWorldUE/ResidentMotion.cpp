@@ -92,8 +92,8 @@ struct FResidentProxy : FAnimInstanceProxy
     TWeakObjectPtr<USkeletalMesh> Rig;
     int32 HeadIndex = INDEX_NONE;
     int32 ChestIndex = INDEX_NONE;
-    FVector ChestAxis = FVector::UpVector;
-    float ChestTurn = 0;
+    FVector ChestAxis = FVector::UpVector, ChestPitch = FVector::ForwardVector, ChestRoll = FVector::RightVector;
+    float ChestTurn = 0, Breath = 0, Sway = 0;
     FVector HeadAxis = FVector::ForwardVector;
     FVector LookAxis = FVector::UpVector;
     float GripR = 0, GripL = 0, HeadNod = 0, HeadTurn = 0;
@@ -126,8 +126,12 @@ struct FResidentProxy : FAnimInstanceProxy
         if (ChestIndex == INDEX_NONE)
             ChestIndex = Ref.FindBoneIndex(TEXT("spine"));
         if (ChestIndex != INDEX_NONE)
-            ChestAxis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, ChestIndex)
-                .GetRotation().UnrotateVector(FVector::UpVector);
+        {
+            const FQuat Basis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, ChestIndex).GetRotation();
+            ChestAxis = Basis.UnrotateVector(FVector::UpVector);
+            ChestPitch = Basis.UnrotateVector(FVector::ForwardVector);
+            ChestRoll = Basis.UnrotateVector(FVector::RightVector);
+        }
         if (HeadIndex != INDEX_NONE)
         {
             const FQuat Basis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, HeadIndex).GetRotation();
@@ -176,9 +180,17 @@ struct FResidentProxy : FAnimInstanceProxy
             WristTarget = Motion->GetOwningComponent()->GetComponentTransform().InverseTransformPosition(Table)
                 - FVector(10.1, -4.7, .2) * 1.06;
         }
-        GripR = Motion->RightGrip;
+        else if (!ExternalCup && Motion->CounterReach > 0)
+        {
+            Reach = Motion->CounterReach;
+            WristTarget = Motion->GetOwningComponent()->GetComponentTransform()
+                .InverseTransformPosition(Motion->CounterTarget) - FVector(0, 7, 0);
+        }
+        GripR = FMath::Lerp(Motion->RightGrip, .4f, Motion->CounterReach);
         GripL = Motion->LeftGrip;
-        HeadNod = Motion->Nod;
+        HeadNod = Motion->Nod - .11f * Motion->CounterReach;
+        Breath = Motion->Breath;
+        Sway = Motion->Sway;
         ChestTurn = ChestIndex == INDEX_NONE ? 0.f : Motion->PeerTurn * .29f;
         HeadTurn = Motion->Glance + Motion->PeerTurn - ChestTurn;
         Current = Motion->Current;
@@ -235,8 +247,12 @@ struct FResidentProxy : FAnimInstanceProxy
                 Local.SetRotation((Local.GetRotation() * FQuat(Axis, Angle)).GetNormalized());
             }
         };
-        if (ChestIndex != INDEX_NONE && ChestTurn != 0.f)
+        if (ChestIndex != INDEX_NONE)
+        {
             Rotate(ChestIndex, ChestAxis, ChestTurn);
+            Rotate(ChestIndex, ChestPitch, Breath);
+            Rotate(ChestIndex, ChestRoll, Sway);
+        }
         if (HeadIndex != INDEX_NONE)
         {
             Rotate(HeadIndex, HeadAxis, HeadNod);
@@ -255,8 +271,11 @@ struct FResidentProxy : FAnimInstanceProxy
             const auto Prop = Container.MakeCompactPoseIndex(FMeshPoseBoneIndex(CupIndex));
             if (Prop.IsValid())
                 Output.Pose[Prop].SetScale3D(FVector(.0001));
+        }
+        if (Reach > 0)
+        {
             const int32 Wrist = Container.GetReferenceSkeleton().FindBoneIndex(TEXT("hand_r"));
-            if (Reach > 0 && Wrist != INDEX_NONE)
+            if (Wrist != INDEX_NONE)
             {
                 const auto Hand = Container.MakeCompactPoseIndex(FMeshPoseBoneIndex(Wrist));
                 if (Hand.IsValid())
@@ -377,6 +396,7 @@ FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<F
     const FVector Forward = Direct.GetSafeNormal2D();
     const FVector Right(-Forward.Y, Forward.X, 0.);
     double Bias = 0;
+    double Pace = 1;
     for (const auto &Peer : Peers)
     {
         const FVector Diff = Peer.Position - Start;
@@ -389,15 +409,16 @@ FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<F
         {
             if (Ahead < 65 + Step)
                 return FVector::ZeroVector;
+            Pace = FMath::Min(Pace, .35 + .65 * FMath::SmoothStep(65., 105., Ahead));
             continue;
         }
         Bias = Lateral > 4 ? -1 : 1;
     }
     if (Bias == 0)
-        return Direct;
+        return Direct * Pace;
     for (double Angle : {43., 72., 90., -43., -72., -90.})
     {
-        const FVector Move = Direct.RotateAngleAxis(Angle * Bias, FVector::UpVector);
+        const FVector Move = (Direct * Pace).RotateAngleAxis(Angle * Bias, FVector::UpVector);
         const FVector Next = Start + Move;
         const bool Crowded = Peers.ContainsByPredicate([&](const FResidentPeer &Peer) {
             return FMath::Abs(Peer.Position.Z - Next.Z) < 120 &&
@@ -480,6 +501,15 @@ void UResidentMotion::Express(float Delta, bool Moving)
         - .11f * Attention - .12f * Listening * FMath::Square(FMath::Max(0.f, FMath::Cos(3.f * Beat)));
     Glance = .17f * Frown * FMath::Sin(2.f * Beat) + .05f * Listening * FMath::Sin(Beat)
         + .07f * Attention * FMath::Sin(4.f * Beat);
+    // Ease into the pause between phrases without disturbing a hand planted on a prop.
+    const float Free = (Moving || CafeCup.IsValid() || Action == TEXT("phone")) ? 0.f :
+        (1.f - CounterReach) * (1.f - EyesClosed);
+    const float Inhale = FMath::Sin(2.f * Beat + .15f * FMath::Sin(Beat));
+    const float Shift = FMath::Sin(Beat) * (.018f + .015f * Frown) * (1.f - .5f * Seat);
+    Breath = FMath::FInterpTo(Breath, Free * (.016f * Inhale - .04f * Listening - .028f * Conversation * Gesture), Delta, 6.f);
+    Sway = FMath::FInterpTo(Sway, Free * Shift, Delta, 4.f);
+    Glance += Free * .095f * FMath::SmoothStep(.69f, .94f, FMath::Sin(3.f * Beat)) *
+        FMath::Cos(Beat) * (1.f - Attention);
 
     // Drink and phone already contain a right-hand grasp. Only add small pressure changes.
     float Both = .05f;
@@ -500,7 +530,8 @@ void UResidentMotion::Express(float Delta, bool Moving)
     Mesh->SetMorphTarget(TEXT("Surprise"), Surprise);
     Mesh->SetMorphTarget(TEXT("Doubt"), Doubt);
     Mesh->SetMorphTarget(TEXT("Frown"), Frown);
-    Mesh->SetMorphTarget(TEXT("Smile"), FMath::Min(1.f, .16f + .45f * Conversation + .78f * Joy + .2f * Listening)
+    Mesh->SetMorphTarget(TEXT("Smile"), FMath::Min(1.f, .16f + (.38f + .07f * Gesture) * Conversation
+        + .78f * Joy + (.2f + .09f * Inhale) * Listening)
         * (1.f - Frown) * (1.f - Surprise) * (1.f - Doubt) * (1.f - EyesClosed));
     // Alternate stressed and short syllables, with quiet intervals for breathing and listening.
     const float Phrase = FMath::SmoothStep(-.55f, .15f, FMath::Cos(4.f * Beat + .5f * Gesture));
@@ -547,10 +578,11 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         const double Distance = Offset.Size();
         const double Cruise = Jogging ? 250. : 145.;
         const double Speed = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., Cruise) : Cruise;
-        const double Step = FMath::Min(Distance, Speed * Delta);
         // The imported rig faces +Y. One walk cycle covers 104 cm.
         if (Offset.SizeSquared2D() > 1)
             Yaw = Offset.Rotation().Yaw - 90;
+        const double Turn = FMath::Abs(FMath::FindDeltaAngleDegrees(Actor.GetActorRotation().Yaw, double(Yaw)));
+        const double Step = FMath::Min(Distance, Speed * Delta * (1. - .74 * FMath::SmoothStep(28., 115., Turn)));
         PassingHold = FMath::Max(0.f, PassingHold - Delta);
         const FVector Move = PassingHold > 0 ? FVector::ZeroVector :
             ResidentStep(Expected, Route.Last(), Step, Peers, Barriers);

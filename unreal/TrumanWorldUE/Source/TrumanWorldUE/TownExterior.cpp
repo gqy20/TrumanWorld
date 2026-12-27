@@ -149,12 +149,16 @@ void Spray(AStaticMeshActor *Fountain, UStaticMesh *Sphere, UMaterialInterface *
 }
 }
 
-void SetTownWeather(AActor *Sun, bool Overcast)
+void SetTownWeather(AActor *Sun, bool Overcast, bool Raining)
 {
+    if (Raining)
+        Sun->Tags.AddUnique(TEXT("TownRain"));
+    else
+        Sun->Tags.Remove(TEXT("TownRain"));
     if (auto *Clouds = Sun->FindComponentByClass<UVolumetricCloudComponent>())
     {
         Clouds->SetLayerBottomAltitude(Overcast ? 1.1f : 3.f);
-        Clouds->SetLayerHeight(Overcast ? 6.f : 2.2f);
+        Clouds->SetLayerHeight(Raining ? 8.f : Overcast ? 6.f : 2.2f);
     }
 }
 
@@ -255,14 +259,15 @@ void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPt
         return;
     FTimerHandle Handle;
     Sun->GetWorld()->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(
-        Sun, [Sun, Stems = MoveTemp(Stems)] {
+        Sun, [Sun, Stems = MoveTemp(Stems), Wind = 1.]() mutable {
             const double T = Sun->GetWorld()->GetTimeSeconds();
+            Wind += ((Sun->ActorHasTag(TEXT("TownRain")) ? 2.2 : 1.) - Wind) * .08;
             for (const auto &Stem : Stems)
                 if (auto *Tree = Stem.Tree.Get())
                 {
                     const double Gust = FMath::Sin(T * 1.6 + Stem.Phase)
                         + .28 * FMath::Sin(T * 3.4 + Stem.Phase * 1.7);
-                    const FQuat Tilt(FVector::RightVector, Gust * Stem.Amplitude);
+                    const FQuat Tilt(FVector::RightVector, Wind * Gust * Stem.Amplitude);
                     Tree->SetActorLocationAndRotation(Stem.Root + Tilt.RotateVector(Stem.Offset), Tilt * Stem.Rest);
                 }
         }), 1.f / 20, true);

@@ -47,6 +47,63 @@ class LiveFixture(unittest.TestCase):
 
 
 class LiveTest(LiveFixture):
+    def test_outing_trace_does_not_merge_separate_dialogues(self):
+        a, b = self.data["agents"][:2]
+        self.data["recent_events"] = [
+            dict(id=str(i), event_type="speech", tick_no=i, actor_agent_id=a["id"],
+                 target_agent_id=b["id"], payload=dict(message="见面", conversation_id=str(i),
+                 outing_id="invite-1" if i != 3 else None))
+            for i in (4, 3, 2)
+        ]
+        frame = self.poll()
+        self.assertEqual([r["link"] for r in frame["timeline"]],
+                         ["outing_id:invite-1", "conversation_id:3", "outing_id:invite-1"])
+        self.assertEqual([r["conversation_id"] for r in frame["public_speech"]], ["4", "3", "2"])
+        self.assertEqual([r["id"] for r in frame["story"]], ["2", "4"])
+
+    def test_recover_public_history_without_replaying_old_dialogue(self):
+        actor = self.data["agents"][0]["id"]
+        self.data.update(recent_events=[], world_time="2026-01-02T00:05:00")
+        self.data["run"]["tick_minutes"] = 5
+        self.poll()
+        self.data["tick"] = 7
+        row = dict(id="late", event_type="speech", tick_no=5, actor_agent_id=actor,
+                   payload={"conversation_id": "abc", "message": "明天见"})
+        history = Mock(status=200)
+        history.getheader.return_value = None
+        history.read.return_value = json.dumps({
+            "events": [row, row, dict(row, id="private", visibility="private")],
+            "truncated": False,
+        }).encode()
+        self.bridge.connection.return_value.getresponse.side_effect = [self.response, history]
+        frame = self.poll()
+        self.assertEqual([r["id"] for r in frame["timeline"]], ["late"])
+        self.assertEqual(frame["timeline"][0]["link"], "conversation_id:abc")
+        self.assertEqual(frame["timeline"][0]["stamp"], "2026-01-01 23:55")
+        self.assertEqual(frame["public_speech"], [])
+        self.assertFalse(frame["story"])
+        self.assertIn("/events/public?since_tick=4&through_tick=7",
+                      self.bridge.connection.return_value.request.call_args.args[1])
+
+    def test_history_failure_keeps_live_and_retries_inclusive_boundary(self):
+        self.poll()
+        self.data["tick"] = 9
+        with patch.object(self.bridge, "read_window", side_effect=[
+            TimeoutError(), ([{"tick_no": 6}], True), ([], False),
+        ]) as read:
+            self.assertEqual(self.poll()["tick"], 9)
+            self.assertIsNone(self.poll())
+            self.assertIsNone(self.poll())
+            self.assertEqual([call.args[:2] for call in read.call_args_list], [(4, 9), (4, 9), (6, 9)])
+        self.assertEqual(self.bridge.history_tick, 9)
+
+    def test_legacy_server_disables_optional_window(self):
+        self.poll()
+        self.data["tick"] = 7
+        self.bridge.connection.return_value.getresponse.side_effect = [self.response, Mock(status=404)]
+        self.assertEqual(self.poll()["tick"], 7)
+        self.assertFalse(self.bridge.history_available)
+
     def test_only_local_world_reads_have_a_tick_to_respond(self):
         self.poll()
         self.bridge.connection.assert_called_once_with("localhost", timeout=3)

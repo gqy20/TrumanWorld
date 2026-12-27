@@ -128,7 +128,7 @@ else
             else
                 continue;
         }
-        FString State = R->ActivityLabel.IsEmpty() ? Label(Cast.Action) : R->ActivityLabel;
+        FString State = Activity(Cast.Id);
         if (Speech)
             State = TEXT("交谈中");
         else if (Listening)

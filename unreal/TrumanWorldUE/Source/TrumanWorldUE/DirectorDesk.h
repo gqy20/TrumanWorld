@@ -37,6 +37,7 @@ class UDirectorDesk : public UUserWidget
     EAction Panel = EAction::Close;
     int32 LabelMode = 0, TurnPage = 0;
     FString DialogueId;
+    FString TimelineLink;
     TArray<FString> DialoguePages;
     mutable int32 LabelTick = INDEX_NONE;
     mutable double LabelStart = 0;

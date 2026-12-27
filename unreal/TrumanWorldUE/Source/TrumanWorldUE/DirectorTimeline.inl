@@ -3,17 +3,13 @@ const float L = W - 414, Top = 76;
 const auto FocusId = D->CastList.IsValidIndex(D->Selected) ? D->CastList[D->Selected].Id : FString();
 const FString Filters[] = {TEXT("全部"), TEXT("交谈"), TEXT("行程"),
                            FocusId.IsEmpty() ? FString(TEXT("当前居民")) : DisplayName(FocusId)};
-static const TMap<FString, FString> Kinds = {
-    {TEXT("speech"), TEXT("发言")}, {TEXT("conversation_started"), TEXT("发起交谈")},
-    {TEXT("conversation_joined"), TEXT("加入交谈")}, {TEXT("talk_rejected"), TEXT("交谈未成")},
-    {TEXT("move"), TEXT("出发")}, {TEXT("move_arrived"), TEXT("抵达")},
-    {TEXT("move_rejected"), TEXT("出行受阻")}, {TEXT("work"), TEXT("工作")},
-    {TEXT("rest"), TEXT("休息")}, {TEXT("activity_started"), TEXT("开始活动")},
-    {TEXT("activity_completed"), TEXT("完成活动")}};
+const auto& Kinds = StoryCamera::EventNames();
 TArray<int32, TInlineAllocator<128>> Matches;
 for (int32 I = 0; I < Town->PublicTimeline.Num(); ++I)
 {
     const auto &Entry = Town->PublicTimeline[I];
+    if (TimelineFilter == 4 && !StoryCamera::SameThread(TimelineLink, Entry.Link))
+        continue;
     if (TimelineFilter == 1 && Entry.Kind != TEXT("speech") && !Entry.Kind.StartsWith(TEXT("conversation_")) &&
         Entry.Kind != TEXT("talk_rejected"))
         continue;
@@ -27,7 +23,7 @@ for (int32 I = 0; I < Town->PublicTimeline.Num(); ++I)
 const int32 Pages = FMath::Max(1, (Matches.Num() + 3) / 4);
 const int32 Current = FMath::Clamp(TimelinePage, 0, Pages - 1);
 Card(L, Top, 396, 470);
-Text(L + 18, Top, 110, 48, TEXT("剧情时间线"), White, 14);
+Text(L + 18, Top, 116, 48, TimelineFilter == 4 ? TEXT("剧情追踪") : TEXT("剧情时间线"), White, 14);
 Text(L + 140, Top, 204, 48, FString::Printf(TEXT("本次观察    %d 条公开事件"), Matches.Num()), Muted, 10, true);
 Button(L + 352, Top + 8, 34, 32, TEXT("×"), EAction::Close);
 for (int32 I = 0; I < UE_ARRAY_COUNT(Filters); ++I)
@@ -61,7 +57,10 @@ for (int32 I = 0; I < 4 && Matches.IsValidIndex(Current * 4 + I); ++I)
         for (int32 J = 0; J < UE_ARRAY_COUNT(DeskPlaces); ++J)
             if (Place->Asset == DeskPlaces[J].Asset)
                 Button(L + 256, Row + 30, 116, 24, PlaceName(J), EAction::Room, false, J);
-    Text(L + 24, Row + 53, 346, 22, Entry.Message, Ink, 10);
+    const bool CanTrace = !Entry.Link.IsEmpty() && TimelineFilter != 4;
+    Text(L + 24, Row + 53, CanTrace ? 266 : 346, 22, Entry.Message, Ink, 10);
+    if (CanTrace)
+        Button(L + 300, Row + 52, 72, 22, TEXT("追踪"), EAction::TimelineFilter, false, 4, Entry.Link);
 }
 if (Current > 0)
     Button(L + 14, Top + 425, 93, 35, TEXT("较新"), EAction::TimelinePage, false, Current - 1);

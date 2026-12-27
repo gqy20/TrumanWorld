@@ -219,7 +219,52 @@ void UDirectorDesk::CheckControls()
                     case 28:
                         Ok = Click(EAction::TurnPage, -1) && TurnPage == 0 && Click(EAction::Close);
                         break;
-                    case 29:
+                    case 29: {
+                        D->Town->PublicSpeech.Reset();
+                        auto& Events = D->Town->PublicTimeline;
+                        Events.Reset();
+                        const FString& Host = D->CastList[D->Selected].Id;
+                        const FString& Guest = D->CastList[(D->Selected + 1) % D->CastList.Num()].Id;
+                        auto Add = [&](int32 Tick, const TCHAR* Stamp, const TCHAR* Link, const FString& Actor,
+                                       const TCHAR* Words) {
+                            auto& Entry = Events.AddDefaulted_GetRef();
+                            Entry.Id = FString::Printf(TEXT("fixture-%d"), Tick);
+                            Entry.Kind = TEXT("speech");
+                            Entry.ActorId = Actor;
+                            Entry.Stamp = Stamp;
+                            Entry.Link = Link;
+                            Entry.Tick = Tick;
+                            Entry.Message = Words;
+                        };
+                        Add(312, TEXT("2026-12-28 08:00"), TEXT("conversation_id:cafe"), Guest, TEXT("早上好，我到咖啡馆了。"));
+                        Add(306, TEXT("2026-12-28 07:30"), TEXT("conversation_id:park"), Guest, TEXT("广场见。"));
+                        Add(138, TEXT("2026-12-27 17:30"), TEXT("conversation_id:cafe"), Host, TEXT("明早八点在咖啡馆见。"));
+                        Ok = Click(EAction::Timeline) && Panel == EAction::Timeline;
+                        break;
+                    }
+                    case 30:
+                        Ok = Click(EAction::TimelineFilter, 4) && TimelineFilter == 4 &&
+                             TimelineLink == TEXT("conversation_id:cafe") && TimelinePage == 0;
+                        break;
+                    case 31: {
+                        const auto Rows = Targets.FilterByPredicate([](const FTarget& T) {
+                            return !T.World && T.Action == EAction::Resident;
+                        });
+                        Ok = Rows.Num() == 2 && Rows[0].Id == D->Town->PublicTimeline[0].ActorId &&
+                             Rows[1].Id == D->Town->PublicTimeline[2].ActorId &&
+                             !Click(EAction::TimelineFilter, 4);
+                        Capture(TEXT("StoryTrace.png"));
+                        break;
+                    }
+                    case 32:
+                        Ok = Click(EAction::TimelineFilter, 0) && TimelineFilter == 0 && TimelineLink.IsEmpty();
+                        break;
+                    case 33:
+                        Ok = Targets.FilterByPredicate([](const FTarget& T) {
+                            return T.Action == EAction::TimelineFilter && T.Index == 4;
+                        }).Num() == 3 && Click(EAction::Close);
+                        break;
+                    case 34:
                         UE_LOG(LogTemp, Display, TEXT("TW_DESK_CHECK_OK"));
                         FGenericPlatformMisc::RequestExit(false);
                         return;

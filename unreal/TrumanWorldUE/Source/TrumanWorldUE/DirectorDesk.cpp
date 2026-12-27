@@ -1,5 +1,7 @@
 #include "DirectorDesk.h"
 #include "ResidentLabels.h"
+#include "ResidentTree.h"
+#include "ResidentMotion.h"
 #include "TownDirector.h"
 #include "SandboxGameMode.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -49,6 +51,9 @@ FString Label(const FString &Value)
         {TEXT("drink"), TEXT("喝饮品")},    {TEXT("use_object"), TEXT("使用物品")},
         {TEXT("eat"), TEXT("用餐")},        {TEXT("sleep"), TEXT("睡眠")},
         {TEXT("think"), TEXT("思考")},      {TEXT("sit"), TEXT("就座")},
+        {TEXT("queue"), TEXT("候位")},      {TEXT("listen"), TEXT("倾听")},
+        {TEXT("read"), TEXT("阅读")},       {TEXT("phone"), TEXT("通话")},
+        {TEXT("carry"), TEXT("搬运")},      {TEXT("jog"), TEXT("慢跑")},
         {TEXT("running"), TEXT("运行中")},  {TEXT("paused"), TEXT("已暂停")},
         {TEXT("created"), TEXT("待启动")}, {TEXT("stopped"), TEXT("已停止")},
         {TEXT("failed"), TEXT("运行失败")}, {TEXT("completed"), TEXT("已结束")}};
@@ -168,6 +173,29 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         const auto *Profile = Town->PublicResidents.Find(Id);
         return Profile && !Profile->Name.IsEmpty() ? Profile->Name : FString(TEXT("未具名居民"));
     };
+    auto Activity = [&](const FString& Id) -> FString {
+        const auto* Profile = Town->PublicResidents.Find(Id);
+        if (!Profile)
+            return TEXT("未知");
+        const auto* Run = Town->Executions.FindRef(Id).Get();
+        const FString& Goal = Profile->ActivityLabel;
+        if (Run && Run->Motion.IsValid())
+        {
+            switch (Run->DesiredPhase())
+            {
+            case EResidentPhase::Wait:
+                if (Run->Blocked) return TEXT("通行受阻");
+                if (Run->Motion->Paused) return TEXT("已暂停");
+                return Goal.StartsWith(TEXT("等待")) ? Goal : FString(TEXT("排队候位"));
+            case EResidentPhase::Rise: return TEXT("起身中");
+            case EResidentPhase::Approach:
+                return Goal.StartsWith(TEXT("前往")) ? Goal : FString(TEXT("走向目标"));
+            case EResidentPhase::Sit: return TEXT("入座中");
+            default: break;
+            }
+        }
+        return Goal.IsEmpty() || Goal == TEXT("空闲") ? Label(Profile->Action) : Goal;
+    };
     auto PlaceName = [&](int32 Index) -> FString {
         const auto &Site = DeskPlaces[Index];
         for (const auto &Pair : Town->PublicPlaces)
@@ -258,7 +286,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
                          : Minutes < 0 ? TEXT("--:--")
                                        : FString::Printf(TEXT("%02d:%02d"), Minutes / 60, Minutes % 60);
     Card(W / 2 - 127, 16, 254, 42);
-    Text(W / 2 - 114, 16, 48, 42, Town->Overcast ? TEXT("阴天") : TEXT("晴朗"), Gold, 11, true);
+    Text(W / 2 - 114, 16, 48, 42, Town->Raining ? TEXT("下雨") : Town->Overcast ? TEXT("阴天") : TEXT("晴朗"), Gold, 11, true);
     Text(W / 2 - 64, 16, 76, 42, Time, White, 15, true);
     Text(W / 2 + 14, 16, 104, 42,
          Live ? FString::Printf(TEXT("步数  %d"), Town->LiveTick)
@@ -294,7 +322,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         else if (D->CastList.IsValidIndex(D->Selected))
         {
             const auto &R = D->CastList[D->Selected];
-            Text(32, NY + 42, 225, 23, DisplayName(R.Id) + TEXT("   /   ") + Label(R.Action), White, 10);
+            Text(32, NY + 42, 225, 23, DisplayName(R.Id) + TEXT("   /   ") + Activity(R.Id), White, 10);
             Text(32, NY + 66, 225, 23, Live ? TEXT("暂无公开动态") : TEXT("快照仅供观察，世界未推进"), Muted, 10);
         }
     }
@@ -367,7 +395,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
             Text(L + 57, Row, 107, 42, People ? DisplayName(Id) : PlaceName(Index),
                  Ink, 12);
             Text(L + 166, Row, 74, 42,
-                 People ? Label(D->CastList[Index].Action)
+                 People ? Activity(D->CastList[Index].Id)
                         : FString(Selected     ? TEXT("当前")
                                   : Index == 6 ? TEXT("定位")
                                                : TEXT("进入")),
@@ -498,6 +526,7 @@ void UDirectorDesk::Activate(const FTarget &Target)
         HistoryPage = Target.Index;
         break;
     case EAction::TimelineFilter:
+        TimelineLink = Target.Index == 4 ? Target.Id : FString();
         TimelineFilter = Target.Index;
         TimelinePage = 0;
         break;

@@ -30,7 +30,8 @@
 | `H` | 隐藏或恢复 HUD，便于观察和录制 |
 | `Ctrl+1` 至 `Ctrl+6` | 依次查看住宅、公寓、咖啡馆、办公室、医院和商场 |
 | `Ctrl+E` / `Ctrl+0` | 开关当前室内的门 / 返回室外。每处门的状态独立 |
-| `F9` / `F10` | 切换阴天 / 将画面时刻往后调 3 小时。不会改变后端时间 |
+| `F8` | 静音或恢复环境声、脚步和杯子音效 |
+| `F9` / `F10` | 在晴、阴、雨之间切换 / 将画面时刻往后调 3 小时。不会改变后端时间或地点供电 |
 | 空格 | 暂停或继续编排与角色动作，不暂停 Live |
 
 编排会在下一幕重新指定演员和镜头，并持续更新光照。长时间观察某个细节请使用手动导演模式。离线切换视图不指挥居民入座或进屋。Live 按居民实际所在地点创建房间，镜头一次显示一处剖面，其他房间保留人物动作、道具状态和占位。
@@ -67,6 +68,7 @@ uv run --project backend --frozen python tools/unreal/package_demo.py launch --d
 |---|---|
 | 左上角时间控制 | 暂停后点「单步」推进一个模拟步，再点「继续」。可选 0.25、0.5、1、2、4、8 倍，显示值取自后端。镜头在暂停时仍可移动 |
 | 左下角「时间线」 | 按交谈、行程或当前人物筛选，翻页回看本次连接观察到的最近 128 条公开事件。点人物跟拍，点地点切镜。不会回滚存档或重演过去的三维画面 |
+| 时间线「追踪」 | 筛选共享公开关联号的记录。点上方「全部」退出。补读只更新时间线，不播放旧动作和旧气泡 |
 | 导演工作台 → 干预记录 | 查看最近 32 项临时关停和停电。选择生效中的记录，点「撤销」并确认，解除后续限制，已发生的行动不回滚。期间离场仅表示时间上的关联 |
 
 同一时间只发送一条指令。受理后仍要核对地点卡或工作台的实时状态。桥接将运行 ID 和请求 ID 记入用户目录的 `Saved/Automation/director.sqlite`。仅当停业或停电请求收到 HTTP 409 且错误码为 `RUN_TICK_IN_PROGRESS`，即后端明确拒绝入队时，才沿用原请求 ID，间隔 0.25、0.5、1 秒各重试一次，记录 `director.tick_busy`。超时、崩溃或结果未知后不会重发，先核对世界状态和记录。手动重新操作会产生新请求。旧后端缺少历史接口时仍可观察世界。
@@ -342,6 +344,7 @@ foreach ($count in 6,48,120) {
     if ($LASTEXITCODE) { throw "基准失败 $count" }
 }
 uv run --project backend --no-sync python tools/unreal/verify_rooms.py
+uv run --project backend --no-sync python tools/unreal/verify_rooms.py --handoff
 $backend = '../TrumanWorld-Agent/backend'
 uv run --project $backend --no-sync python tools/unreal/live_demo.py --backend-root $backend --duration 120 --verify-reconnect
 ```
@@ -421,7 +424,7 @@ uv run --project backend --no-sync python tools/unreal/live_demo.py --duration 3
 uv run --project backend --no-sync python tools/unreal/verify_rooms.py
 ```
 
-第一项只在隔离演示服务器的第二、三次世界查询返回 503，要求客户端显示断线、恢复并确认同一份重发快照。第二项在打包程序中使用固定输入，同时占用六处室内工位，中断窗边互动，再让该居民从咖啡馆走到办公室。它验证客户端行为，不测后端决策。
+第一项在隔离演示服务器的第二、三次世界查询返回 503，要求客户端显示断线、恢复并确认重发快照。第二项同时占用六处室内工位，中断窗边互动，再让居民走到办公室。第三项检查柜台排队、递杯中断、替换订单及换班后防重播。后两项使用固定输入。
 
 本机回归记录按运行 ID 查找，开发目录见下文。
 

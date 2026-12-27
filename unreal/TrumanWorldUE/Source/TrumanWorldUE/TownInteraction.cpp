@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 #include "Json.h"
 #include "SmartObjectSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
@@ -16,7 +17,7 @@ struct FTownStation
     FSmartObjectSlotHandle Slot;
     FSmartObjectClaimHandle Claim;
     FVector Position;
-    FString Agent, Action, Event;
+    FString Agent, Action, Event, Interaction;
     bool Occupied = false;
     TWeakObjectPtr<UStaticMeshComponent> Prop;
     TWeakObjectPtr<UResidentMotion> User;
@@ -25,6 +26,8 @@ struct FTownStation
 
     void PutBack(const FString &View, const FString &Key, const TCHAR *Reason)
     {
+        if (User.IsValid())
+            User->CounterReach = 0.f;
         if (User.IsValid() && User->CafeCup.IsValid() && User->CafeCup == Prop)
         {
             User->CafeCup.Reset();
@@ -51,6 +54,7 @@ struct FTownStation
         Agent.Reset();
         Event.Reset();
         Action.Reset();
+        Interaction.Reset();
         Claim = FSmartObjectClaimHandle();
         Occupied = false;
     }
@@ -63,6 +67,7 @@ struct FStationRequest
     TArray<FString> Choices;
     int32 Priority = 0;
     bool Incumbent = false;
+    int32 FirstTick = 0;
 };
 
 bool IsChair(const FString &Key)
@@ -99,7 +104,7 @@ TArray<FString> PreferredStations(const FString &View, const FString &Resource, 
             return {TEXT("window"), TEXT("chair")};
         }
         if (Action == TEXT("queue"))
-            return {TEXT("queue2")};
+            return {TEXT("queue2"), TEXT("standby1")};
         if (Action == TEXT("use_object"))
             return {Interaction == TEXT("order_coffee") ? TEXT("queue") : TEXT("service")};
         return {TEXT("chair"), TEXT("window")};
@@ -141,6 +146,8 @@ TMap<FString, FString> AssignStations(TArray<FStationRequest> &Requests, const T
             return A.Priority > B.Priority;
         if (A.Incumbent != B.Incumbent)
             return A.Incumbent;
+        if (A.FirstTick != B.FirstTick)
+            return A.FirstTick < B.FirstTick;
         return A.Id < B.Id;
     });
 
@@ -177,6 +184,22 @@ TMap<FString, FString> AssignStations(TArray<FStationRequest> &Requests, const T
     return Next;
 }
 
+// The cup slides freely across the middle of the counter between the two reachable edges.
+struct FCounterPose
+{
+    float Sender, Receiver, Slide, Lift;
+    int32 Stage;
+};
+
+FCounterPose CounterPose(float Time)
+{
+    const float Sender = FMath::SmoothStep(0.f, .55f, Time) * (1.f - FMath::SmoothStep(.9f, 1.25f, Time));
+    const float Receiver = FMath::SmoothStep(1.25f, 1.65f, Time) * (1.f - FMath::SmoothStep(2.85f, 3.4f, Time));
+    const float Slide = FMath::SmoothStep(.72f, 1.85f, Time);
+    const float Lift = FMath::SmoothStep(1.85f, 2.25f, Time) * (1.f - FMath::SmoothStep(2.4f, 2.85f, Time));
+    return {Sender, Receiver, Slide, Lift, Time < .72f ? 0 : Time < 1.65f ? 1 : Time < 3.4f ? 2 : 3};
+}
+
 }
 
 struct FTownInteraction
@@ -186,6 +209,53 @@ struct FTownInteraction
     FSmartObjectHandle Handle;
     TMap<FString, FTownStation> Stations;
     TMap<FString, FString> Assignments;
+    TMap<FString, int32> Arrival;
+    FString ServedOrder, ServedAgent;
+
+    void Counter(UResidentMotion *Sender, UResidentMotion *Receiver, float Delta)
+    {
+        auto *From = Stations.Find(TEXT("service"));
+        auto *To = Stations.Find(TEXT("queue"));
+        if (!From || !To || !From->Prop.IsValid())
+            return;
+        if (!Sender || !Receiver || From->Interaction != TEXT("work") ||
+            To->Interaction != TEXT("order_coffee") || To->Event.IsEmpty() ||
+            From->Action != TEXT("use_object") || To->Action != TEXT("use_object"))
+        {
+            if (From->User.IsValid() || To->User.IsValid())
+            {
+                From->PutBack(View, TEXT("service"), TEXT("interrupted"));
+                To->PutBack(View, TEXT("queue"), TEXT("interrupted"));
+            }
+            return;
+        }
+        if (From->Seconds == 0 && ServedOrder == To->Event && ServedAgent == To->Agent)
+            return;
+        From->User = Sender;
+        To->User = Receiver;
+        const int32 Last = From->Seconds == 0 ? -1 : CounterPose(From->Seconds).Stage;
+        if (Last == 3)
+            return;
+        From->Seconds += Delta;
+        const auto Pose = CounterPose(From->Seconds);
+        if (Pose.Stage != Last)
+        {
+            static const TCHAR *Stages[] = {TEXT("reach"), TEXT("slide"), TEXT("receive"), TEXT("placed")};
+            UE_LOG(LogTemp, Display, TEXT("TW_HANDOFF view=Cafe order=%s from=%s to=%s phase=%s"),
+                   *To->Event, *From->Agent, *To->Agent, Stages[Pose.Stage]);
+        }
+        if (Pose.Stage == 3)
+        {
+            ServedAgent = To->Agent;
+            ServedOrder = To->Event;
+        }
+        auto *Cup = From->Prop.Get();
+        Cup->SetWorldLocation(From->Rest.GetLocation() + FVector(-70 * Pose.Slide, 0, 9 * Pose.Lift));
+        Sender->CounterTarget = Receiver->CounterTarget = Cup->GetComponentTransform()
+            .TransformPosition(Cup->GetStaticMesh()->GetBoundingBox().GetCenter());
+        Sender->CounterReach = Pose.Sender;
+        Receiver->CounterReach = Pose.Receiver;
+    }
 };
 
 void ASandboxGameMode::RegisterTownInteractions(const FString &View, const FString &LocationId,
@@ -232,6 +302,7 @@ void ASandboxGameMode::RegisterTownInteractions(const FString &View, const FStri
     {
         const TCHAR *Key = Prop->ComponentHasTag(TEXT("TW_WindowCup")) ? TEXT("window")
             : Prop->ComponentHasTag(TEXT("TW_ChairCup")) ? TEXT("chair")
+            : Prop->ComponentHasTag(TEXT("TW_CounterCup")) ? TEXT("service")
             : Prop->ComponentHasTag(TEXT("TW_PrintSheet")) ? TEXT("printer")
             : Prop->ComponentHasTag(TEXT("TW_CheckoutItem")) ? TEXT("checkout") : nullptr;
         if (Key && State.Stations.Contains(Key))
@@ -277,6 +348,7 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
     if (!System)
         return false;
     TArray<FStationRequest> Requests;
+    const int32 Tick = Data->GetIntegerField(TEXT("tick"));
     for (const auto &Value : Data->GetArrayField(TEXT("items")))
     {
         const auto Row = Value->AsObject();
@@ -288,19 +360,22 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
         auto &Request = Requests.AddDefaulted_GetRef();
         Request.Row = Row;
         Request.Id = Row->GetStringField(TEXT("id"));
+        const auto *Arrival = State.Arrival.Find(Request.Id);
+        Request.FirstTick = Arrival ? *Arrival : Tick;
         Request.Action = Row->GetStringField(TEXT("action"));
         FString Resource, Interaction;
         Row->TryGetStringField(TEXT("resource_id"), Resource);
         Row->TryGetStringField(TEXT("interaction"), Interaction);
         if (Request.Action == TEXT("idle") &&
-            (((State.View == TEXT("Office") || State.View == TEXT("Clinic")) && Interaction == TEXT("work")) ||
+            (((State.View == TEXT("Office") || State.View == TEXT("Clinic") || State.View == TEXT("Cafe")) &&
+              Interaction == TEXT("work")) ||
              (State.View == TEXT("Office") && Interaction == TEXT("print")) ||
              (State.View == TEXT("Mall") && Interaction == TEXT("pay"))))
             Request.Action = TEXT("use_object");
         Request.Choices = PreferredStations(State.View, Resource, Request.Action, Interaction, Request.Priority);
         const FString Old = State.Assignments.FindRef(Request.Id);
         Request.Incumbent = Request.Choices.Contains(Old);
-        if (Request.Incumbent)
+        if (Request.Incumbent && Request.Action != TEXT("queue"))
             Request.Choices.Swap(0, Request.Choices.Find(Old));
     }
     const auto Next = AssignStations(Requests, State.Stations);
@@ -309,6 +384,7 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
             Pair.Value.Release(*System, State.View, Pair.Key);
 
     State.Assignments.Reset();
+    State.Arrival.Reset();
     for (auto &Request : Requests)
     {
         const auto &Row = Request.Row;
@@ -324,13 +400,16 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
             Station.Agent = Request.Id;
             UE_LOG(LogTemp, Display, TEXT("TW_RESERVE slot=%s agent=%s view=%s"), *Key, *Station.Agent, *State.View);
         }
-        FString Event;
+        FString Event, Interaction;
         Row->TryGetStringField(TEXT("interaction_id"), Event);
-        if (Station.Action != Request.Action || Station.Event != Event)
+        Row->TryGetStringField(TEXT("interaction"), Interaction);
+        if (Station.Action != Request.Action || Station.Event != Event || Station.Interaction != Interaction)
             Station.PutBack(State.View, Key, TEXT("interrupted"));
+        Station.Interaction = Interaction;
         Station.Action = Request.Action;
         Station.Event = Event;
         State.Assignments.Add(Request.Id, Key);
+        State.Arrival.Add(Request.Id, Request.FirstTick);
         Row->SetStringField(TEXT("interior_slot"), Key);
         const TSharedPtr<FJsonObject> *Clips;
         if (!Row->TryGetObjectField(TEXT("clips"), Clips))
@@ -352,6 +431,13 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
             Request.Action = TEXT("sit");
         Row->SetStringField(TEXT("action"), Request.Action);
     }
+    if (State.View == TEXT("Cafe"))
+    {
+        const auto *From = State.Stations.Find(TEXT("service"));
+        const auto *To = State.Stations.Find(TEXT("queue"));
+        if (From && To && From->User.IsValid() != To->User.IsValid())
+            State.Counter(nullptr, nullptr, 0);
+    }
     return ensure(State.Assignments.Num() <= State.Stations.Num());
 }
 
@@ -362,6 +448,7 @@ void ASandboxGameMode::StepTownInteractions(float Delta)
     auto *System = GetWorld()->GetSubsystem<USmartObjectSubsystem>();
     if (!System)
         return;
+    UResidentMotion *Sender = nullptr, *Receiver = nullptr;
     for (auto &Pair : TownInteractions->Stations)
     {
         auto &Station = Pair.Value;
@@ -389,6 +476,10 @@ void ASandboxGameMode::StepTownInteractions(float Delta)
             Station.Occupied = true;
             UE_LOG(LogTemp, Display, TEXT("TW_OCCUPIED slot=%s agent=%s view=%s"), *Pair.Key, *Station.Agent, *TownInteractions->View);
         }
+        if (Pair.Key == TEXT("service"))
+            Sender = Motion;
+        if (Pair.Key == TEXT("queue"))
+            Receiver = Motion;
         auto *Prop = Station.Prop.Get();
         if (!Prop)
             continue;
@@ -421,6 +512,8 @@ void ASandboxGameMode::StepTownInteractions(float Delta)
             Prop->SetWorldLocation(Station.Rest.GetLocation() + FVector(-41 * Scan, 0, 32 * Scan * (1 - Scan)));
         }
     }
+    if (TownInteractions->View == TEXT("Cafe"))
+        TownInteractions->Counter(Sender, Receiver, Delta);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -464,6 +557,34 @@ bool FTownStationTest::RunTest(const FString &Parameters)
     Next = AssignStations(People, Stations);
     TestEqual(TEXT("Keep explicit queue position"), Next.FindRef(TEXT("zoe")), FString(TEXT("standby1")));
     TestEqual(TEXT("Overflow cannot take another claim"), Next.FindRef(TEXT("bob")), FString(TEXT("standby2")));
+    Stations.Add(TEXT("queue2"));
+    People.Reset();
+    for (const TCHAR *Id : {TEXT("zoe"), TEXT("alice")})
+    {
+        auto &Waiting = People.AddDefaulted_GetRef();
+        Waiting.Id = Id;
+        Waiting.FirstTick = Waiting.Id == TEXT("zoe") ? 1 : 2;
+        Waiting.Action = TEXT("queue");
+        Waiting.Choices = PreferredStations(TEXT("Cafe"), TEXT(""), Waiting.Action, TEXT("wait"), Waiting.Priority);
+    }
+    Next = AssignStations(People, Stations);
+    TestEqual(TEXT("Earlier arrival leads the queue"), Next.FindRef(TEXT("zoe")), FString(TEXT("queue2")));
+    TestEqual(TEXT("Second customer stays in line"), Next.FindRef(TEXT("alice")), FString(TEXT("standby1")));
+    const TArray<FResidentPeer> Line = {{FVector(85,0,0), FVector::ForwardVector}};
+    const auto Approach = ResidentStep(FVector::ZeroVector, FVector(200,0,0), 5., Line, {});
+    TestTrue(TEXT("Slow before queuing without stepping out of line"),
+        Approach.X > 0 && Approach.X < 5 && Approach.Y == 0);
+    float Distance = 0;
+    for (int32 Frame = 0; Frame <= 110; ++Frame)
+    {
+        const auto Pose = CounterPose(Frame / 30.f);
+        TestTrue(TEXT("Only one grip at a time"), Pose.Sender * Pose.Receiver == 0.f);
+        TestTrue(TEXT("Cup stays on counter until held"), Pose.Lift == 0.f || Pose.Receiver == 1.f);
+        TestTrue(TEXT("No backward sliding"), Pose.Slide >= Distance);
+        Distance = Pose.Slide;
+    }
+    const auto End = CounterPose(3.5f);
+    TestTrue(TEXT("Cup released on receiving edge"), End.Slide == 1 && End.Lift == 0 && End.Receiver == 0);
     int32 Priority = 0;
     TestEqual(TEXT("Use desk for routine work"), PreferredStations(TEXT("Office"), TEXT(""),
         TEXT("use_object"), TEXT("work"), Priority)[0], FString(TEXT("desk")));

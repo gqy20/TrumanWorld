@@ -43,6 +43,8 @@ class UResidentMotion : public UAnimInstance
   public:
     static bool PlayScript(USkeletalMeshComponent *Mesh, UAnimSequence *Clip, const TCHAR *ActionName);
     float RightGrip = 0, LeftGrip = 0, Nod = 0, Glance = 0;
+    float Breath = 0, Sway = 0, CounterReach = 0;
+    FVector CounterTarget = FVector::ZeroVector;
     TWeakObjectPtr<class UStaticMeshComponent> CafeCup;
     FTransform CupRest;
     float CupLift = 0, GroundZ = 3;

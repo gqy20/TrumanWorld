@@ -46,7 +46,7 @@ class ASandboxGameMode : public AGameModeBase
     int32 PublicTick = -1;
     struct FTimelineEvent
     {
-        FString ActorId, TargetId, LocationId, Kind, Message, Stamp;
+        FString Id, Link, ActorId, TargetId, LocationId, Kind, Message, Stamp;
         int32 Tick = 0;
     };
     TArray<FTimelineEvent> PublicTimeline;
@@ -86,6 +86,7 @@ class ASandboxGameMode : public AGameModeBase
     TArray<FString> BlackoutLocationIds;
     void RefreshInteriorLights() const;
     bool Overcast = false;
+    bool Raining = false;
     bool SyncCafe(const TSharedPtr<FJsonObject> &Data);
     TSharedPtr<struct FTownInteriors> Interiors;
     TSharedPtr<struct FTownInteraction> TownInteractions;

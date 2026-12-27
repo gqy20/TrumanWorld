@@ -9,7 +9,7 @@ class FJsonObject;
 class AActor;
 
 void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPtr<FJsonObject> &Scene);
-void SetTownWeather(AActor *Sun, bool Overcast);
+void SetTownWeather(AActor *Sun, bool Overcast, bool Raining);
 
 // West-facing backlots front a shared promenade beyond the easternmost junction.
 struct FRearStreet

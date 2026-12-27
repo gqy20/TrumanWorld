@@ -7,6 +7,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -148,7 +149,7 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         if (!Avatar.IsValid())
             return false;
         CastList.Add(FResident{Id, Asset, Row->GetStringField(TEXT("action")),
-                               Clips ? *Clips : nullptr, Avatar->GetActorTransform()});
+                               Clips ? *Clips : nullptr, Avatar->GetActorTransform(), {}});
     }
     if (CastList.IsEmpty())
         return false;
@@ -238,12 +239,13 @@ struct FDirectorShot
 };
 
 // Use the incoming scene for both cutaway and camera, even before UE has applied the frame.
-FDirectorShot PickShot(const FJsonObject &Scene, const FString &Previous)
+FDirectorShot PickShot(const FJsonObject &Scene, const FString &Previous, double Elapsed)
 {
-    FDirectorShot Shot;
-    int32 Best = -1;
+    FDirectorShot Shot, Current;
+    int32 Best = -1, CurrentRank = -1;
     const TArray<TSharedPtr<FJsonValue>> *Events = nullptr;
     FString Lead, Listener;
+    bool Outing = false;
     if (Scene.TryGetArrayField(TEXT("story"), Events) && !Events->IsEmpty())
     {
         const TSharedPtr<FJsonObject> *Latest = nullptr;
@@ -253,6 +255,8 @@ FDirectorShot PickShot(const FJsonObject &Scene, const FString &Previous)
         {
             (*Latest)->TryGetStringField(TEXT("actor_id"), Lead);
             (*Latest)->TryGetStringField(TEXT("target_id"), Listener);
+            FString Link;
+            Outing = (*Latest)->TryGetStringField(TEXT("outing_id"), Link) && !Link.IsEmpty();
         }
     }
     for (const auto &Value : Scene.GetArrayField(TEXT("items")))
@@ -273,14 +277,20 @@ FDirectorShot PickShot(const FJsonObject &Scene, const FString &Previous)
         const int32 Score = Using ? 5 :
             (Narrated || Intent == TEXT("talk") || Action == TEXT("talk")) && !Other.IsEmpty() ? 4 :
             Action == TEXT("walk") ? 2 : Narrated ? 3 : Action == TEXT("sit") ? 1 : Action == TEXT("idle") ? 0 : 3;
-        // A claimed prop takes precedence over the public story, then ordinary activity.
-        const int32 Rank = Using ? 7 : Narrated ? 6 : Score;
+        const int32 Rank = Narrated && Outing ? 8 : Using ? 7 : Narrated ? 6 : Score;
+        if (Id == Previous)
+        {
+            Current = {Id, Other, Score, Narrated};
+            CurrentRank = Rank;
+        }
         if (Rank > Best || (Rank == Best && Id == Previous))
         {
             Best = Rank;
             Shot = {Id, Other, Score, Narrated};
         }
     }
+    if (Shot.Focus != Previous && Shot.Peer != Previous && StoryCamera::KeepSubject(Elapsed, CurrentRank, Best))
+        return Current;
     return Shot;
 }
 }
@@ -298,7 +308,10 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
 
     // Follow the accepted simulation frame even in free camera and interior views.
     FString Focus = CastList.IsValidIndex(Selected) ? CastList[Selected].Id : FString();
-    const auto Shot = PickShot(*Scene, AutoFocus.IsEmpty() ? Focus : AutoFocus);
+    const auto Shot = PickShot(*Scene, AutoFocus.IsEmpty() ? Focus : AutoFocus,
+                               GetWorld()->GetTimeSeconds() - LastSubjectChange);
+    if (AutoFocus != Shot.Focus)
+        LastSubjectChange = GetWorld()->GetTimeSeconds();
     AutoFocus = Shot.Focus;
     const int32 Priority = Shot.Priority;
     TArray<FResident> Next;
@@ -309,7 +322,11 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
             continue;
         const FString Id = Row->GetStringField(TEXT("id"));
         const FString Action = Row->GetStringField(TEXT("action"));
-        Next.Add(FResident{Id, Row->GetStringField(TEXT("asset")), Action, nullptr, FTransform::Identity});
+        FString Intent, Conversation;
+        if (Row->TryGetStringField(TEXT("intent"), Intent) && (Intent == TEXT("talk") || Intent == TEXT("listen")))
+            Row->TryGetStringField(TEXT("interaction_id"), Conversation);
+        Next.Add(FResident{Id, Row->GetStringField(TEXT("asset")), Action, nullptr,
+                           FTransform::Identity, MoveTemp(Conversation)});
     }
     CastList = MoveTemp(Next);
     StoryLines.Reset();
@@ -343,7 +360,10 @@ void ATownDirector::ApplyLiveFrame(const TSharedPtr<FJsonObject> &Scene)
                 const auto *Profile = Town->PublicResidents.Find(Actor);
                 Name = Profile && !Profile->Name.IsEmpty() ? Profile->Name : TEXT("未具名居民");
             }
-            FString Detail = Kind.Replace(TEXT("_"), TEXT(" "));
+            const auto* Chinese = StoryCamera::EventNames().Find(Kind);
+            if (!Chinese)
+                continue;
+            FString Detail = *Chinese;
             if (Kind == TEXT("speech") && !Words.IsEmpty())
                 Detail = Words;
             else if (!Target.IsEmpty() && Target != Name)
@@ -393,7 +413,8 @@ FString ATownDirector::FollowedResident(const TSharedPtr<FJsonObject> &Scene) co
         if (Closed || Blackout)
             return {};
         const FString Current = CastList.IsValidIndex(Selected) ? CastList[Selected].Id : FString();
-        return PickShot(*Scene, AutoFocus.IsEmpty() ? Current : AutoFocus).Focus;
+        return PickShot(*Scene, AutoFocus.IsEmpty() ? Current : AutoFocus,
+                        GetWorld()->GetTimeSeconds() - LastSubjectChange).Focus;
     }
     if (Mode == 8 && LiveLens == 7 && Town->ActiveInterior() != TEXT("Cafe"))
         return {};
@@ -718,6 +739,43 @@ void ATownDirector::Advance()
             Town->EvidenceDir() / FString::Printf(TEXT("Frame%04d.png"), FilmFrame++), false, false);
 }
 
+FBox ATownDirector::ConversationBounds(TArray<FVector, TInlineAllocator<6>>& Points) const
+{
+    const FVector Center = ActorAt(Selected)->GetActorLocation() + FVector(0, 0, 87);
+    FBox Bounds(ForceInit);
+    Bounds += Center;
+    Points.Add(Center);
+    const FString& Group = CastList[Selected].Conversation;
+    FVector Closest = Center;
+    double Limit = 800.;
+    for (int32 I = 0; I < CastList.Num(); ++I)
+    {
+        const auto* Partner = ActorAt(I);
+        if (I == Selected || !Partner || Partner->IsHidden())
+            continue;
+        const FVector Person = Partner->GetActorLocation() + FVector(0, 0, 87);
+        const double Gap = FVector::Distance(Center, Person);
+        if (Gap >= 800.)
+            continue;
+        if (StoryCamera::SameThread(Group, CastList[I].Conversation) || (Mode == 8 && CastList[I].Id == Peer))
+        {
+            Points.Add(Person);
+            Bounds += Person;
+        }
+        else if (Mode != 8 && Gap < Limit)
+        {
+            Closest = Person;
+            Limit = Gap;
+        }
+    }
+    if (Points.Num() == 1 && Limit < 800.)
+    {
+        Points.Add(Closest);
+        Bounds += Closest;
+    }
+    return Bounds;
+}
+
 void ATownDirector::Frame()
 {
     if (!Script)
@@ -746,9 +804,21 @@ void ATownDirector::Frame()
             const FVector Center = Entry + FVector(205,0,0);
             const float Inside = FMath::SmoothStep(-180.f,100.f,float(Person.X-Entry.X)) *
                 (1.f - FMath::SmoothStep(460.f,620.f,float(FVector::Dist2D(Person,Center))));
-            const FVector Focus = FMath::Lerp(Person + FVector(0,0,91), Center + FVector(0,0,72), .58f*Inside);
-            const FVector Desired = FMath::Lerp(Person + FVector(-360,-92,368),
+            FVector Focus = FMath::Lerp(Person + FVector(0,0,91), Center + FVector(0,0,72), .58f*Inside);
+            FVector Desired = FMath::Lerp(Person + FVector(-360,-92,368),
                 Center + FVector(-815,-95,680),Inside);
+            if (Mode == 5 || (Mode == 8 && LiveLens == 5))
+            {
+                TArray<FVector, TInlineAllocator<6>> Points;
+                const FBox Group = ConversationBounds(Points);
+                if (Points.Num() >= 2)
+                {
+                    const FVector Target = Group.GetCenter();
+                    const double Distance = FMath::Clamp(400. + Group.GetSize().Size2D(), 475., 900.);
+                    Focus = FMath::Lerp(Focus, Target, Inside);
+                    Desired = FMath::Lerp(Desired, Target + FVector(-Distance, -95, Distance * .65), Inside);
+                }
+            }
             const FVector Eye = FMath::VInterpTo(Camera->GetActorLocation(), Desired,1.f/30,4.f);
             Camera->SetActorLocationAndRotation(Eye,FMath::RInterpTo(Camera->GetActorRotation(),
                 (Focus-Eye).Rotation(),1.f/30,6.f));
@@ -793,7 +863,7 @@ void ATownDirector::Frame()
     if (!Avatar || (Avatar->IsHidden() && Lens != 1 && Lens != 7))
         return;
     FVector Aim = Avatar->GetActorLocation() + FVector(0,0,87);
-    FVector Primary = Aim, Secondary = Aim;
+    TArray<FVector, TInlineAllocator<6>> Subjects;
     FVector Eye;
     float Fov = 55;
     if (Lens == 1)
@@ -805,36 +875,22 @@ void ATownDirector::Frame()
     else if (Lens == 4)
     {
         Aim.Z += 54;
-        Primary = Secondary = Aim;
         Eye = Aim + Avatar->GetActorRightVector() * 214 + FVector(-42,0,39);
         Fov = 45;
     }
     else if (Lens == 5)
     {
-        double Nearest = 800.;
-        FVector Other = Aim;
-        for (int32 I = 0; I < CastList.Num(); ++I)
-            if (const auto *Partner = ActorAt(I); I != Selected && Partner && !Partner->IsHidden() &&
-                (Mode != 8 || CastList[I].Id == Peer))
-            {
-                const FVector Point = Partner->GetActorLocation()+FVector(0,0,87);
-                if (const double D = FVector::Distance(Point,Aim); D < Nearest)
-                {
-                    Nearest = D;
-                    Other = Point;
-                }
-            }
-        FVector Side = FVector::CrossProduct(FVector::UpVector, Other-Aim).GetSafeNormal2D();
+        const FBox Group = ConversationBounds(Subjects);
+        Aim = Group.GetCenter();
+        const FVector Span = Group.GetSize();
+        FVector Side = Subjects.Num() == 2 ?
+            FVector::CrossProduct(FVector::UpVector, Subjects[1] - Subjects[0]).GetSafeNormal2D() :
+            (Span.X > Span.Y ? FVector(0,-1,0) : FVector(-1,0,0));
         if (Side.IsNearlyZero())
-        {
             Side = FVector(-1,0,0);
-            Nearest = 0;
-        }
         if (Mode == 8 && FVector::DotProduct(Side, Camera->GetActorLocation()-Aim) < 0)
             Side *= -1;
-        Secondary = Other;
-        Aim = (Aim+Other)*.5;
-        Eye = Aim + Side * FMath::Max(412.,Nearest*1.5) + FVector(0,0,138);
+        Eye = Aim + Side * FMath::Max(412., Span.Size2D()*1.5) + FVector(0,0,Subjects.Num() > 2 ? 230 : 138);
     }
     else if (Lens == 7)
     {
@@ -850,34 +906,62 @@ void ATownDirector::Frame()
     }
     if (!Script && (Lens == 3 || Lens == 4 || Lens == 5 || Lens == 8))
     {
-        auto Clear = [&](const FVector &From) {
-            for (const auto &Block : Blockers)
+        if (Subjects.IsEmpty())
+            Subjects.Add(Aim);
+        for (auto& Block : Blockers)
+            if (const auto* Mesh = Cast<AStaticMeshActor>(Block.Actor.Get()))
+                Block.Bounds = Mesh->GetStaticMeshComponent()->GetBounds().GetBox();
+        TArray<FBox, TInlineAllocator<6>> Bystanders;
+        for (int32 I = 0; I < CastList.Num(); ++I)
+            if (const auto* Person = ActorAt(I); I != Selected && Person && !Person->IsHidden())
             {
-                if (!Block.Actor.IsValid() || Block.Actor->IsHidden())
-                    continue;
-                const FBox &B = Block.Bounds;
-                if ((!B.IsInsideOrOn(Primary) && FMath::LineBoxIntersection(B, From, Primary, Primary-From)) ||
-                    (!B.IsInsideOrOn(Secondary) && FMath::LineBoxIntersection(B, From, Secondary, Secondary-From)))
-                    return false;
+                const FVector Center = Person->GetActorLocation() + FVector(0, 0, 87);
+                if (!Subjects.Contains(Center))
+                    Bystanders.Add(FBox::BuildAABB(Center, FVector(30, 30, 81)));
+            }
+        auto Clear = [&](const FVector &From) {
+            for (const auto& Subject : Subjects)
+            {
+                for (const auto &Block : Blockers)
+                    if (Block.Actor.IsValid() && !Block.Actor->IsHidden() &&
+                        StoryCamera::BlocksSubject(Block.Bounds, From, Subject))
+                        return false;
+                for (const FBox& Body : Bystanders)
+                    if (StoryCamera::BlocksSubject(Body, From, Subject))
+                        return false;
             }
             return true;
         };
         const FVector Offset = Eye - Aim;
+        // A 90-degree turn aligns a conversation pair in depth and hides the listener.
+        const FVector Raised = Offset + FVector(0, 0, 115);
+        const FVector HighSide = Offset.GetSafeNormal2D() * (Offset.Size() * .64) + FVector(0, 0, Offset.Size() * .82);
+        const double Turn = Subjects.Num() > 1 ? 44. : 90.;
         const FVector Candidates[] = {Eye, Aim + FVector(-Offset.X,-Offset.Y,Offset.Z),
-            Aim + FVector(-Offset.Y,Offset.X,Offset.Z+115), Aim + FVector(Offset.Y,-Offset.X,Offset.Z+115),
+            Aim + Raised.RotateAngleAxis(Turn, FVector::UpVector),
+            Aim + Raised.RotateAngleAxis(-Turn, FVector::UpVector),
+            Aim + Raised.RotateAngleAxis(136., FVector::UpVector),
+            Aim + Raised.RotateAngleAxis(-136., FVector::UpVector),
+            Aim + HighSide,
+            Aim + FVector(-HighSide.X, -HighSide.Y, HighSide.Z),
+            Aim + HighSide.RotateAngleAxis(55., FVector::UpVector),
+            Aim + HighSide.RotateAngleAxis(-55., FVector::UpVector),
             Aim + FVector(-32,0,FMath::Max(320., Offset.Size()))};
-        int32 Angle = 0;
-        for (int32 I = 0; I < UE_ARRAY_COUNT(Candidates); ++I)
-            if (Clear(Candidates[I]))
-            {
-                Angle = I;
-                break;
-            }
+        int32 Angle = LastAngle;
+        const double Now = GetWorld()->GetTimeSeconds();
+        if (Now - LastAngleChange >= 1.25 || !Clear(Candidates[Angle]))
+            for (int32 I = 0; I < UE_ARRAY_COUNT(Candidates); ++I)
+                if (Clear(Candidates[I]))
+                {
+                    Angle = I;
+                    break;
+                }
         Eye = Candidates[Angle];
         if (Angle != LastAngle)
         {
             UE_LOG(LogTownDirector, Display, TEXT("TW_CAMERA_ANGLE lens=%d id=%s angle=%d"), Lens, *CastList[Selected].Id, Angle);
             LastAngle = Angle;
+            LastAngleChange = Now;
         }
         if (ExitFrames && !Clear(Camera->GetActorLocation()))
             ExitFrames = 0;

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "StoryCamera.h"
 #include "TownDirector.generated.h"
 
 class ASandboxGameMode;
@@ -24,6 +25,7 @@ class ATownDirector : public AHUD
         FString Id, Name, Action;
         TSharedPtr<FJsonObject> Clips;
         FTransform Start;
+        FString Conversation;
     };
     TWeakObjectPtr<ASandboxGameMode> Town;
     TWeakObjectPtr<ACameraActor> Camera;
@@ -44,6 +46,7 @@ class ATownDirector : public AHUD
     FString Caption;
     FString LiveClock, LiveStatus;
     FString LiveBeat, Peer, AutoFocus;
+    double LastSubjectChange = -10.;
     bool HideOverlay = false;
     struct FBlocker
     {
@@ -52,6 +55,7 @@ class ATownDirector : public AHUD
     };
     TArray<FBlocker> Blockers;
     int32 LastAngle = 0;
+    double LastAngleChange = -10.;
     TArray<FString> StoryLines;
     FString LastEvent;
     int32 LiveLens = 1;
@@ -59,6 +63,7 @@ class ATownDirector : public AHUD
     void SelectMode(int32 Next);
     void Advance();
     void Frame();
+    FBox ConversationBounds(TArray<FVector, TInlineAllocator<6>>& Points) const;
     bool Stage(int32 Index);
     bool Play(int32 Index, const TCHAR *Action, bool SeatedRead = false);
     bool Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR *Mark);
