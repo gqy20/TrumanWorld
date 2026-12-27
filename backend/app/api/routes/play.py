@@ -19,7 +19,7 @@ from app.infra.read_cache import invalidate_world_reads
 from app.sim.context import get_run_world_time
 from app.sim.movement import AgentMovementState
 from app.sim.world_map import build_authoritative_world_map, resolve_movement_position
-from app.sim.investigation import findings, onsite, ACTIONS
+from app.sim.investigation import findings, onsite, ACTIONS, owned_clue, topic
 from app.api.routes.runs import get_required_run
 from app.api.routes.run_director import queue_director_event
 from app.api.schemas.simulation import DirectorEventRequest
@@ -63,14 +63,22 @@ class Grant(Request):
 
 class Action(Request):
     tick: int = Field(ge=0)
-    action: Literal["move", "work", "rest", "investigate", "ask"]
+    action: Literal["move", "work", "rest", "investigate", "ask", "talk", "share", "buy"]
+    text: str | None = Field(None, min_length=1, max_length=240)
+    clue_id: str | None = Field(None, min_length=1, max_length=64)
     agent_id: str | None = Field(None, min_length=1, max_length=64)
     location_id: str | None = Field(None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def target(self):
-        if (self.action == "ask") != (self.agent_id is not None):
-            raise ValueError("Only ask requires an agent")
+        if (self.action in {"ask", "talk", "share"}) != (self.agent_id is not None):
+            raise ValueError("Invalid agent target")
+        if (self.action == "talk") != (self.text is not None) or (
+            self.text and not self.text.strip()
+        ):
+            raise ValueError("Only talk requires text")
+        if (self.action == "share") != (self.clue_id is not None):
+            raise ValueError("Only share requires a clue")
         if (self.action == "move") != (self.location_id is not None):
             raise ValueError("Only move requires a location")
         return self
@@ -175,7 +183,7 @@ async def view(session: Session, lease: Lease):
                 )
             row["position_meters"] = position
         agents.append(row)
-    clues, feedback = await findings(session, lease)
+    clues, feedback, reply = await findings(session, lease)
     return dict(
         tick=tick,
         role=lease.role,
@@ -185,7 +193,7 @@ async def view(session: Session, lease: Lease):
         clues=clues,
         feedback=feedback,
         profile=await profile(session, run, own) if own else None,
-        reply="",
+        reply=reply,
         nearby_ids=[p["id"] for p in agents if own and p["id"] != own.id],
         can_investigate=bool(own and close_enough(own, coords)),
         locations=[
@@ -243,13 +251,32 @@ async def submit(body: Action, session: Session, lease: Lease):
         raise error("ACTION_CONFLICT", 409)
     if body.location_id:
         await require_place(session, lease, body.location_id)
-    if body.action in ACTIONS and not await onsite(
-        session, lease.run_id, lease.agent_id, body.agent_id
-    ):
-        raise error("NOT_ON_SITE", 409)
+    if body.action in ACTIONS or body.action == "work":
+        loc = await onsite(session, lease.run_id, lease.agent_id, body.agent_id)
+        if not loc:
+            raise error("NOT_ON_SITE", 409)
+        if body.action == "buy":
+            run = await session.get(SimulationRun, lease.run_id)
+            town = (run.metadata_json or {}).get("town_society") or {}
+            shops = town.get("businesses", [])
+            if (
+                not shops
+                or shops[0]["location_id"] != loc
+                or (await profile(session, run, await session.get(Agent, lease.agent_id)))["cash"]
+                is None
+            ):
+                raise error("SHOP_UNAVAILABLE", 409)
+        if body.clue_id and not await owned_clue(
+            session, lease.run_id, lease.agent_id, body.clue_id
+        ):
+            raise error("CLUE_NOT_FOUND", 404)
     lease.queued_tick = current
     lease.action = dict(
-        action_type=body.action, target_location_id=body.location_id, target_agent_id=body.agent_id
+        action_type=body.action,
+        target_location_id=body.location_id,
+        target_agent_id=body.agent_id,
+        **({"topic": topic(body.text)} if body.text else {}),
+        **({"clue_id": body.clue_id} if body.clue_id else {}),
     )
     await session.commit()
     return {"status": "queued"}

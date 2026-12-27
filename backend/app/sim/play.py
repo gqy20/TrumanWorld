@@ -24,7 +24,9 @@ async def load_controls(session, run, world):
         .execution_options(populate_existing=True)
     )
     world.player_controls = {
-        lease.agent_id: lease.action if lease.queued_tick == run.current_tick else None
+        lease.agent_id: dict(lease.action)
+        if lease.queued_tick == run.current_tick and lease.action
+        else None
         for lease in leases
     }
 

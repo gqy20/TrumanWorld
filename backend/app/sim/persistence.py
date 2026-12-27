@@ -18,7 +18,7 @@ from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.economic_persistence import EconomicPersistence
 from app.sim.event_utils import build_event
-from app.sim.investigation import record_inquiries
+from app.sim.investigation import record_inquiries, purchase_feedback
 from app.sim.governance_persistence import GovernancePersistence
 from app.sim.market_persistence import MarketPersistence
 from app.sim.memory_persistence import MemoryPersistence
@@ -152,6 +152,7 @@ class PersistenceManager:
             if ctx:
                 review_jobs(ctx)
                 await town_business.advance(ctx)
+                purchase_feedback(self.session, run, world.player_controls, new_tick, agents)
             await self.persist_tick_economic_state(run_id, result, world)
             await self.persist_tick_memories(run_id, persisted)
             await self.persist_tick_relationships(run_id, persisted)
