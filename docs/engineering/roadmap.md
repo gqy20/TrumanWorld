@@ -6,7 +6,7 @@
 
 ## 当前主线 · 楚门的世界
 
-**可玩 Demo**　先验收[多身份入口](../operations/TOWN_DEMO.md#本地多身份游戏)和 [INT-017](INTEGRATION_BACKLOG.md#int-017-多身份控制p0)。并行测量 6、12、30 人实时帧时间与录制开销。下一步核对连续读档、角色视野、玩家移动和干预反馈，再集成 Win64 包。居民扮演、调查线索与 Harness 管理仍待开发。
+**可玩 Demo**　[多身份入口](../operations/TOWN_DEMO.md#本地多身份游戏)与[归档录制](INTEGRATION_TESTING.md#归档录制)已接入开发版。优先补齐玩家移动、干预结果反馈与视角切换，验证 Win64 包独立启动。实时录屏另测异步采集。居民扮演、调查线索与 Harness 管理仍待开发。
 
 六名居民已在同一小镇运行 T1–T4。见[自主与受控对照](INTEGRATION_TESTING.md#小镇社会)和[空间实验](INTEGRATION_TESTING.md#空间改造)。
 

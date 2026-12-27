@@ -4,7 +4,7 @@
 
 ## 本地多身份游戏
 
-开发机需要 UE 5.9、已生成的小镇及 Studio 角色资产。在仓库根目录执行：
+开发机需要 UE 5.9、已生成的小镇及 Studio 角色资产。编译后双击 [PlayTown.cmd](../../tools/unreal/PlayTown.cmd) 启动，也可以在仓库根目录执行：
 
 ```powershell
 uv run --project backend --frozen python tools/unreal/ue.py build
