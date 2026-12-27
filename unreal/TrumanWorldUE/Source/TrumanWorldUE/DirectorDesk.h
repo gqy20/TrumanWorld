@@ -6,6 +6,7 @@
 #include "DirectorDesk.generated.h"
 
 class FJsonObject;
+class UResidentMotion;
 
 UCLASS()
 class UDirectorDesk : public UUserWidget
@@ -22,6 +23,26 @@ class UDirectorDesk : public UUserWidget
     void PlayerStep(class ATownDirector& D);
     void ShowStep(class ATownDirector& D, double Seconds);
     TArray<FString> Saves;
+    bool IsPlayer() const { return Role==2 || Role==4; }
+    struct FChoice { FString Id, Name; };
+    TArray<FChoice> Roster, Neighbors, Notebook;
+    FString Controlled, PlayerName, Work, Plan, Balance, Reply, Question, PlayerRoom;
+    FString DialoguePeer;
+    FString DemoResident, ShopSite;
+    double ShowAt = 0;
+    FVector SentPosition = FVector::ZeroVector;
+    double NextPosition = 0, ReplyStart = 0;
+    int32 ListPage = 0, NoteIndex = 0, Neighbor = 0;
+    float Vitals[3] = {-1,-1,-1};
+    bool Picking = false, NotesOpen = false, PausedWorld = false, OnSite = false;
+    bool Arriving = false, Entered = false;
+    TSharedPtr<class SEditableTextBox> ChatInput;
+    TSharedPtr<class SWidget> ChatLayer;
+    void OpenChat();
+    void CloseChat();
+    void SubmitChat(const FText& Value, ETextCommit::Type How);
+    void PlayerControls(ATownDirector& D, UResidentMotion& Motion, double Now);
+    void SelectPeer();
     bool MenuCheck = false;
     void MenuInput(int32 Index);
     void CheckMenu();

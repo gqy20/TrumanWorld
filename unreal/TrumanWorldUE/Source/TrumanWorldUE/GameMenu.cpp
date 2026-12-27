@@ -38,7 +38,7 @@ void UDirectorDesk::MenuInput(int32 Index)
             FGenericPlatformMisc::RequestExit(false);
     }
     else if (Index==6 || Index==12 || Index==30) Population=Index;
-    else if (Index>=41 && Index<=43) Role=Index-40;
+    else if (Index>=41 && Index<=44) Role=Index-40;
     else if (Index>=50 && Index<=52) Slot=Slot/3*3+Index-50;
     else if (Index==53 || Index==54) Slot=Slot/3*3+(Index==53 ? -3 : 3);
     else if (Index==68 && !NearbySite.IsEmpty())
@@ -46,19 +46,44 @@ void UDirectorDesk::MenuInput(int32 Index)
         SelectedId=NearbySite;
         MenuInput(63);
     }
-    else if ((Index>=61 && Index<=67) || (Index>=71 && Index<=73))
+    else if (Index==74) { Picking=!Picking; ListPage=0; }
+    else if (Index==85 || Index==86) ListPage=FMath::Clamp(ListPage+(Index==85 ? -1 : 1),0,FMath::Max(0,(Roster.Num()-1)/6));
+    else if (Index==87) Picking=false;
+    else if (Index==75 && IsPlayer()) OpenChat();
+    else if (Index==78 && IsPlayer()) NotesOpen=!NotesOpen;
+    else if (Index==79 && Neighbors.Num()) { Neighbor=(Neighbor+1)%Neighbors.Num(); SelectPeer(); }
+    else if ((Index==83 || Index==84) && Notebook.Num())
+        NoteIndex=(NoteIndex+Notebook.Num()+(Index==83 ? -1 : 1))%Notebook.Num();
+    else if (Index==81 && Role && !MenuPage)
+    {
+        if (Write(TEXT("pause.txt"),PausedWorld ? TEXT("resume") : TEXT("pause")))
+            MenuMessage=TEXT("同步时钟…");
+    }
+    else if (Index==80 && IsPlayer() && !HomeSite.IsEmpty())
+    {
+        if (Write(TEXT("door.txt"),Entered ? TEXT("exit") : HomeSite)) MenuMessage=TEXT("正在通过门廊…");
+    }
+    else if ((Index>=61 && Index<=67) || (Index>=71 && Index<=73) ||
+             Index==76 || Index==77 || Index==82 || (Picking && Roster.IsValidIndex(Index-100)))
     {
         TArray<FString> Keys;
         D->Town->PublicPlaces.GetKeys(Keys);
         Keys.Sort();
         if (!Keys.Num()) return;
+        if (Index==67 || Index==77 || Index==76 || Index==66) Question.Reset();
         if (Index<=62)
         {
             const int32 Current = Keys.IndexOfByKey(SelectedId);
             SelectedId = Keys[(Keys.Num()+Current+(Index==61 ? -1 : 1))%Keys.Num()];
         }
-        else if (Switching || (Index>=71 && Role==Index-70)) return;
-        else if (Index<70 && Role==2 && PendingInput) MenuMessage=TEXT("本步行动已提交");
+        else if (Switching || (Index>=71 && Index<=73 && Role==Index-70)) return;
+        else if (Index>=100 && Roster[Index-100].Id==Controlled) { Picking=false; return; }
+        else if (Index>=100 && !Picking) return;
+        else if ((Index==77 || Index==82) && Witness.IsEmpty()) MenuMessage=TEXT("请先靠近一位居民");
+        else if (Index==77 && !Notebook.IsValidIndex(NoteIndex)) MenuMessage=TEXT("还没有可分享的线索");
+        else if (Index==66 && !OnSite) MenuMessage=TEXT("请回到现场再调查");
+        else if ((Index<70 || Index==76 || Index==77 || Index==82) && PausedWorld) MenuMessage=TEXT("请先继续时间");
+        else if ((Index<70 || Index==76 || Index==77 || Index==82) && IsPlayer() && PendingInput) MenuMessage=TEXT("本步行动已提交");
         else if (Index==67 && Witness.IsEmpty()) MenuMessage=TEXT("附近暂时没有可以询问的居民");
         else if (Role==3 && Index==65) D->SelectMode(1);
         else if (Index<70 && (Role==3 || Index==63) && !Keys.Contains(SelectedId)) MenuMessage=TEXT("请先选择地点");
@@ -66,10 +91,15 @@ void UDirectorDesk::MenuInput(int32 Index)
             MenuMessage=TEXT("等待世界同步");
         else
         {
-            const FString Target = Index==67 ? Witness : (Index>=70 || Index==66) ? FString() : SelectedId;
-            if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),D->Town->LiveTick,Index,*Target)))
+            FString Target = Index==67 ? Witness : (Index>=70 || Index==66) ? FString() : SelectedId;
+            if (Index>=100) Target=Roster[Index-100].Id;
+            if (Index==82) Target=Witness+TEXT(" ")+Question;
+            if (Index==67 && NotesOpen && Notebook.IsValidIndex(NoteIndex)) Target+=TEXT(" ")+Notebook[NoteIndex].Id;
+            if (Index==77) Target=Witness+TEXT(" ")+Notebook[NoteIndex].Id;
+            if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),D->Town->LiveTick,Index>=100 ? 74 : Index,*Target)))
             {
-                Switching = Index>=70;
+                Switching = (Index>=71 && Index<=73) || Index>=100;
+                Picking=false;
                 MenuMessage=Switching ? TEXT("切换身份…") : TEXT("正在提交…");
             }
         }

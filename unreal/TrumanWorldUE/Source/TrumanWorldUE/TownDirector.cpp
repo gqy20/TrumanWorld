@@ -187,10 +187,10 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
                                  EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight})
         {
             ++LensIndex;
-            Bind(Key, [this,LensIndex] { if (!Desk || Desk->Role!=2) SelectMode(LensIndex); });
+            Bind(Key, [this,LensIndex] { if (!Desk || !Desk->IsPlayer()) SelectMode(LensIndex); });
         }
         Bind(EKeys::Tab, [this] {
-            if (CastList.IsEmpty() || (Desk && Desk->Role==2))
+            if (CastList.IsEmpty() || (Desk && Desk->IsPlayer()))
                 return;
             Selected = (Selected + 1) % CastList.Num();
             if (Desk)
@@ -205,8 +205,12 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     }
     if (PlayRole)
     {
-        Bind(EKeys::E, [this] { if (Desk && Desk->Role==2) Desk->MenuInput(66); });
-        Bind(EKeys::F, [this] { if (Desk && Desk->Role==2) Desk->MenuInput(67); });
+        Bind(EKeys::E, [this] { if (Desk && Desk->IsPlayer()) Desk->MenuInput(66); });
+        Bind(EKeys::T, [this] { if (Desk && Desk->IsPlayer()) Desk->MenuInput(75); });
+        Bind(EKeys::B, [this] { if (Desk && Desk->IsPlayer()) Desk->MenuInput(76); });
+        Bind(EKeys::J, [this] { if (Desk && Desk->IsPlayer()) Desk->MenuInput(78); });
+        Bind(EKeys::P, [this] { if (Desk) Desk->MenuInput(81); });
+        Bind(EKeys::F, [this] { if (Desk && Desk->IsPlayer()) Desk->MenuInput(67); });
     }
     Bind(EKeys::SpaceBar, [this] {
         if (Script)
@@ -896,7 +900,7 @@ void ATownDirector::Frame()
         Eye = FRotator(0,Script ? 10 * FMath::Sin(Seconds*.07f) : 0,0).RotateVector({-2420,0,3550});
         Fov = 90;
     }
-    else if (Desk && Desk->Role==2 && Lens==3)
+    else if (Desk && Desk->IsPlayer() && Lens==3)
     {
         Aim.Z += 12;
         Eye = Aim + FRotator(0,Desk->WalkYaw,0).RotateVector(FVector(-438,0,225));

@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import math
 import os
 from datetime import datetime, timezone
 from functools import partial
@@ -17,7 +18,7 @@ import live_demo
 import ue
 from live import Live
 
-ROLES = {1: "observer", 2: "truman", 3: "director"}
+ROLES = {1: "observer", 2: "truman", 3: "director", 4: "resident"}
 
 
 def choice(text, saves):
@@ -27,19 +28,37 @@ def choice(text, saves):
     return (None if slot == -1 else saves[slot]["id"]), size, role
 
 
-def command(role, text, places, peer=None):
+def command(role, text, places, peer=None, notes=()):
+    if role in (2, 4):
+        fields = text.strip().split(maxsplit=3)
+        if len(fields) == 4 and fields[0].isdecimal() and fields[2] == peer and peer:
+            stamp, key, who, body = fields
+            if key == "82" and len(body) <= 120 and body.isprintable():
+                return "actions", dict(
+                    tick=int(stamp), action="talk", agent_id=who, text=body
+                )
+            if key == "67" and body in notes:
+                return "actions", dict(
+                    tick=int(stamp), action="ask", agent_id=who, clue_id=body
+                )
+            if key == "77" and body in notes:
+                return "actions", dict(
+                    tick=int(stamp), action="share", agent_id=who, clue_id=body
+                )
+        if len(fields) == 2 and fields[0].isdecimal() and fields[1] == "76":
+            return "actions", dict(tick=int(fields[0]), action="buy")
     tick, key, *targets = text.split()
     if len(targets) > 1 or not tick.isdecimal():
         raise ValueError("Invalid action")
-    if role == 2 and key == "66" and not targets:
+    if role in (2, 4) and key == "66" and not targets:
         return "actions", dict(tick=int(tick), action="investigate")
-    if role == 2 and key == "67" and peer and targets == [peer]:
+    if role in (2, 4) and key == "67" and peer and targets == [peer]:
         return "actions", dict(tick=int(tick), action="ask", agent_id=peer)
-    if role == 2 and key in ("64", "65"):
+    if role in (2, 4) and key in ("64", "65"):
         return "actions", dict(tick=int(tick), action="rest" if key == "64" else "work")
     if len(targets) != 1 or targets[0] not in places:
         raise ValueError("Unknown place")
-    if role == 2 and key == "63":
+    if role in (2, 4) and key == "63":
         return "actions", dict(tick=int(tick), action="move", location_id=targets[0])
     if role == 3 and key in ("63", "64"):
         return "interventions", dict(
@@ -55,43 +74,129 @@ def visible_world(data, view, role):
         raise OSError("Role view changed during refresh")
     visible = {row["id"] for row in view["agents"]}
     people = [row for row in data["agents"] if row["id"] in visible]
-    if role == 2:
+    if role in (2, 4):
         if not any(row["id"] == view["agent_id"] for row in people):
             raise ValueError("Missing player")
         data = dict(data, recent_events=[], town_society=None)
     return dict(data, agents=people)
 
 
+ROOMS = {
+    "apartment": "Home",
+    "bachelor-apt": "Flat",
+    "cafe": "Cafe",
+    "office": "Office",
+    "mall": "Mall",
+    "hospital": "Clinic",
+}
+
+
 def player_frame(data, view, role):
-    hero = next((a for a in data["agents"] if a.get("config_id") == "truman"), {})
+    people = data.get("agents", [])
+    roster = [
+        dict(id=a["id"], name=a.get("name") or a["config_id"])
+        for a in people
+        if a.get("id") and a.get("config_id") and a["config_id"] != "truman"
+    ]
+    hero = next((a for a in people if a.get("config_id") == "truman"), {})
     site = hero.get("current_location_id") or ""
-    peer = {}
+    active = role in (2, 4)
+    peers = []
+    profile = {}
     notes = []
-    if role == 2:
+    own = {}
+    if active:
         own = next(a for a in view["agents"] if a["id"] == view["agent_id"])
         site = own.get("location_id") or ""
-        peer = next(
-            (
-                a
-                for a in view["agents"]
-                if site and a["id"] != own["id"] and a.get("location_id") == site
-            ),
-            {},
-        )
+        near = view.get("nearby_ids")
+        peers = [
+            dict(id=a["id"], name=a.get("name") or "居民")
+            for a in view["agents"]
+            if site
+            and a["id"] != own["id"]
+            and a.get("location_id") == site
+            and (near is None or a["id"] in near)
+        ]
+        profile = view.get("profile") or {}
         notes = view.get("clues", [])
+    peer = peers[0] if peers else {}
     note = notes[0] if notes else {}
+    wallet = profile.get("cash")
+    shop = next(
+        (
+            p["id"]
+            for p in data.get("locations", [])
+            if p.get("location_type") == "cafe"
+        ),
+        "",
+    )
+    agent = next((a for a in people if a.get("id") == own.get("id")), {})
+    moving = bool(agent.get("movement"))
+
+    def note_label(n):
+        source = "亲历" if n.get("source") == "direct" else "转述"
+        links = len(n.get("related_ids") or [])
+        suffix = f" · 关联 {links} 条" if links else ""
+        return f"第{n.get('tick', '?')}步 · {source}{suffix}  {n.get('detail', '')}"
+
     return dict(
         role=role,
         site=site,
-        id=view.get("agent_id") or "",
+        id=own.get("id", ""),
+        roster=roster,
+        peers=peers,
         peer=peer.get("id", ""),
         peer_name=peer.get("name", ""),
-        feedback=(view.get("feedback") or "").split("。")[0] if role == 2 else "",
+        feedback=(view.get("feedback") or "") if active else "",
         count=len(notes),
         title=note.get("title", ""),
         detail=note.get("detail", ""),
+        notes=[
+            dict(
+                id=n.get("id", ""),
+                name=note_label(n),
+            )
+            for n in notes
+        ],
         pending=bool(view.get("pending")),
+        reply=(view.get("reply") or "") if active else "",
+        name=profile.get("name") or own.get("name") or "",
+        job=profile.get("job") or "",
+        balance=f"¥ {wallet / 100:.2f}" if type(wallet) is int else "—",
+        plan=(profile.get("schedule") or "")
+        .replace("commute", "通勤")
+        .replace("work", "工作")
+        .replace("socialize", "社交"),
+        shop=shop,
+        room=next(
+            (
+                room
+                for key, room in ROOMS.items()
+                if site == key or site.endswith("-" + key)
+            ),
+            "",
+        ),
+        energy=profile.get("energy", -1),
+        hunger=profile.get("hunger", -1),
+        social=profile.get("social", -1),
+        paused=data.get("run_status") == "paused",
+        onsite=bool(view.get("can_investigate")),
+        transit=moving,
+        entered=False,
     )
+
+
+def walk_request(line, player):
+    actor, stamp, x, y = line.split()
+    xyz = [float(y) / 100, 0.0, -float(x) / 100]
+    if (
+        not actor
+        or actor != player["id"]
+        or not stamp.isdecimal()
+        or not all(math.isfinite(v) for v in xyz)
+    ):
+        raise ValueError("Invalid movement")
+    return dict(tick=int(stamp), position_meters=xyz)
 
 
 def lease_request(request, path, **kwargs):
@@ -108,8 +213,10 @@ def lease_request(request, path, **kwargs):
 
 
 class PlayerBridge(Live):
-    def __init__(self, *args, client, role, admin, start=None, grant=None):
+    def __init__(self, *args, client, role, admin, start=None, grant=None, clock=None):
         super().__init__(*args)
+        self.clock = clock
+        self.inside = ""
         self.start = start
         self.grant = grant
         self.client, self.role = client, role
@@ -133,14 +240,27 @@ class PlayerBridge(Live):
         scene = super().project(visible_world(data, view, self.role))
         if scene:
             scene["player"] = player_frame(data, view, self.role)
-            # The local player and witness meet outside. Interior slots would override free walking.
-            for item in scene["items"]:
-                if item["kind"] != "agent" or item["action"] == "walk":
-                    continue
-                if item["asset"] == "truman" or item["id"] == scene["player"]["peer"]:
-                    item.update(
-                        location_id="", offset=0 if item["asset"] == "truman" else -140
-                    )
+            frame = scene["player"]
+            if self.inside != frame["site"] or frame["transit"] or not frame["onsite"]:
+                self.inside = ""
+            frame["entered"] = bool(self.inside)
+            if self.role in (2, 4):
+                own = next(a for a in view["agents"] if a["id"] == frame["id"])
+                for item in scene["items"]:
+                    if item["kind"] != "agent":
+                        continue
+                    if item["id"] == frame["id"]:
+                        frame["transit"] = item["action"] == "walk" and bool(
+                            item.get("intent") == "move"
+                        )
+                        if own.get("position_meters"):
+                            item["position"] = ue.snapshot.centimeters(
+                                own["position_meters"]
+                            )
+                        item.update(location_id=self.inside, offset=0)
+                    elif item["id"] == frame["peer"] and item["action"] != "walk":
+                        item.update(location_id=self.inside, offset=-140)
+
             if not self.last or self.last["player"] != scene["player"]:
                 self.event(
                     "play.view",
@@ -148,17 +268,29 @@ class PlayerBridge(Live):
                     tick=scene["tick"],
                     clues=scene["player"]["count"],
                     visible=len(view["agents"]),
+                    onsite=frame["onsite"],
+                    entered=frame["entered"],
+                    replied=bool(frame["reply"]),
+                    purchased=frame["feedback"].startswith("已购买咖啡"),
+                    linked=any(n.get("related_ids") for n in view.get("clues", [])),
+                    profile=bool(frame["name"]),
+                    paused=frame["paused"],
                 )
         if scene and self.queued_at is not None and scene["tick"] > self.queued_at:
             self.receipt(f"上次请求于第 {self.queued_at} 步提交    ·    可继续操作")
             self.queued_at = None
         return scene
 
-    def change_role(self, role):
-        if not self.grant or role not in ROLES or role == self.role:
+    def change_role(self, role, who=None):
+        if not self.grant or role not in ROLES or (role == self.role and role != 4):
             raise ValueError("Invalid local role selection")
         # Only the local solo host issues a replacement lease. UE never receives either token.
-        bearer = {"Authorization": "Bearer " + self.grant(role)["token"]}
+        if role == 4 and (
+            not who or who not in {p["id"] for p in self.last["player"]["roster"]}
+        ):
+            raise ValueError("Unknown resident")
+        grant = self.grant(role, who) if role == 4 else self.grant(role)
+        bearer = {"Authorization": "Bearer " + grant["token"]}
         try:
             lease_request(self.client.delete, "sessions/current")
         except httpx.HTTPError:
@@ -166,11 +298,68 @@ class PlayerBridge(Live):
             raise
         self.client.headers.update(bearer)
         self.role = role
+        self.inside = ""
         self.queued_at = None
         self.renew = time.monotonic() + 18
         self.next_poll = 0
         self.last.update(story=[], timeline=[])
         self.event("play.switch", role=ROLES[role])
+
+    def controls(self):
+        player = self.last["player"]
+        for name in ("pause", "door", "position"):
+            path = self.folder / (name + ".txt")
+            if not path.is_file():
+                continue
+            read = path.with_suffix(".read")
+            try:
+                try:
+                    path.replace(read)
+                except PermissionError:
+                    # UE may still hold the handle during an atomic rename on Windows.
+                    continue
+                line = read.read_text(encoding="utf8").strip()
+                if name == "pause":
+                    if line not in ("pause", "resume") or not self.clock:
+                        raise ValueError("Unknown clock command")
+                    self.clock(line)
+                    self.event("play.clock", state=line)
+                elif name == "door":
+                    if self.role not in (2, 4):
+                        raise ValueError("No avatar")
+                    if line == "exit":
+                        self.inside = ""
+                    elif (
+                        line
+                        and line == player["site"]
+                        and player["room"]
+                        and player["onsite"]
+                        and not player["transit"]
+                    ):
+                        self.inside = line
+                    else:
+                        raise ValueError("Not at entrance")
+                    self.event("play.door", entered=bool(self.inside))
+                else:
+                    if self.role not in (2, 4) or self.inside or player["paused"]:
+                        continue
+                    payload = walk_request(line, player)
+                    response = self.client.post("position", json=payload)
+                    self.event(
+                        "play.walk",
+                        http_status=response.status_code,
+                        tick=payload["tick"],
+                    )
+                    if response.is_error:
+                        self.receipt("位置已变化，请等待同步")
+                self.next_poll = 0
+            except (ValueError, httpx.HTTPError, OSError) as exc:
+                self.event(
+                    "play.control_failed", control=name, error_type=type(exc).__name__
+                )
+                self.receipt("操作未生效，请检查当前状态")
+            finally:
+                read.unlink(missing_ok=True)
 
     def poll(self):
         if time.monotonic() >= self.renew:
@@ -180,21 +369,35 @@ class PlayerBridge(Live):
                 self.renew = time.monotonic() + 18
             else:
                 self.renew = time.monotonic() + 1
+        if self.ready is not None and self.last and "player" in self.last:
+            self.controls()
         action = self.folder / "action.txt"
         if self.ready is not None and action.is_file():
             try:
                 text = action.read_text(encoding="utf8")
                 fields = text.split()
+                if len(fields) == 3 and fields[1] == "74":
+                    self.change_role(4, fields[2])
+                    action.unlink()
+                    return
                 if len(fields) == 2 and fields[1] in ("71", "72", "73"):
                     self.change_role(int(fields[1]) - 70)
                     action.unlink()
                     return
+                player = self.last["player"]
+                allowed = {a["id"] for a in player["peers"]}
+                peer = fields[2] if len(fields) > 2 and fields[2] in allowed else None
                 endpoint, payload = command(
-                    self.role, text, self.place_ids, self.last["player"]["peer"]
+                    self.role,
+                    text,
+                    self.place_ids,
+                    peer,
+                    {n["id"] for n in player["notes"]},
                 )
                 response = self.client.post(endpoint, json=payload)
                 if response.is_success:
                     self.queued_at = self.last["tick"]
+                    self.next_poll = 0
                 message = (
                     "已排队，等待世界推进"
                     if response.is_success
@@ -228,6 +431,26 @@ def verify_showcase(records):
     switches = [r["role"] for r in records if r["event"] == "play.switch"]
     actions = [r["http_status"] for r in records if r["event"] == "play.action"]
     found = any(r["event"] == "play.view" and r.get("clues", 0) > 0 for r in records)
+    views = [r for r in records if r["event"] == "play.view"]
+    kinds = [r.get("action") for r in records if r["event"] == "play.action"]
+    resident = [r for r in views if r.get("role") == "resident"]
+    complete = (
+        kinds[:6] == ["power_outage", "investigate", "ask", "talk", "share", "move"]
+        and kinds[6:]
+        and all(k == "buy" for k in kinds[6:])
+        and any(r.get("linked") and r.get("replied") for r in views)
+        and any(r.get("clues") and r.get("profile") for r in resident)
+        and any(r.get("entered") and r.get("purchased") for r in resident)
+        and any(r["event"] == "play.walk" and r["http_status"] == 200 for r in records)
+        and any(r.get("role") == "truman" and r.get("onsite") is False for r in views)
+        and not any(
+            r["event"] in ("play.control_failed", "play.rejected") for r in records
+        )
+        and [r["state"] for r in records if r["event"] == "play.clock"]
+        == ["pause", "resume"]
+        and [r["entered"] for r in records if r["event"] == "play.door"]
+        == [True, False]
+    )
     positions = [
         r["position"]
         for r in records
@@ -237,13 +460,14 @@ def verify_showcase(records):
         abs(x - y) > 50 for x, y in zip(positions[0], positions[1])
     )
     if (
-        switches != ["truman", "observer", "director"]
-        or actions != [200, 200, 200]
+        switches != ["truman", "resident", "observer", "director"]
+        or not complete
+        or any(code != 200 for code in actions)
         or not found
         or not walked
     ):
         raise RuntimeError(
-            f"Incomplete showcase {switches=} {actions=} {found=} {walked=}"
+            f"Incomplete showcase {switches=} {actions=} {kinds=} {complete=} {found=} {walked=}"
         )
 
 
@@ -318,12 +542,17 @@ def game(api, password, check=False, showcase=False, initial=None):
                     host.post(api + "/runs", json=body).raise_for_status().json()["id"]
                 )
 
-            def authorize(identity):
+            def authorize(identity, who=None):
                 return lease_request(
-                    host.post, f"{run}/play/sessions", json={"role": ROLES[identity]}
+                    host.post,
+                    f"{run}/play/sessions",
+                    json={
+                        "role": ROLES[identity],
+                        **({"agent_id": who} if who else {}),
+                    },
                 ).json()
 
-            grant = authorize(role)
+            grant = authorize(1 if role == 4 else role)
             with httpx.Client(
                 base_url=f"{api}/runs/{run}/play/",
                 trust_env=False,
@@ -334,8 +563,9 @@ def game(api, password, check=False, showcase=False, initial=None):
                     bridge = partial(
                         PlayerBridge,
                         client=client,
-                        role=role,
+                        role=1 if role == 4 else role,
                         admin=admin,
+                        clock=lambda op: lease_request(host.post, f"{run}/{op}"),
                         grant=authorize,
                         start=lambda: host.post(f"{run}/resume").raise_for_status(),
                     )
@@ -371,7 +601,7 @@ def game(api, password, check=False, showcase=False, initial=None):
                             )
                 finally:
                     try:
-                        host.post(f"{run}/pause").raise_for_status()
+                        lease_request(host.post, f"{run}/pause")
                     finally:
                         lease_request(client.delete, "sessions/current")
             if showcase:

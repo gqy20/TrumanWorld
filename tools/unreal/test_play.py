@@ -11,6 +11,7 @@ from play import (
     lease_request,
     player_frame,
     visible_world,
+    walk_request,
 )
 
 
@@ -83,17 +84,52 @@ class PlayTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Missing HUD recording"):
                 stage("live", showcase=True)
 
+    def test_follow_up_needs_own_note_and_nearby_peer(self):
+        line = "7 67 emma outage"
+        self.assertEqual(
+            command(4, line, set(), "emma", {"outage"})[1],
+            dict(tick=7, action="ask", agent_id="emma", clue_id="outage"),
+        )
+        for peer, notes in [("alice", {"outage"}), ("emma", set())]:
+            with self.assertRaises(ValueError):
+                command(4, line, set(), peer, notes)
+
     def test_showcase_requires_actual_displacement(self):
         from play import verify_showcase
 
-        rows = [dict(event="play.view", clues=1)]
-        for role in ["truman", "observer", "director"]:
-            rows.extend(
-                [
-                    dict(event="play.switch", role=role),
-                    dict(event="play.action", http_status=200),
-                ]
+        rows = [
+            dict(event="play.view", clues=2, linked=True, replied=True),
+            dict(
+                event="play.view",
+                role="resident",
+                clues=1,
+                profile=True,
+                entered=True,
+                purchased=True,
+            ),
+            dict(event="play.view", role="truman", onsite=False),
+            dict(event="play.walk", http_status=200),
+            dict(event="play.clock", state="pause"),
+            dict(event="play.clock", state="resume"),
+            dict(event="play.door", entered=True),
+            dict(event="play.door", entered=False),
+        ]
+        rows.extend(
+            dict(event="play.switch", role=r)
+            for r in ("truman", "resident", "observer", "director")
+        )
+        rows.extend(
+            dict(event="play.action", action=a, http_status=200)
+            for a in (
+                "power_outage",
+                "investigate",
+                "ask",
+                "talk",
+                "share",
+                "move",
+                "buy",
             )
+        )
         rows.extend(
             dict(event="detail", code=code, position=[0, 0, 0])
             for code in ["TW_PLAYER_WALK", "TW_PLAYER_STOP"]
@@ -102,6 +138,9 @@ class PlayTest(unittest.TestCase):
             verify_showcase(rows)
         rows[-1]["position"][1] = 200
         verify_showcase(rows)
+        rows[1]["purchased"] = False
+        with self.assertRaises(RuntimeError):
+            verify_showcase(rows)
 
     @patch("play.time.sleep")
     def test_only_retries_tick_lock(self, sleep):
@@ -122,9 +161,34 @@ class PlayTest(unittest.TestCase):
         saves = [{"id": "saved"}]
         self.assertEqual(choice("-1 30 2", saves), (None, 30, 2))
         self.assertEqual(choice("0 6 1", saves), ("saved", 6, 1))
-        for value in ("-2 6 1", "1 6 1", "-1 18 2", "-1 30 4"):
+        for value in ("-2 6 1", "1 6 1", "-1 18 2", "-1 30 5"):
             with self.assertRaises(ValueError):
                 choice(value, saves)
+
+    def test_resident_actions_and_coordinates(self):
+        self.assertEqual(choice("-1 12 4", []), (None, 12, 4))
+        self.assertEqual(
+            command(4, "3 82 a 大家 还好吗", set(), "a")[1]["text"], "大家 还好吗"
+        )
+        self.assertEqual(
+            command(2, "3 77 a note", set(), "a", {"note"})[1]["clue_id"], "note"
+        )
+        self.assertEqual(command(4, "3 76", set())[1]["action"], "buy")
+        for role, line in [
+            (1, "3 76"),
+            (3, "3 82 a Hi"),
+            (4, "3 77 a other"),
+            (4, "3 82 b Hi"),
+        ]:
+            with self.assertRaises(ValueError):
+                command(role, line, set(), "a", {"note"})
+        self.assertEqual(
+            walk_request("me 5 -123 240", {"id": "me"})["position_meters"],
+            [2.4, 0, 1.23],
+        )
+        for line in ["old 5 -123 240", "me 2 NaN 2"]:
+            with self.assertRaises(ValueError):
+                walk_request(line, {"id": "me"})
 
     def test_permissions(self):
         places = {"cafe"}

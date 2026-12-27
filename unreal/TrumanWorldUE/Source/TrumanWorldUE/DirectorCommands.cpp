@@ -24,6 +24,7 @@ void UDirectorDesk::NativeConstruct()
         return;
     }
     FParse::Value(FCommandLine::Get(), TEXT("TWPlayRole="), Role);
+    if (Role==4) { Role=1; Picking=true; }
     FParse::Value(FCommandLine::Get(), TEXT("TWLabelMode="), LabelMode);
     LabelMode = FMath::Clamp(LabelMode, 0, 2);
     int32 Tab;
@@ -44,6 +45,7 @@ void UDirectorDesk::NativeDestruct()
 {
     if (GetWorld())
         GetWorld()->GetTimerManager().ClearTimer(DeskTimer);
+    CloseChat();
     Super::NativeDestruct();
 }
 
