@@ -16,7 +16,7 @@ UE_PLAY = "$(UE_CLIENT)/Client/Python/python.exe" -EsSB -X utf8 "$(UE_CLIENT)/Cl
 ue-package-play: ## 启动独立游戏，支持 UE_DISPLAY、UE_QUALITY 和 UE_FPS
 	$(UE_PLAY)
 
-ue-package-host: ## 使用随包运行时验证离线后端与三种身份
+ue-package-host: ## 使用随包运行时验证离线后端、四种身份与读档
 	$(UE_PLAY) --check host
 
 ue-package-test: ## 离屏验证独立包菜单、建档、身份切换和退出，需 FFmpeg
