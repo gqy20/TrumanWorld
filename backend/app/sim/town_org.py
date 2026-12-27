@@ -369,7 +369,7 @@ async def advance(ctx: TownTick):
     if ctx.state.get("mutual_tick", -1) >= ctx.tick:
         return
     ctx.state["mutual_tick"] = ctx.tick
-    busy = set()
+    busy = set(ctx.world.player_controls)
     for deal in _mutual_contracts(ctx):
         actor = deal["to_id"]
         if deal["status"] == "proposed":

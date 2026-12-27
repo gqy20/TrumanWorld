@@ -322,6 +322,8 @@ async def _settle(ctx, shop):
                 shop["balance"] -= cost
                 emit("restock", cost)
         price = 180 if shop["stock"] <= 4 or shop["arrears"] else 150
+        if shop.get("feedback_until", -1) >= ctx.tick and price == 150 and shop["balance"] > 0:
+            price = 140
         if shop["price"] != price:
             shop["price"] = price
             emit("price_change", price)

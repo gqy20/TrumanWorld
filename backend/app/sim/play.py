@@ -29,6 +29,9 @@ async def load_controls(session, run, world):
         else None
         for lease in leases
     }
+    from app.sim.play_plans import plan_visits
+
+    plan_visits(run, world)
 
 
 RADIUS = 2.5
