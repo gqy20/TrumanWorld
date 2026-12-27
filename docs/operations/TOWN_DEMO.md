@@ -256,7 +256,9 @@ uv run --project backend --frozen python tools/unreal/package_demo.py launch --a
 uv run --project backend --frozen python tools/unreal/live_demo.py --duration 145 --record tmp/live.mp4 --society business
 ```
 
-只录 UE 画面与界面，无声音。MP4 按实际采集时间编码，24 fps 输出会重复帧。旁边的 `.timeline.json` 记录帧数、采集时长和最大间隔，按步索引时间，归档回放另有项目变化。原始 PNG 在启动时打印的运行目录中。
+只录 UE 画面与界面，无声音。使用与脚本同版的 Win64 包。归档录制需要 ffmpeg 和 ffprobe，按 30 fps 固定步长推进，每帧采集一张 PNG，完整解码核对帧数和时长后发布。每个普通状态展示 1.6 秒，工程变化和末状态展示 4.5 秒。渲染耗时可能显著长于成片，长录像应按归档片段分批导出。实时 Live 仍按实际采集时间编码，24 fps 输出会重复帧。
+
+旁边的 `.timeline.json` 用 `timeline` 标记成片章节，`engine` 统计实际引擎帧时间，`capture` 统计 PNG 落盘间隔。两者以真实时间计算，不能用成片帧率代替。原始 PNG 在启动时打印的运行目录中，确认成片并归档需要的素材后再回收。
 
 ## 常住人口
 

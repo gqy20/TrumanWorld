@@ -138,19 +138,10 @@ def sequence(folder, series):
     return frames
 
 
-def encode(source, run, series, fps, remove_frames):
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", run):
-        raise ValueError("Expected a run ID, not a path")
-    folder = ROOT / RUNS[source] / run
-    frames = sequence(folder, series)
-    out = ROOT / "dist/recordings"
-    for directory in (out.parent, out):
-        directory.mkdir(exist_ok=True)
-        checked(directory)
-    video = out / f"{source}-{run}-{series}.mp4"
+def encode_video(folder, series, fps, video, count, *, verify_source=None):
     if video.exists():
         raise FileExistsError(video)
-    with tempfile.TemporaryDirectory(dir=out) as tmp:
+    with tempfile.TemporaryDirectory(dir=video.parent) as tmp:
         staged = Path(tmp) / "video.mp4"
         subprocess.run(
             [
@@ -166,7 +157,7 @@ def encode(source, run, series, fps, remove_frames):
                 "-i",
                 f"{series}%04d.png",
                 "-frames:v",
-                str(len(frames)),
+                str(count),
                 "-c:v",
                 "libx264",
                 "-crf",
@@ -201,14 +192,34 @@ def encode(source, run, series, fps, remove_frames):
             raise ValueError(f"Video decode failed: {probe.stderr}")
         stream = streams[0]
         if (
-            int(stream.get("nb_read_frames", 0)) != len(frames)
-            or not abs(float(stream.get("duration", 0)) * fps - len(frames)) < 0.5
+            int(stream.get("nb_read_frames", 0)) != count
+            or not abs(float(stream.get("duration", 0)) * fps - count) < 0.5
         ):
             raise ValueError("Decoded frame count or duration mismatch")
-        if len(sequence(folder, series)) != len(frames):
+        if verify_source and not verify_source():
             raise ValueError("Recording changed during export")
         # Atomic publication without overwriting a concurrent export.
         os.link(staged, video)
+
+
+def encode(source, run, series, fps, remove_frames):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", run):
+        raise ValueError("Expected a run ID, not a path")
+    folder = ROOT / RUNS[source] / run
+    frames = sequence(folder, series)
+    out = ROOT / "dist/recordings"
+    for directory in (out.parent, out):
+        directory.mkdir(exist_ok=True)
+        checked(directory)
+    video = out / f"{source}-{run}-{series}.mp4"
+    encode_video(
+        folder,
+        series,
+        fps,
+        video,
+        len(frames),
+        verify_source=lambda: len(sequence(folder, series)) == len(frames),
+    )
     print(f"Verified {len(frames)} frames: {video}")
     if remove_frames:
         remove_unchanged(frames)
