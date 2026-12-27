@@ -8,7 +8,12 @@ async def control(ctx):
         return
     ctx.state["control_tick"] = ctx.tick
     if ctx.tick == 1:
-        busy = {p for row in ctx.state["contracts"] for p in (row["from_id"], row["to_id"])}
+        busy = {
+            p
+            for row in ctx.state["contracts"]
+            if row["kind"] != "employment"
+            for p in (row["from_id"], row["to_id"])
+        }
         available = sorted(ctx.residents.keys() - busy)
         if len(available) < 3:
             raise ValueError("Controlled town needs three free residents")

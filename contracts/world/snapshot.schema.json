@@ -876,7 +876,8 @@
         "kind": {
           "enum": [
             "loan",
-            "cooperation"
+            "cooperation",
+            "employment"
           ],
           "title": "Kind",
           "type": "string"

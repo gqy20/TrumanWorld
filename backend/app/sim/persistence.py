@@ -9,7 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING
 from app.sim import town_business, town_civic, town_org
-from app.sim.town import TownTick
+from app.sim.town import TownTick, review_jobs
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -143,6 +143,7 @@ class PersistenceManager:
             # balances the resolver validated (FEATURE_ECONOMY.md §4.3).
             await self.persist_tick_market_state(run_id, result, world)
             if ctx:
+                review_jobs(ctx)
                 await town_business.advance(ctx)
             await self.persist_tick_economic_state(run_id, result, world)
             await self.persist_tick_memories(run_id, persisted)

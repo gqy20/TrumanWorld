@@ -60,6 +60,39 @@ async def test_town_rollback_retry_and_isolated_branch(monkeypatch):
                 await db.scalars(select(LedgerEntry).where(LedgerEntry.run_id == branch.run_id))
             )
             assert entries and all(key not in row.from_account + row.to_account for row in entries)
+            assert {c["from_id"] for c in town["contracts"] if c["kind"] == "employment"} == {
+                b["id"] for b in town["businesses"]
+            }
             assert town["businesses"][0]["id"] == branch.run_id + "-shop"
     finally:
         await engine.dispose()
+
+
+def test_job_review_stops_unpaid_work_and_only_renews_current_staff():
+    from types import SimpleNamespace
+    from app.sim.town import review_jobs, employment
+
+    job = dict(
+        kind="employment", id="job", from_id="o", to_id="a", amount=6, status="active", due=24
+    )
+    office = dict(id="o", location_id="office", wage_debts={"a": 60})
+    worker = SimpleNamespace(id="a", workplace_id="office")
+    history = []
+    ctx = SimpleNamespace(
+        state={"contracts": [job], "businesses": [office]},
+        tick=25,
+        run=SimpleNamespace(tick_minutes=60),
+        world=SimpleNamespace(agents={"a": worker}),
+        emit=lambda kind, **payload: history.append(payload["action"]),
+    )
+    review_jobs(ctx)
+    assert job["status"] == "breached" and employment(ctx, "o", "a") is None
+    office["wage_debts"].clear()
+    ctx.tick = 49
+    review_jobs(ctx)
+    assert employment(ctx, "o", "a") == job
+    worker.workplace_id = None
+    ctx.tick = 73
+    review_jobs(ctx)
+    assert history == ["breached", "renewed", "fulfilled"]
+    assert employment(ctx, "o", "a") is None

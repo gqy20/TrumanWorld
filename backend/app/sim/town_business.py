@@ -1,13 +1,15 @@
-"""Cafe cash flow and activity-backed sales, inside the simulation tick transaction."""
+"""Employer cash flow and activity-backed sales, inside the simulation tick transaction."""
 
 from app.sim.economic_state_service import (
     REASON_SEED_CAPITAL,
     REASON_WORK_INCOME,
     SYSTEM_EXTERNAL_ACCOUNT,
-    TOWN_WAGE_PER_MINUTE,
     EconomicStateService,
     agent_account,
 )
+from app.sim.town import employment
+
+OFFICE_SERVICE_PER_MINUTE = 10
 
 
 def purchase_error(world, agent_id, activity_type, location_id):
@@ -30,15 +32,23 @@ def purchase_error(world, agent_id, activity_type, location_id):
 
 
 async def advance(ctx):
-    shop = ctx.business
+    businesses = ctx.state["businesses"]
+    for business in businesses:
+        await _settle(ctx, business)
+    for owner, resident in ctx.residents.items():
+        resident["arrears"] = sum(b["wage_debts"].get(owner, 0) for b in businesses)
+
+
+async def _settle(ctx, shop):
+    cafe = shop is ctx.business
     if shop.get("last_business_tick", -1) >= ctx.tick:
         return
     service = EconomicStateService(ctx.session)
     account = "business:" + shop["id"]
     location = shop["location_id"]
-    orders = shop.setdefault("orders", {})
+    orders = shop.setdefault("orders", {}) if cafe else {}
     debts = shop.setdefault("wage_debts", {})
-    workers = set()
+    workers = {}
 
     def emit(action, amount, actor=None, activity_id=None):
         ctx.emit(
@@ -79,7 +89,11 @@ async def advance(ctx):
                 and worker.workplace_id == event.location_id == location
                 and not ctx.world.has_restriction(owner, "work_ban", scope_value="work")
             ):
-                workers.add(owner)
+                contract = employment(ctx, shop["id"], owner)
+                if contract:
+                    workers[owner] = contract["amount"] * ctx.world.tick_minutes
+            continue
+        if not cafe:
             continue
         payload = event.payload or {}
         key = payload.get("activity_id")
@@ -117,7 +131,17 @@ async def advance(ctx):
             del orders[key]
 
     for owner in sorted(workers):
-        debts[owner] = debts.get(owner, 0) + TOWN_WAGE_PER_MINUTE * ctx.world.tick_minutes
+        if not cafe:
+            revenue = await transfer(
+                SYSTEM_EXTERNAL_ACCOUNT,
+                account,
+                OFFICE_SERVICE_PER_MINUTE * ctx.world.tick_minutes,
+                "office_service",
+            )
+            shop["balance"] += revenue
+            shop["sales"] += revenue
+            emit("office_service", revenue, owner)
+        debts[owner] = debts.get(owner, 0) + workers[owner]
     for owner, due in list(debts.items()):
         worker_state = await service.ensure_economic_state(ctx.world, owner, ctx.tick, ctx.run.id)
         paid = await transfer(
@@ -128,7 +152,6 @@ async def advance(ctx):
             shop["balance"] -= paid
             shop["wages"] += paid
             emit("wage", paid, owner)
-        ctx.residents[owner]["arrears"] = due - paid
         if due == paid:
             del debts[owner]
         else:
@@ -142,12 +165,13 @@ async def advance(ctx):
             account,
             SYSTEM_EXTERNAL_ACCOUNT,
             min(shop["balance"], ctx.world.tick_minutes),
-            "cafe_operating",
+            "cafe_operating" if cafe else "office_operating",
         )
         if cost:
             shop["balance"] -= cost
             shop["costs"] += cost
             emit("operating_cost", cost)
+    if cafe and workers:
         if shop["stock"] <= 4:
             quantity = min(12 - shop["stock"], shop["balance"] // 40)
             if quantity:

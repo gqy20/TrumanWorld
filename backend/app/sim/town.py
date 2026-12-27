@@ -7,7 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
+from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS, TOWN_WAGE_PER_MINUTE
 from app.sim.world import WorldState
 from app.store.models import Agent, Event, SimulationRun, LedgerEntry, AgentEconomicState
 
@@ -31,6 +31,36 @@ def seed_town(run, agents, locations):
         arrears=0,
         closing_hour=21,
     )
+    businesses = [shop]
+    office = next((p for p in locations if p.location_type == "office"), None)
+    if office:
+        businesses.append(
+            dict(
+                shop,
+                id=f"{run.id}-office-business",
+                name=office.name,
+                location_id=office.id,
+                price=0,
+                stock=0,
+                closing_hour=24,
+            )
+        )
+    jobs = []
+    for worker in agents:
+        for employer in businesses:
+            if (worker.profile or {}).get("workplace_location_id") == employer["location_id"]:
+                jobs.append(
+                    dict(
+                        id=f"job-{len(jobs) + 1}",
+                        kind="employment",
+                        from_id=employer["id"],
+                        to_id=worker.id,
+                        amount=TOWN_WAGE_PER_MINUTE,
+                        due=_term(run),
+                        status="active",
+                        compensation=0,
+                    )
+                )
     residents = {
         a.id: dict(id=a.id, cash=DEFAULT_SEED_CAPITAL_CENTS, income=0, spent=0, arrears=0)
         for a in agents
@@ -39,13 +69,63 @@ def seed_town(run, agents, locations):
         **(run.metadata_json or {}),
         "town_society": dict(
             residents=residents,
-            businesses=[shop],
+            businesses=businesses,
             issues=[],
-            contracts=[],
+            contracts=jobs,
             organizations=[],
             settled_tick=0,
         ),
     }
+
+
+def _term(run):
+    return (1440 + run.tick_minutes - 1) // run.tick_minutes
+
+
+def employment(ctx, business_id, worker_id):
+    return next(
+        (
+            job
+            for job in ctx.state["contracts"]
+            if job["kind"] == "employment"
+            and job["from_id"] == business_id
+            and job["to_id"] == worker_id
+            and job["status"] == "active"
+            and ctx.tick <= job["due"]
+        ),
+        None,
+    )
+
+
+def review_jobs(ctx):
+    # Keep one rolling agreement per post. Its history lives in public events.
+    employers = {b["id"]: b for b in ctx.state["businesses"]}
+    for job in ctx.state["contracts"]:
+        if job["kind"] != "employment" or ctx.tick <= job["due"]:
+            continue
+        worker = ctx.world.agents.get(job["to_id"])
+        employer = employers[job["from_id"]]
+        if not worker or worker.workplace_id != employer["location_id"]:
+            status = "fulfilled"
+        elif employer.get("wage_debts", {}).get(worker.id, 0):
+            status = "breached"
+        else:
+            status = "active"
+        job["due"] = ctx.tick + _term(ctx.run) - 1
+        if status != "active" and job["status"] == status:
+            continue
+        job["status"] = status
+        ctx.emit(
+            "town_contract",
+            actor=job["to_id"],
+            location=employer["location_id"],
+            business_id=employer["id"],
+            contract_id=job["id"],
+            action="renewed" if status == "active" else status,
+            status=status,
+            amount=job["amount"],
+            due=job["due"],
+        )
 
 
 def business_snapshot(run):

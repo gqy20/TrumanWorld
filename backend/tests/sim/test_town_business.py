@@ -20,9 +20,19 @@ async def town(db_session):
         name: AgentState(id=name, name=name, location_id=place, workplace_id=place, status={})
         for name, place in (("barista", "cafe"), ("customer", "office"))
     }
-    run = SimpleNamespace(id="run", scenario_type="narrative_world", metadata_json={})
+    run = SimpleNamespace(
+        id="run", scenario_type="narrative_world", metadata_json={}, tick_minutes=5, current_tick=0
+    )
     seed_town(
-        run, list(agents.values()), [SimpleNamespace(location_type="cafe", id="cafe", name="Cafe")]
+        run,
+        [
+            SimpleNamespace(id=a.id, profile={"workplace_location_id": a.workplace_id})
+            for a in agents.values()
+        ],
+        [
+            SimpleNamespace(location_type="cafe", id="cafe", name="Cafe"),
+            SimpleNamespace(location_type="office", id="office", name="Office"),
+        ],
     )
     state = run.metadata_json["town_society"]
     world = WorldState(
@@ -90,6 +100,17 @@ async def test_actual_work_pays_once_and_restocks_from_shop_cash(town):
     event(town, "work", "barista")
     event(town, "work")
     await advance(town)
+    office = town.state["businesses"][1]
+    assert office["sales"] == 50 and office["wages"] == 30
+    assert office["balance"] == 8500 + 50 - 30 - 5
+    assert office["stock"] == office["price"] == 0
+    wages = (
+        await town.session.scalars(select(LedgerEntry).where(LedgerEntry.reason == "work_income"))
+    ).all()
+    assert {(w.from_account, w.to_account) for w in wages} == {
+        ("business:" + shop["id"], "agent:barista"),
+        ("business:" + office["id"], "agent:customer"),
+    }
     service = EconomicStateService(town.session)
     for owner in ("barista", "customer"):
         state = await service.process_work_income(town.world, owner, town.tick, town.run.id)
@@ -211,3 +232,46 @@ async def test_resolver_charges_only_first_of_two_buyers_for_last_drink(town):
     await town.refresh_residents()
     assert town.residents["customer"]["cash"] == 10000
     assert town.business["stock"] == 1 and town.business["orders"] == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", ["missing", "expired", "wrong_employer"])
+async def test_no_pay_or_delivery_without_valid_employment(town, invalid):
+    office = town.state["businesses"][1]
+    contracts = town.state["contracts"]
+    job = next(c for c in contracts if c["from_id"] == office["id"])
+    if invalid == "missing":
+        contracts.remove(job)
+    elif invalid == "expired":
+        job["due"] = town.tick - 1
+    else:
+        job["from_id"] = town.business["id"]
+    event(town, "work")
+    await advance(town)
+    state = await EconomicStateService(town.session).process_work_income(
+        town.world, "customer", town.tick, town.run.id
+    )
+    assert office["sales"] == office["wages"] == office["costs"] == 0
+    assert state.cash_cents == 10000
+
+
+@pytest.mark.asyncio
+async def test_office_underfunded_payroll_carries_debt_and_uses_contract_rate(town):
+    office = town.state["businesses"][1]
+    office["balance"] = 0
+    job = next(c for c in town.state["contracts"] if c["from_id"] == office["id"])
+    job["amount"] = 12
+    event(town, "work")
+    event(town, "work")
+    await advance(town)
+    await advance(town)
+    assert office["wages"] == office["sales"] == 50
+    assert town.residents["customer"]["arrears"] == office["arrears"] == 10
+    assert office["balance"] == 0
+    town.tick += 1
+    job["amount"] = 6
+    event(town, "work")
+    await advance(town)
+    assert office["wages"] == 90
+    assert town.residents["customer"]["arrears"] == office["arrears"] == 0
+    assert office["balance"] == 5

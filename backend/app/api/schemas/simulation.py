@@ -1070,7 +1070,7 @@ class TownIssue(BaseModel):
 
 class TownContract(BaseModel):
     id: str
-    kind: Literal["loan", "cooperation"]
+    kind: Literal["loan", "cooperation", "employment"]
     from_id: str
     to_id: str
     amount: int

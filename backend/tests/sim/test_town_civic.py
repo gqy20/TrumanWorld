@@ -24,8 +24,17 @@ def town():
             ("staff", "office"),
         )
     }
-    run = SimpleNamespace(id="run", scenario_type="narrative_world", metadata_json={})
-    seed_town(run, list(agents.values()), [cafe])
+    run = SimpleNamespace(
+        id="run", scenario_type="narrative_world", metadata_json={}, tick_minutes=5
+    )
+    seed_town(
+        run,
+        [
+            SimpleNamespace(id=a.id, profile={"workplace_location_id": a.workplace_id})
+            for a in agents.values()
+        ],
+        [cafe],
+    )
     state = run.metadata_json["town_society"]
     world = WorldState(
         current_time=datetime(2026, 1, 1, 21),

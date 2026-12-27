@@ -50,7 +50,7 @@ async def frame(db, key):
     return data
 
 
-async def run(output, steps, controlled=False):
+async def run(output, steps, controlled=False, tick_minutes=5):
     if controlled:
         from unittest.mock import patch
         from app.sim import town_org
@@ -63,11 +63,11 @@ async def run(output, steps, controlled=False):
             await control(ctx)
 
         with patch.object(town_org, "advance", with_control):
-            return await capture(output, steps, controlled=True)
-    return await capture(output, steps, controlled=False)
+            return await capture(output, steps, tick_minutes, controlled=True)
+    return await capture(output, steps, tick_minutes, controlled=False)
 
 
-async def capture(output, steps, *, controlled):
+async def capture(output, steps, tick_minutes, *, controlled):
     from app.api.routes.runs import create_run
     from app.api.schemas.simulation import RunCreateRequest
     from app.sim.service import SimulationService
@@ -77,7 +77,10 @@ async def capture(output, steps, *, controlled):
         async with AsyncSession(engine, expire_on_commit=False) as db:
             created = await create_run(
                 RunCreateRequest(
-                    name="Town", scenario_type="narrative_world", auto_start=False, tick_minutes=5
+                    name="Town",
+                    scenario_type="narrative_world",
+                    auto_start=False,
+                    tick_minutes=tick_minutes,
                 ),
                 session=db,
             )
@@ -112,6 +115,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--steps", type=int, default=24)
+    parser.add_argument("--tick-minutes", type=int, default=5)
     parser.add_argument("--controlled", action="store_true")
     args = parser.parse_args()
-    asyncio.run(run(args.output, args.steps, args.controlled))
+    asyncio.run(run(args.output, args.steps, args.controlled, args.tick_minutes))
