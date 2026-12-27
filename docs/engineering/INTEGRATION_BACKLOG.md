@@ -56,3 +56,15 @@ INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录
 - POST /interventions 仅导演，`{"event_type":"power_outage","location_id":"cafe","duration_ticks":3}` 或 shutdown，返回 `{"status":"queued"}`。复用受信任导演的服务和世界锁。
 - POST /heartbeat 续期，返回 `{"ttl_seconds":60}`。DELETE /sessions/current 释放，返回 `{"status":"released"}`。释放或 60 秒无续期后下一 tick 恢复 AI，未执行输入作废。按真实时间计，读取不续期。
 - 401 缺凭据、过期或跨运行，403 身份无权，404 未启用或找不到运行/人物/地点，409 争用、过期 tick 或重复提交，422 无效参数。验收覆盖角色越权、绕读旧接口、双接管、跨运行、手动与调度执行、释放/断线、回滚、6/12/30 人旧版与受保护流程。新增私有会话表不参与检查点复制，不改旧世界快照格式。
+
+## INT-018 现场调查、同地问话与位置（P1）
+
+后端提供，主线对接 UE。沿用 INT-017 授权、锁、租约和每 tick 一条行动。GET /api/runs/{run_id}/play/view 增量示例：
+
+```json
+{"tick":4,"role":"truman","agent_id":"a","pending":false,"agents":[{"id":"a","name":"楚门","location_id":"office","position_meters":[1.0,0.0,2.0]},{"id":"b","name":"同事","location_id":"office"}],"locations":[{"id":"office","name":"办公室","x":1,"y":2,"position_meters":[1.0,0.0,2.0]}],"clues":[{"id":"<线索ID>","title":"现场停电","detail":"灯光熄灭，设备没有供电。","location_id":"office"}],"feedback":"调查完成，发现现场停电。"}
+```
+
+- 坐标为世界米制 [x, 高度, z]。角色位置只加在 agents 里的本人，移动按当前路线进度，驻留按地点锚点，无法定位为 null。地图 x/y 为旧地点平面坐标，优先使用 position_meters。在途者不参与同地问话。旧客户端忽略新增字段，旧服务缺字段时按空数组、空文本和无坐标处理。
+- POST /play/actions 新增 `{"tick":3,"action":"investigate"}` 和 `{"tick":4,"action":"ask","agent_id":"b"}`，agent_id 仅为问话对象。沿用 queued 回执，推进后读 feedback 及本人 clues。仅楚门和居民可操作。目标非同地、本人、跨运行或在途统一 409，不披露身份；参数不符 422。观察者及导演无角色线索。
+- 以推进开始时的现场有效停电或封闭为依据，调查记录亲历，问话按同地居民的信任决定告知或保留。没有证据不得虚构原因。只向本人返回近期线索及最近调查反馈，禁止原始指令、干预者、内部信任值或私人记忆。验收覆盖无异常、到场、过期恢复、协助/隐瞒、越权、重复与分支隔离。
