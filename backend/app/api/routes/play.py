@@ -20,7 +20,14 @@ from app.infra.read_cache import invalidate_world_reads
 from app.sim.context import get_run_world_time
 from app.sim.movement import AgentMovementState
 from app.sim.world_map import build_authoritative_world_map, resolve_movement_position
-from app.sim.investigation import findings, onsite, ACTIONS, owned_clue, dialogue_action
+from app.sim.investigation import (
+    findings,
+    onsite,
+    ACTIONS,
+    owned_clue,
+    dialogue_action,
+    recent_topics,
+)
 from app.api.routes.runs import get_required_run
 from app.api.routes.run_director import queue_director_event
 from app.api.schemas.simulation import DirectorEventRequest
@@ -300,7 +307,16 @@ async def submit(body: Action, session: Session, lease: Lease):
         action_type=body.action,
         target_location_id=body.location_id,
         target_agent_id=body.agent_id,
-        **(dict(await dialogue_action(body.text), draft=draft) if body.text else {}),
+        **(
+            dict(
+                await dialogue_action(
+                    body.text, recent_topics(state, lease.agent_id, body.agent_id)
+                ),
+                draft=draft,
+            )
+            if body.text
+            else {}
+        ),
         **({"clue_id": body.clue_id} if body.clue_id else {}),
     )
     await session.commit()

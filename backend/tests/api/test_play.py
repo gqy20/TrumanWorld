@@ -907,3 +907,21 @@ async def test_price_feedback_and_cancelled_loan(client, db_session, protected):
     await step("work", token=worker)
     await db_session.refresh(run)
     assert run.metadata_json["town_society"]["businesses"][0]["price"] == 140
+
+
+async def test_private_recall_and_scoped_model_context(client, db_session, protected):
+    from app.sim.investigation import recent_topics
+
+    path, actor, peer, view, step = await scene_at_cafe(client, db_session)
+    await step("talk", "雨天-private-marker")
+    await step("talk", "你的职业是什么？")
+    assert "工作" in (await step("talk", "你记得刚才聊过什么吗？"))["reply"]
+    await step("talk", "明天三点约咖啡")
+    assert "还没确认" in (await step("talk", "咖啡约在几点？"))["reply"]
+    await step("talk", "确认赴约")
+    assert "下午三点" in (await step("talk", "还记得咖啡约定吗？"))["reply"]
+    run = await db_session.get(SimulationRun, path.split("/")[-1])
+    state = run.metadata_json["play"]
+    assert len(state["visits"]) == 1 and not state["offers"]
+    assert recent_topics(state, actor, peer) == ["雨天", "工作", "咖啡邀约"]
+    assert not recent_topics(state, peer, actor)
