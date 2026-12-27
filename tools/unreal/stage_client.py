@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,6 @@ import zipfile
 from pathlib import Path
 
 import client
-import snapshot
 
 
 def game_files(root):
@@ -53,6 +53,66 @@ def game_files(root):
         if not path.is_file():
             raise FileNotFoundError(path)
     return names
+
+
+def stage_host(bundle, stage):
+    repo = Path(__file__).resolve().parents[2]
+    paths = (
+        subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "backend/app", "scenarios/narrative_world"],
+            cwd=repo,
+        )
+        .decode("utf8")
+        .split("\0")
+    )
+    for name in paths:
+        source = repo / name
+        if source.suffix not in {".py", ".md", ".json", ".yml", ".svg"}:
+            continue
+        if source.resolve() != source:
+            raise ValueError(f"Unexpected host resource: {name}")
+        dest = bundle / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        stage(source, dest)
+    temp = repo / "build/temp"
+    temp.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=temp) as directory:
+        env = Path(directory) / "env"
+        subprocess.run(
+            [
+                "uv",
+                "sync",
+                "--project",
+                "backend",
+                "--frozen",
+                "--no-default-groups",
+                # DecisionTools imports mcp.types via this locked dependency group.
+                "--group",
+                "claude-sdk",
+                "--no-install-package",
+                "claude-agent-sdk",
+                "--no-install-project",
+                "--python",
+                sys.executable,
+            ],
+            cwd=repo,
+            env=dict(os.environ, UV_PROJECT_ENVIRONMENT=str(env)),
+            check=True,
+        )
+        shutil.copytree(
+            env / "Lib/site-packages",
+            bundle / "dependencies",
+            dirs_exist_ok=True,
+            copy_function=stage,
+            ignore=shutil.ignore_patterns(
+                "__pycache__",
+                "*.pyc",
+                "*.pth",
+                "_virtualenv.py",
+                "direct_url.json",
+                "uv_cache.json",
+            ),
+        )
 
 
 def stage_client(root):
@@ -98,6 +158,10 @@ def stage_client(root):
     scripts.mkdir(parents=True, exist_ok=True)
     for name in (
         "client",
+        "play",
+        "hud_video",
+        "live_demo",
+        "packaged_play",
         "package_demo",
         "recording",
         "project_cache",
@@ -112,10 +176,14 @@ def stage_client(root):
         "snapshot",
     ):
         stage(Path(__file__).with_name(f"{name}.py"), scripts)
-    maps = bundle / "scenarios/narrative_world/map"
-    maps.mkdir(parents=True, exist_ok=True)
-    for path in (snapshot.MAP, snapshot.MAP.with_name("ue-layout.json")):
-        stage(path, maps)
+    stage_host(bundle, stage)
+    names.add("Play.cmd")
+    (root / "Play.cmd").write_text(
+        '@echo off\n"%~dp0Client\\Python\\python.exe" -EsSB -X utf8 '
+        '"%~dp0Client\\tools\\unreal\\packaged_play.py" %*\n'
+        'set "result=%errorlevel%"\nif not "%result%"=="0" if "%~1"=="" pause\nexit /b %result%\n',
+        encoding="ascii",
+    )
     for name, cmd, args in (
         ("Launch", 'start "" "%~dp0Client\\Python\\pythonw.exe"', ""),
         ("Install", '"%~dp0Client\\Python\\python.exe"', " --install || pause"),
@@ -137,6 +205,19 @@ def stage_client(root):
         '"%~dp0Client\\tools\\unreal\\device_check.py" %*\n'
         'set "result=%errorlevel%"\nif "%~1"=="" pause\nexit /b %result%\n',
         encoding="ascii",
+    )
+    subprocess.run(
+        [
+            runtime / "python.exe",
+            "-EsSB",
+            "-X",
+            "utf8",
+            scripts / "packaged_play.py",
+            "--check",
+            "host",
+        ],
+        cwd=root,
+        check=True,
     )
     files = {name: client.checksum(root / name) for name in sorted(names)}
     (root / client.RELEASE).write_text(

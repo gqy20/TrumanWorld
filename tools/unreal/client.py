@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -108,8 +109,9 @@ def window(check=False):
     )
     modes = ttk.Frame(panel)
     modes.pack(fill="x", pady=18)
-    mode = tk.StringVar(value="story")
+    mode = tk.StringVar(value="town")
     for value, label in (
+        ("town", "本机游戏"),
         ("story", "离线演示"),
         ("director", "自由导演"),
         ("live", "Live 连接"),
@@ -117,6 +119,21 @@ def window(check=False):
         ttk.Radiobutton(modes, text=label, variable=mode, value=value).pack(
             side="left", padx=8
         )
+    from packaged_play import QUALITY, RESOLUTIONS
+
+    display = ttk.Frame(panel)
+    display.pack(fill="x", pady=(0, 12))
+    controls = []
+    for label, choices, default in (
+        ("分辨率", RESOLUTIONS, 0),
+        ("画质", ("低", "中", "高", "极高"), 1),
+        ("帧率上限", ("30", "60"), 1),
+    ):
+        ttk.Label(display, text=label).pack(side="left")
+        control = ttk.Combobox(display, values=choices, state="readonly", width=11)
+        control.current(default)
+        control.pack(side="left", padx=(4, 10))
+        controls.append(control)
     fields = []
     for label, value in (
         ("后端 API 地址", "http://127.0.0.1:18080/api"),
@@ -132,10 +149,13 @@ def window(check=False):
     pool = ThreadPoolExecutor(max_workers=1)
 
     def selection(*_):
+        for control in controls:
+            control.configure(state="readonly" if mode.get() == "town" else "disabled")
         for field in fields:
             field.configure(state="normal" if mode.get() == "live" else "disabled")
         status.set(
             {
+                "town": "本机存档，选择观察者、楚门或导演。无需联网。",
                 "story": "10 分钟演示，无需后端。",
                 "director": "离线自由探索，H 切换界面。",
                 "live": "只读连接现有世界。配置仅保留到窗口关闭。",
@@ -155,14 +175,37 @@ def window(check=False):
 
     def play():
         try:
-            opts = options(mode.get(), fields[0].get(), fields[1].get())
+            if mode.get() == "town":
+                cmd = [
+                    ROOT / "Client/Python/python.exe",
+                    "-EsSB",
+                    "-X",
+                    "utf8",
+                    ROOT / "Client/tools/unreal/packaged_play.py",
+                    "--resolution",
+                    controls[0].get(),
+                    "--quality",
+                    QUALITY[controls[1].current()],
+                    "--fps",
+                    controls[2].get(),
+                ]
+                task = pool.submit(
+                    subprocess.run,
+                    cmd,
+                    cwd=ROOT,
+                    check=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            else:
+                opts = options(mode.get(), fields[0].get(), fields[1].get())
+                task = pool.submit(demo.launch, opts)
         except ValueError:
             status.set("请检查 API 地址和运行 UUID，不要填写凭据或查询参数。")
             return
         start.configure(state="disabled")
         status.set("正在启动小镇…")
         app.iconify()
-        app.after(300, finish, pool.submit(demo.launch, opts))
+        app.after(300, finish, task)
 
     def evidence():
         path = demo.user_dir() / "Saved/Automation/runs"
