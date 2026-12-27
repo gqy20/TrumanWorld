@@ -135,6 +135,39 @@ async def capture(
         await engine.dispose()
 
 
+async def replay_choices(args):
+    if args.controlled or args.paid_five_days or args.without_projects:
+        raise ValueError("Recorded decisions require an offline autonomous town with projects")
+    rows = json.loads(args.decisions.read_text(encoding="utf8"))
+    choices = {(row["tick"], row["topic"], row["role"]): row["choice"] for row in rows}
+    if len(choices) != len(rows):
+        raise ValueError("Duplicate decision key")
+
+    async def lookup(tick, topic, role, facts, allowed):
+        choice = choices.pop((tick, topic, role), None)
+        if not isinstance(choice, str) or choice not in allowed:
+            choice = None
+        with (args.output / "offline-decisions.jsonl").open("a", encoding="utf8") as log:
+            print(
+                json.dumps(
+                    dict(
+                        tick=tick,
+                        topic=topic,
+                        role=role,
+                        choice=choice,
+                        source="replay" if choice else "heuristic",
+                    ),
+                    ensure_ascii=False,
+                ),
+                file=log,
+            )
+        return choice
+
+    await capture(
+        args.output, args.steps, args.tick_minutes, controlled=False, ask=lookup, through=120
+    )
+
+
 async def paid_replay(args):
     import httpx
     from scripts.town_api import Decisions
@@ -159,7 +192,15 @@ if __name__ == "__main__":
         "--without-projects", action="store_true", help="Replay pre-T4 town for comparison"
     )
     parser.add_argument("--paid-five-days", action="store_true")
+    parser.add_argument(
+        "--decisions",
+        type=Path,
+        help="Offline five-day replay of validated choices by tick and role",
+    )
     args = parser.parse_args()
+    if args.decisions:
+        asyncio.run(replay_choices(args))
+        raise SystemExit
     if args.paid_five_days:
         asyncio.run(paid_replay(args))
         raise SystemExit

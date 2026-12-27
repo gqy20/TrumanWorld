@@ -80,3 +80,38 @@ async def test_decision_scope_and_negotiation():
         assert town["negotiation"] == dict(hours=1, votes={"a": "support", "b": "support"})
     finally:
         pending.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_offline_decisions_match_role_tick_and_legal_options(tmp_path, monkeypatch):
+    from scripts import town_replay
+
+    path = tmp_path / "choices.json"
+    path.write_text(
+        json.dumps(
+            [
+                dict(tick=1, topic="hours", role="employee", choice="short"),
+                dict(tick=2, topic="yard", role="owner", choice="bad"),
+            ]
+        )
+    )
+
+    async def capture(output, steps, minutes, *, ask, **kwargs):
+        assert await ask(2, "hours", "employee", {}, {"short"}) is None
+        assert await ask(1, "hours", "other", {}, {"short"}) is None
+        assert await ask(1, "hours", "employee", {}, {"short"}) == "short"
+        assert await ask(1, "hours", "employee", {}, {"short"}) is None
+        assert await ask(2, "yard", "owner", {}, {"near"}) is None
+
+    monkeypatch.setattr(town_replay, "capture", capture)
+    await town_replay.replay_choices(
+        SimpleNamespace(
+            output=tmp_path,
+            decisions=path,
+            controlled=False,
+            paid_five_days=False,
+            without_projects=False,
+            steps=120,
+            tick_minutes=60,
+        )
+    )
