@@ -38,6 +38,30 @@ async def grant(client, path, role, **kwargs):
     return {"Authorization": "Bearer " + data["token"]}, data["agent_id"]
 
 
+async def test_environment_requires_director_and_current_tick(client, protected, db_session):
+    path = await create(client)
+    director, _ = await grant(client, path, "director")
+    player, _ = await grant(client, path, "truman")
+
+    async def post(headers, action, tick=0):
+        return (
+            await client.post(
+                path + "/play/environment", headers=headers, json=dict(tick=tick, action=action)
+            )
+        ).status_code
+
+    assert await post(player, "rain") == 403
+    assert await post(director, "rain", 1) == 409
+    assert await post(director, "rain") == 200
+    assert (await client.get(path + "/play/view", headers=player)).json()["weather"] == "rain"
+    assert await post(director, "restock") == 409
+    run = await db_session.get(SimulationRun, path.split("/")[-1], populate_existing=True)
+    run.metadata_json = {**run.metadata_json, "play": {"supply": {"cafe": 0}}}
+    await db_session.commit()
+    assert await post(director, "restock") == 200
+    assert await post(director, "restock") == 409
+
+
 @pytest.mark.parametrize("extra", [0, 6, 24])
 async def test_scoped_view_exclusive_takeover_and_director(client, protected, extra):
     path = await create(client, extra)

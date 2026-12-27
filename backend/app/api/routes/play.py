@@ -203,6 +203,7 @@ async def view(session: Session, lease: Lease):
         tick=tick,
         role=lease.role,
         agent_id=lease.agent_id,
+        weather=(run.metadata_json or {}).get("play", {}).get("weather", "clear"),
         pending=lease.queued_tick == tick,
         agents=agents,
         clues=clues,
@@ -304,6 +305,34 @@ async def submit(body: Action, session: Session, lease: Lease):
     )
     await session.commit()
     return {"status": "queued"}
+
+
+class Environment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tick: int = Field(ge=0)
+    action: Literal["clear", "cloudy", "rain", "restock"]
+
+
+@router.post("/environment", dependencies=[Depends(locked)])
+async def environment(body: Environment, session: Session, lease: Lease):
+    if lease.role != "director":
+        raise error("ROLE_FORBIDDEN", 403)
+    run = await session.get(SimulationRun, lease.run_id, populate_existing=True)
+    if run.current_tick != body.tick:
+        raise error("ACTION_CONFLICT", 409)
+    state = journal(run)
+    if body.action == "restock":
+        day = (run.current_tick * run.tick_minutes) // 1440
+        if state.get("refilled") == day or day not in state.get("supply", {}).values():
+            raise error("RESTOCK_UNAVAILABLE", 409)
+        state["supply"] = {}
+        state["refilled"] = day
+    else:
+        state["weather"] = body.action
+    save(run, state)
+    await session.commit()
+    invalidate_world_reads(lease.run_id)
+    return {"status": "applied"}
 
 
 @router.post("/interventions")
