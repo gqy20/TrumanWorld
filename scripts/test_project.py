@@ -22,6 +22,8 @@ class MakeTests(unittest.TestCase):
     def test_default_and_documented_workflows(self):
         menu = self.run_make()
         self.assertEqual(menu.returncode, 0, menu.stderr)
+        commands = [line.split()[0] for line in menu.stdout.splitlines() if line.startswith("  ")]
+        self.assertEqual(len(commands), len(set(commands)))
         for target in [
             "doctor",
             "backend-test",

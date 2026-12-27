@@ -188,12 +188,13 @@ def test_growth_migration_roundtrip():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import create_engine, inspect
+    from sqlalchemy.pool import NullPool
 
     path = Path(__file__).parents[2] / "alembic/versions/20261226_000002_agent_growth.py"
     spec = spec_from_file_location("migration", path)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
-    with create_engine("sqlite://").begin() as conn:
+    with create_engine("sqlite://", poolclass=NullPool).begin() as conn:
         module.op = Operations(MigrationContext.configure(conn))
         module.upgrade()
         assert {c["name"] for c in inspect(conn).get_columns("agent_growth")} == set(

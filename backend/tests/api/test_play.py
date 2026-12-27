@@ -256,12 +256,13 @@ async def test_play_migration_roundtrip():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import create_engine, inspect
+    from sqlalchemy.pool import NullPool
 
     path = Path(__file__).parents[2] / "alembic/versions/20261227_000001_play_sessions.py"
     spec = spec_from_file_location("migration", path)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
-    with create_engine("sqlite://").begin() as conn:
+    with create_engine("sqlite://", poolclass=NullPool).begin() as conn:
         conn.exec_driver_sql("CREATE TABLE simulation_runs (id varchar(36) primary key)")
         conn.exec_driver_sql("INSERT INTO simulation_runs VALUES ('old')")
         module.op = Operations(MigrationContext.configure(conn))

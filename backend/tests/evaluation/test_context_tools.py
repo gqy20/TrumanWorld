@@ -74,12 +74,13 @@ def test_private_report_migration_round_trip_preserves_old_rows():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
 
     path = Path(__file__).parents[2] / "alembic/versions/20261226_000001_decision_report.py"
     spec = spec_from_file_location("migration", path)
     migration = module_from_spec(spec)
     spec.loader.exec_module(migration)
-    with create_engine("sqlite://").begin() as conn:
+    with create_engine("sqlite://", poolclass=NullPool).begin() as conn:
         conn.exec_driver_sql("CREATE TABLE llm_calls (id TEXT PRIMARY KEY)")
         conn.exec_driver_sql("INSERT INTO llm_calls VALUES ('old')")
         migration.op = Operations(MigrationContext.configure(conn))

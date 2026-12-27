@@ -13,7 +13,7 @@ def help_text():
         print(f"\n[{path.stem}]")
         for line in path.read_text(encoding="utf8").splitlines():
             match = re.match(r"^([a-z][a-z0-9 -]*):[^=]", line + " ")
-            if match and " export " not in line:
+            if match and "##" in line:
                 for target in match[1].split():
                     print(f"  {target:32} {line.partition('##')[2].strip()}")
 
