@@ -21,3 +21,19 @@
 | INT-015 | 行为与动作阶段 | UE | [居民检查](../../tools/unreal/resident_check.py)对齐意图、地点和交互，检查动作切换与阻塞。HUD 区分计划、接近、候位与实际执行，不将意图计为履约 |
 
 F1–F7 的检查点、社交评分和参数审核是后端离线能力。接口回归与打包版证据见[联调验收](INTEGRATION_TESTING.md)。
+
+## INT-016 小镇社会
+
+后端在世界快照顶层提供可选 `town_society`。主线按白名单投影给 UE。下列为拟议结构，数组可空。金额用整数分，时间为模拟 tick，人员引用与 agents.id 一致。只传可向导演公开的摘要，不传私聊、隐性关系和私人决策。缺字段或旧版隐藏对应内容。
+
+```json
+{
+  "residents":[{"id":"a","cash":1000,"income":300,"spent":150,"arrears":0}],
+  "businesses":[{"id":"b","name":"街角咖啡馆","location_id":"cafe","balance":8500,"price":150,"stock":12,"sales":1200,"costs":400,"wages":300,"arrears":0,"closing_hour":21}],
+  "issues":[{"id":"i","title":"延长营业","proposer_id":"a","status":"open","support":2,"oppose":1,"abstain":0,"deadline":48,"result":"","positions":[{"id":"a","stance":"support","reason":"增加收入"}]}],
+  "contracts":[{"id":"c","kind":"loan","from_id":"a","to_id":"b2","amount":500,"due":48,"status":"active","compensation":0}],
+  "organizations":[{"id":"o","name":"互助组","goal":"周转","balance":1000,"members":[{"id":"a","role":"负责人"}]}]
+}
+```
+
+同一运行重发不重复记账或执行决议。按公开事件 ID 去重，使用 payload.issue_id、contract_id、organization_id 或 business_id 追踪。UE 不从气泡推断交易。经营成本与工资分列，成本不含工资。

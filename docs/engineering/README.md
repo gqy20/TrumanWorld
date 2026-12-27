@@ -4,6 +4,7 @@
 
 | 工作 | 文档 |
 |---|---|
+| 研究社会演化 | [公共林地对照实验与实现边界](SOCIAL_EVOLUTION_PILOT.md) |
 | 扩展居民决策 | [认知后端](AGENT_BACKEND_ABSTRACTION.md) · [记忆、社交与实验](AGENT_WORLD_ARCHITECTURE.md) |
 | 修改世界规则 | [规则系统](WORLD_RULE_SYSTEM.md) · [资产、治理与心智](world_design/README.md) |
 | 接入导演 | [控制流程](DIRECTOR_CONTROL_PLANE.md) · [事件增量查询](EVENTS_INCREMENTAL_QUERY.md) |
