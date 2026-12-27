@@ -167,6 +167,7 @@ class TownTick:
             "action",
             "status",
             "stance",
+            "source",
             "role",
             "amount",
             "due",

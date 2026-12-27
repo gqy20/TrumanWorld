@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from app.sim.town_deliberation import VOTES
 
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
 
@@ -86,7 +87,13 @@ async def advance(ctx: TownTick):
         if issue["status"] == "open" and ctx.tick >= issue["deadline"] - 2:
             issue["status"] = "voting"
             action = "vote"
-            if any(
+            proposal = ctx.state.get("negotiation")
+            if proposal:
+                if proposal["hours"] == 1:
+                    ctx.state["extension_hours"] = 1
+                    issue["title"] = "咖啡馆延长营业一小时"
+                    action = "amend"
+            elif any(
                 p["stance"] == "oppose"
                 and ctx.world.agents[p["id"]].workplace_id == shop["location_id"]
                 for p in issue["positions"]
@@ -99,7 +106,7 @@ async def advance(ctx: TownTick):
         else:
             return
 
-    def emit(kind, actor=None, stance=None):
+    def emit(kind, actor=None, stance=None, source="heuristic"):
         ctx.emit(
             "town_issue",
             actor=actor,
@@ -109,18 +116,33 @@ async def advance(ctx: TownTick):
             status=issue["status"],
             action=kind,
             stance=stance,
+            source=source,
         )
 
     if action != "resolve":
-        emit(action, issue["proposer_id"] if action != "vote" else None)
+        negotiation = ctx.state.get("negotiation", {}) if issue["status"] == "voting" else {}
+        emit(
+            action,
+            issue["proposer_id"] if action != "vote" else None,
+            source="llm" if negotiation else "heuristic",
+        )
         issue.update(support=0, oppose=0, abstain=0, positions=[])
         for resident in ctx.residents.values():
             stance, reason = _position(
                 ctx, resident, ctx.state["extension_hours"], voting=issue["status"] == "voting"
             )
+            vote = negotiation.get("votes", {}).get(resident["id"])
+            source = "heuristic"
+            if vote in VOTES and not shop["arrears"] and shop["stock"]:
+                stance, reason, source = vote, VOTES[vote], "llm"
             issue[stance] += 1
             issue["positions"].append(dict(id=resident["id"], stance=stance, reason=reason))
-            emit("position" if issue["status"] == "open" else "ballot", resident["id"], stance)
+            emit(
+                "position" if issue["status"] == "open" else "ballot",
+                resident["id"],
+                stance,
+                source,
+            )
         if ctx.tick < issue["deadline"]:
             return
 

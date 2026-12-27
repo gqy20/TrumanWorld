@@ -1,0 +1,82 @@
+import json
+import pytest
+import httpx
+from scripts.town_api import Decisions, BASE, MODEL, LIMIT
+from app.sim.town_deliberation import consult, apply, pending
+from types import SimpleNamespace
+
+
+@pytest.mark.asyncio
+async def test_request_reserves_even_failures_and_does_not_record_untrusted_text(
+    tmp_path, monkeypatch
+):
+    for k, v in dict(MODEL=MODEL, BASE_URL=BASE, API_KEY="dummy").items():
+        monkeypatch.setenv("TRUMANWORLD_LLM_" + k, v)
+    log = tmp_path / "usage"
+    results = [
+        httpx.Response(500),
+        httpx.Response(
+            200,
+            json={
+                "usage": {"input_tokens": 20, "output_tokens": 3},
+                "content": [{"type": "text", "text": "secret"}],
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "usage": {"input_tokens": 20, "output_tokens": 3},
+                "content": [{"type": "text", "text": "keep"}],
+            },
+        ),
+    ]
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda req: results.pop(0))
+    ) as client:
+        call = Decisions(log, client)
+        args = (2, "yard", "role", {}, {"keep": "保留"})
+        assert await call(*args) is None
+        assert await call(*args) is None
+        assert await call(*args) == "keep"
+        assert "secret" not in log.read_text()
+        assert json.loads(log.read_text().splitlines()[-1])["estimate"] == 4800
+        assert Decisions(log, client).reserved == call.reserved > 0
+        call.reserved = LIMIT
+        assert await call(*args) is None
+
+
+@pytest.mark.asyncio
+async def test_decision_scope_and_negotiation():
+    shop = dict(
+        id="c",
+        price=150,
+        stock=8,
+        sales=300,
+        wages=40,
+        balance=7000,
+        arrears=0,
+        lost=1,
+        visitors=3,
+        served=2,
+    )
+    town = dict(
+        businesses=[shop],
+        projects=[],
+        contracts=[dict(kind="employment", from_id="c", to_id="b", status="active")],
+        issues=[dict(id="i", status="open", proposer_id="a")],
+    )
+
+    async def ask(tick, key, role, facts, choices):
+        return {"hours": "short", "ballot": "support"}.get(key, "alternate")
+
+    advice = await consult(dict(town_society=town, tick=1, run=dict(id="r")), ask, set())
+    token = pending.set(advice)
+    try:
+        ctx = SimpleNamespace(state=town, run=SimpleNamespace(id="r"))
+        apply(ctx, 2)
+        assert "space_advice" not in town
+        apply(ctx, 1)
+        assert town["space_advice"]["terrace"]["site"] == 1
+        assert town["negotiation"] == dict(hours=1, votes={"a": "support", "b": "support"})
+    finally:
+        pending.reset(token)

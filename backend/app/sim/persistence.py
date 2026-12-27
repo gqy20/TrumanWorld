@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from typing import TYPE_CHECKING
-from app.sim import town_business, town_civic, town_org, town_space
+from app.sim import town_business, town_civic, town_org, town_space, town_deliberation
 from app.sim.town import TownTick, review_jobs
 from uuid import uuid4
 
@@ -161,6 +161,7 @@ class PersistenceManager:
             )
             if ctx:
                 await ctx.refresh_residents()
+                town_deliberation.apply(ctx, new_tick - result.tick_delta)
                 await town_civic.advance(ctx)
                 await town_org.advance(ctx)
                 await ctx.refresh_cash()

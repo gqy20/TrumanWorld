@@ -77,6 +77,7 @@ def public_event(event, agents, locations) -> WorldEventResponse:
                 "action",
                 "status",
                 "stance",
+                "source",
                 "role",
             )
         )

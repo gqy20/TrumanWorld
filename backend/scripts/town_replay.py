@@ -71,7 +71,12 @@ async def run(output, steps, controlled=False, tick_minutes=5, *, without_projec
     )
 
 
-async def capture(output, steps, tick_minutes, *, controlled, without_projects=False):
+async def capture(
+    output, steps, tick_minutes, *, controlled, without_projects=False, ask=None, through=None
+):
+    from app.sim.town_deliberation import consult, pending
+
+    seen = set()
     from app.api.routes.runs import create_run
     from app.api.schemas.simulation import RunCreateRequest
     from app.sim.service import SimulationService
@@ -104,17 +109,43 @@ async def capture(output, steps, tick_minutes, *, controlled, without_projects=F
                 await db.commit()
             service = SimulationService(db)
             output.mkdir(parents=True, exist_ok=False)
+            data = None
             for step in range(steps + 1):
                 if step:
-                    await service.run_tick(key)
+                    await db.commit()
+                    advice = await consult(data, ask, seen) if ask and data else None
+                    token = pending.set(advice)
+                    try:
+                        await service.run_tick(key)
+                    finally:
+                        pending.reset(token)
                     db.expire_all()
                 data = await frame(db, key)
+                if through is not None and data["tick"] > through:
+                    raise RuntimeError("Clock jumped over requested end tick")
                 (output / f"{data['tick']:04d}.json").write_text(
                     json.dumps(data, ensure_ascii=False), encoding="utf8"
                 )
+                if data["tick"] == through:
+                    break
+            if through is not None and data["tick"] != through:
+                raise RuntimeError("Insufficient steps")
             print(json.dumps(data["town_society"], ensure_ascii=False))
     finally:
         await engine.dispose()
+
+
+async def paid_replay(args):
+    import httpx
+    from scripts.town_api import Decisions
+
+    if args.controlled or args.without_projects:
+        raise ValueError("Use an autonomous town with projects")
+    async with httpx.AsyncClient(timeout=45, trust_env=False, follow_redirects=False) as client:
+        ask = Decisions(args.output.parent / "real-budget.jsonl", client)
+        await capture(
+            args.output, args.steps, args.tick_minutes, controlled=False, ask=ask, through=120
+        )
 
 
 if __name__ == "__main__":
@@ -127,7 +158,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--without-projects", action="store_true", help="Replay pre-T4 town for comparison"
     )
+    parser.add_argument("--paid-five-days", action="store_true")
     args = parser.parse_args()
+    if args.paid_five_days:
+        asyncio.run(paid_replay(args))
+        raise SystemExit
     asyncio.run(
         run(
             args.output,
