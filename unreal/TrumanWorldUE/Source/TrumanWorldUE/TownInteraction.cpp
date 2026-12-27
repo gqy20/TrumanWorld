@@ -585,6 +585,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownStationTest, "TrumanWorld.Interaction.Stat
 
 bool FTownStationTest::RunTest(const FString &Parameters)
 {
+    auto* Guest=NewObject<UResidentMotion>(NewObject<USkeletalMeshComponent>());
+    Guest->UseFacility(92,201,TEXT("Cafe"),0.);
+    TestEqual(TEXT("Window seat"),Guest->FacilitySlot,FString(TEXT("window")));
+    Guest->UseFacility(91,201,TEXT("Cafe"),1.);
+    TestEqual(TEXT("Drink using the seated overlay"),Guest->FacilityClip,FString(TEXT("drink")));
+    Guest->UseFacility(93,204,TEXT("Cafe"),2.);
+    TestEqual(TEXT("Coffee machine"),Guest->FacilitySlot,FString(TEXT("machine")));
+    Guest->UseFacility(65,202,TEXT("Office"),3.);
+    TestEqual(TEXT("Desk"),Guest->FacilitySlot,FString(TEXT("desk")));
+    Guest->UseFacility(93,204,TEXT("Office"),4.);
+    TestTrue(TEXT("No coffee machine in the office"),Guest->FacilitySlot.IsEmpty());
     TMap<FString, FTownStation> Stations;
     Stations.Add(TEXT("window"));
     Stations.Add(TEXT("standby1"));

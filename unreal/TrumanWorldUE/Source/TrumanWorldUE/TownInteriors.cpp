@@ -29,6 +29,8 @@ struct FTownRoom
     double HalfWidth = BaseHalfWidth;
     TWeakObjectPtr<AActor> Room;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Decoration;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Foreground;
+    double NextSightCheck=0;
     TWeakObjectPtr<USceneComponent> Hinge;
     TWeakObjectPtr<UStaticMeshComponent> WindowCup;
     FTransform CupRest;
@@ -64,10 +66,34 @@ struct FTownRoom
         return Obstacles;
     }
 
+    static bool BlocksFace(const FBox& Bounds, const FVector& Eye, const FVector& Face, bool Hidden)
+    {
+        // A small release margin avoids flicker when a shoulder passes a shelf edge.
+        return FMath::LineBoxIntersection(Bounds.ExpandBy(Hidden ? 11. : 4.), Eye, Face, Face-Eye);
+    }
+
+    void Reveal(const FVector& Eye, const AActor* Subject)
+    {
+        for (const auto& Weak : Foreground)
+            if (auto* Part=Weak.Get())
+            {
+                const bool Hidden=Part->bHiddenInGame;
+                const bool Blocked=Subject && BlocksFace(Part->Bounds.GetBox(),Eye,
+                    Subject->GetActorLocation()+FVector(0,0,138),Hidden);
+                if (Blocked!=Hidden)
+                    Part->SetHiddenInGame(Blocked);
+            }
+    }
+
     void Display(bool Visible)
     {
         if (Room.IsValid())
         {
+            if (!Visible)
+            {
+                Reveal(FVector::ZeroVector,nullptr);
+                NextSightCheck=0;
+            }
             Room->SetActorHiddenInGame(!Visible);
             Room->SetActorEnableCollision(Visible);
             int32 Changed = 0;
@@ -606,6 +632,16 @@ void ASandboxGameMode::TickTownDoors()
         if (HadOccupants)
             SetRoomDoor(Pair.Key, Crossing);
     }
+    if (S.Automatic && S.Camera.IsValid())
+        if (auto* Active=S.Rooms.Find(S.Active); Active && GetWorld()->GetTimeSeconds()>=Active->NextSightCheck)
+        {
+            Active->NextSightCheck=GetWorld()->GetTimeSeconds()+.1;
+            auto* PC=GetWorld()->GetFirstPlayerController();
+            auto* Director=PC ? PC->GetHUD<ATownDirector>() : nullptr;
+            const FString Focus=Director ? Director->FollowedResident() : FString();
+            const auto* Subject=Active->Occupants.Contains(Focus) ? WorldAgents.FindRef(Focus).Get() : nullptr;
+            Active->Reveal(S.Camera->GetActorLocation(),Subject);
+        }
     // Complete the camera hand-off even if all subsequent snapshots are duplicates.
     if (!DepartedFocus.IsEmpty())
         FollowInterior(DepartedFocus);
@@ -789,6 +825,8 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         const FVector Scale = Size / Bounds.GetSize();
         Part->SetRelativeTransform(FTransform(Facing, P - Facing.RotateVector(Bounds.GetCenter() * Scale), Scale));
         Part->RegisterComponent();
+        if (Furnishing && P.Z+Size.Z*.5>=110 && Size.Z>=25)
+            S.Foreground.Add(Part);
         if (Block)
         {
             const FVector Half = Facing.RotateVector(Size / 2).GetAbs();
@@ -1128,6 +1166,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownRoomLayoutTest, "TrumanWorld.Interaction.R
 
 bool FTownRoomLayoutTest::RunTest(const FString &Parameters)
 {
+    const FVector Eye(-400,-10,300), Face(0,0,140);
+    const FBox Cabinet=FBox::BuildAABB(FVector(-200,-5,220),FVector(20,20,40));
+    TestTrue(TEXT("Foreground hides the face"),FTownRoom::BlocksFace(Cabinet,Eye,Face,false));
+    TestFalse(TEXT("Objects behind the resident stay visible"),
+        FTownRoom::BlocksFace(Cabinet.ShiftBy(FVector(450,0,0)),Eye,Face,false));
     for (double Extra : {0.,16.,32.,48.})
     {
         FTownRoom Room;
