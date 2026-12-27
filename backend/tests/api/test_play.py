@@ -122,6 +122,7 @@ async def test_scoped_view_exclusive_takeover_and_director(client, protected, ex
             "history",
             "relations",
             "inventory",
+            "weather",
             "can_investigate",
         }
         assert all(
