@@ -115,3 +115,27 @@ async def test_offline_decisions_match_role_tick_and_legal_options(tmp_path, mon
             tick_minutes=60,
         )
     )
+
+
+@pytest.mark.asyncio
+async def test_review_once_per_new_complaint_not_per_move():
+    p = dict(
+        id="square", status="active", site=0, complaints=1, moves=0, visits=4, paid=600, until=0
+    )
+    shop = dict(
+        price=150, stock=4, sales=0, wages=0, balance=8500, arrears=0, lost=0, served=0, visitors=0
+    )
+    frame = dict(
+        tick=30, run=dict(id="r"), town_society=dict(businesses=[shop], issues=[], projects=[p])
+    )
+    seen = set()
+
+    async def decide(tick, key, role, facts, choices):
+        return "move" if key == "square" else "near"
+
+    assert "square" in (await consult(frame, decide, seen))["space"]
+    p.update(moves=1, site=1)
+    frame["tick"] += 1
+    assert "square" not in (await consult(frame, decide, seen))["space"]
+    p["complaints"] += 1
+    assert "square" in (await consult(frame, decide, seen))["space"]

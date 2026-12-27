@@ -37,16 +37,21 @@ async def consult(frame, ask, seen):
         p = projects.get(key)
         choices = PROPOSE
         details = {}
+        tag = (key, "initial")
         if p:
-            if p["status"] != "active" or not (
-                p["complaints"] or (p["until"] and tick + 1 >= p["until"])
-            ):
+            complaint = (key, "complaint", p["complaints"])
+            if p["status"] != "active":
+                continue
+            if p["complaints"] and complaint not in seen:
+                tag = complaint
+            elif p["until"] and tick + 1 >= p["until"]:
+                tag = (key, "trial", p["until"])
+            else:
                 continue
             choices = REVIEW
             details = {k: p[k] for k in ("site", "complaints", "visits", "moves", "paid")}
         elif key == "terrace" and not shop["visitors"]:
             continue
-        tag = (key, "initial" if not p else ("review", p["moves"], bool(p["complaints"])))
         if tag in seen:
             continue
         seen.add(tag)
