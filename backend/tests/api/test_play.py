@@ -358,7 +358,7 @@ async def test_outage_walk_investigate_and_ask_only_local_witness(
     assert len(direct["clues"]) == 1
     clue = direct["clues"][0]
     assert clue["title"] == "现场停电" and clue["location_id"] == plaza
-    assert set(clue) == {"id", "title", "detail", "location_id", "source", "tick"}
+    assert set(clue) == {"id", "title", "detail", "location_id", "source", "tick", "related_ids"}
     memory = await db_session.get(Memory, clue["id"])
     assert memory.source_event_id and memory.source_event_id not in str(direct)
     assert not (await view(resident))["clues"] and not (await view(observer))["feedback"]
@@ -384,6 +384,15 @@ async def test_outage_walk_investigate_and_ask_only_local_witness(
         else:
             assert "转述" in result["feedback"] and len(result["clues"]) == 2
     assert "trust" not in str(result) and "director" not in str(result)
+    assert clue["source"] == "direct"
+    assert {c["id"] for c in result["clues"]} == {
+        k for c in result["clues"] for k in c["related_ids"]
+    }
+    await submit("share", token=resident, agent_id=actor, clue_id=clue["id"], status=404)
+    await submit("share", agent_id=peer, clue_id=clue["id"])
+    await tick()
+    heard = (await view(resident))["clues"]
+    assert len(heard) == 1 and heard[0]["source"] == "heard" and heard[0]["tick"] > clue["tick"]
     await db_session.commit()
     branch = await fork(engine, await capture(engine, key), label="investigate")
     fork_path = "/api/runs/" + branch.run_id
@@ -399,6 +408,16 @@ async def test_outage_walk_investigate_and_ask_only_local_witness(
     await tick()
     refreshed = await view()
     assert "没有发现异常" in refreshed["feedback"] and len(refreshed["clues"]) == 2
+    run = await db_session.get(SimulationRun, key)
+    run.current_tick += 1440 // run.tick_minutes
+    await db_session.commit()
+    await submit("talk", agent_id=peer, text="之前停电了吗？")
+    await tick()
+    assert "之前听说过现场停电" in (await view())["reply"]
+    for expected in ("听别人说过", "无法确认"):
+        await submit("ask", agent_id=peer, clue_id=clue["id"])
+        await tick()
+        assert expected in (await view())["reply"]
 
 
 async def test_closure_feedback_rolls_back_and_never_exposes_director_payload(
@@ -445,3 +464,209 @@ async def test_closure_feedback_rolls_back_and_never_exposes_director_payload(
     memory.content = "never-return-memory-content"
     await db_session.commit()
     assert "never-return-memory-content" not in str(await view())
+
+
+async def test_walk_talk_and_return(client, protected, db_session, caplog):
+    from app.store.models import Agent, Memory, Relationship
+
+    path = await create(client)
+    key = path.split("/")[-1]
+    play = path + "/play"
+    player, actor = await grant(client, path, "truman")
+    observer, _ = await grant(client, path, "observer")
+
+    async def view(token):
+        return (await client.get(play + "/view", headers=token)).raise_for_status().json()
+
+    host = await view(observer)
+    assert host["profile"] is None and host["nearby_ids"] == []
+    peer = next(a["id"] for a in host["agents"] if a["id"] != actor)
+    resident, _ = await grant(client, path, "resident", agent_id=peer)
+    person = await db_session.get(Agent, peer)
+    person.current_location_id = (await db_session.get(Agent, actor)).current_location_id
+    await db_session.commit()
+    scene = await view(player)
+    assert peer in scene["nearby_ids"]
+    assert scene["profile"]["cash"] == 10000
+    x, y, z = next(a["position_meters"] for a in scene["agents"] if a["id"] == actor)
+
+    async def walk(headers, dx, status=200, tick=0):
+        res = await client.post(
+            play + "/position",
+            headers=headers,
+            json=dict(tick=tick, position_meters=[x + dx, 101, z]),
+        )
+        assert res.status_code == status, res.text
+        if status == 200:
+            assert res.json()["position_meters"] == [x + dx, y, z]
+
+    await walk(observer, 1, 403)
+    await walk(player, 30, 409)
+    await walk(player, 1, 409, tick=1)
+    await walk(player, 1.6)
+    await walk(resident, -1.6)
+    assert peer not in (await view(player))["nearby_ids"]
+    text = "你好，private-marker"
+
+    async def talk():
+        return await client.post(
+            play + "/actions",
+            headers=player,
+            json=dict(tick=0, action="talk", agent_id=peer, text=text),
+        )
+
+    assert (await talk()).status_code == 409
+    await client.delete(play + "/sessions/current", headers=resident)
+    resident, _ = await grant(client, path, "resident", agent_id=peer)
+    assert next(
+        a["position_meters"] for a in (await view(resident))["agents"] if a["id"] == peer
+    ) == [x - 1.6, y, z]
+    await walk(resident, 0)
+    assert (await talk()).status_code == 200
+    assert (await view(player))["pending"]
+    assert text not in str((await db_session.scalars(select(PlaySession.action))).all())
+    await SimulationService(db_session).run_tick(key, [])
+    data = await view(player)
+    assert "你好" in data["reply"] and not data["pending"]
+    assert not (await view(observer))["reply"]
+    assert text not in str((await db_session.scalars(select(Memory.content))).all()) + caplog.text
+    assert (
+        await db_session.scalar(
+            select(Relationship.familiarity).where(
+                Relationship.agent_id == actor, Relationship.other_agent_id == peer
+            )
+        )
+        > 0
+    )
+
+
+@pytest.mark.parametrize("extra", [0, 24])
+async def test_counter_only_charges_explicit_buy(client, protected, db_session, extra):
+    from app.store.models import LedgerEntry
+
+    path = await create(client, extra)
+    key = path.split("/")[-1]
+    player, actor = await grant(client, path, "truman")
+    run = await db_session.get(SimulationRun, key)
+    town = run.metadata_json["town_society"]
+    shop = town["businesses"][0]
+    staff = next(j["to_id"] for j in town["contracts"] if j["from_id"] == shop["id"])
+    assert shop["price"] == 150 and shop["stock"] == 12
+    barista, _ = await grant(client, path, "resident", agent_id=staff)
+
+    async def act(token, action, tick):
+        res = await client.post(
+            path + "/play/actions", headers=token, json=dict(tick=tick, action=action)
+        )
+        assert res.status_code == 200, res.text
+
+    async def view():
+        return (await client.get(path + "/play/view", headers=player)).raise_for_status().json()
+
+    service = SimulationService(db_session)
+    for token in (barista, player):
+        r = await client.post(
+            path + "/play/actions",
+            headers=token,
+            json=dict(tick=0, action="move", location_id=shop["location_id"]),
+        )
+        assert r.status_code == 200, r.text
+    for _ in range(20):
+        await service.run_tick(key, [])
+        state = await view()
+        if (
+            staff in state["nearby_ids"]
+            and next(a for a in state["agents"] if a["id"] == actor)["location_id"]
+            == shop["location_id"]
+        ):
+            break
+    else:
+        pytest.fail("未抵达咖啡馆")
+    start = state["tick"]
+
+    await act(barista, "work", start)
+    await service.run_tick(key, [])
+    assert not await db_session.scalar(
+        select(LedgerEntry.id).where(
+            LedgerEntry.reason == "cafe_purchase", LedgerEntry.ref_id == actor
+        )
+    )
+    before = await view()
+    await act(player, "buy", start + 1)
+    await act(barista, "work", start + 1)
+    await service.run_tick(key, [])
+    after = await view()
+    assert "已购买" in after["feedback"], after["feedback"]
+    assert after["profile"]["cash"] <= before["profile"]["cash"] - shop["price"]
+    assert after["profile"]["hunger"] < before["profile"]["hunger"]
+    await act(player, "buy", start + 2)
+    await service.run_tick(key, [])
+    assert "未成交" in (await view())["feedback"]
+    assert list(
+        await db_session.scalars(
+            select(LedgerEntry.amount_cents).where(
+                LedgerEntry.reason == "cafe_purchase", LedgerEntry.ref_id == actor
+            )
+        )
+    ) == [shop["price"]]
+
+
+async def test_solo_counter(client, protected, db_session):
+    path = await create(client, 24)
+    key = path.split("/")[-1]
+    player, actor = await grant(client, path, "truman")
+    run = await db_session.get(SimulationRun, key)
+    shop = run.metadata_json["town_society"]["businesses"][0]
+    service = SimulationService(db_session)
+    for step in range(36):
+        state = (await client.get(path + "/play/view", headers=player)).raise_for_status().json()
+        if "已购买" in state["feedback"]:
+            assert "1.50" in state["feedback"]
+            return
+        if not step:
+            action = dict(action="move", location_id=shop["location_id"])
+        elif (
+            state["can_investigate"]
+            and next(a for a in state["agents"] if a["id"] == actor)["location_id"]
+            == shop["location_id"]
+        ):
+            action = dict(action="buy")
+        else:
+            action = None
+        if action:
+            (
+                await client.post(
+                    path + "/play/actions", headers=player, json=dict(tick=state["tick"], **action)
+                )
+            ).raise_for_status()
+        (await client.post(path + "/play/heartbeat", headers=player)).raise_for_status()
+        await service.run_tick(key)
+    pytest.fail("未自然成交")
+
+
+async def test_dialogue_provider_is_opt_in_and_private(monkeypatch, caplog):
+    from types import SimpleNamespace
+    from app.cognition.langgraph import model_factory
+    from app.sim.investigation import dialogue_action
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "agent_backend", "langgraph")
+    monkeypatch.setattr(settings, "play_dialogue_llm_enabled", False)
+    calls = []
+    text = "你喜欢下雨天吗？"
+
+    class Provider:
+        async def ainvoke(self, messages, **kwargs):
+            calls.append(messages)
+            return SimpleNamespace(
+                content="雨点敲窗的声音让我放松。" if len(calls) == 1 else "导演已安排停电。"
+            )
+
+    monkeypatch.setattr(model_factory, "build_langgraph_chat_model", lambda settings: Provider())
+    assert await dialogue_action(text) == {"topic": "chat"} and not calls
+    monkeypatch.setattr(settings, "play_dialogue_llm_enabled", True)
+    assert (await dialogue_action(text))["answer"] == "雨点敲窗的声音让我放松。"
+    assert calls[0][-1] == ("human", text) and len(calls[0]) == 2
+    assert await dialogue_action(text) == {"topic": "chat"}
+    assert await dialogue_action("停电了吗？") == {"topic": "incident"} and len(calls) == 2
+    assert text not in caplog.text

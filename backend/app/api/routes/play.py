@@ -19,7 +19,7 @@ from app.infra.read_cache import invalidate_world_reads
 from app.sim.context import get_run_world_time
 from app.sim.movement import AgentMovementState
 from app.sim.world_map import build_authoritative_world_map, resolve_movement_position
-from app.sim.investigation import findings, onsite, ACTIONS, owned_clue, topic
+from app.sim.investigation import findings, onsite, ACTIONS, owned_clue, dialogue_action
 from app.api.routes.runs import get_required_run
 from app.api.routes.run_director import queue_director_event
 from app.api.schemas.simulation import DirectorEventRequest
@@ -77,7 +77,7 @@ class Action(Request):
             self.text and not self.text.strip()
         ):
             raise ValueError("Only talk requires text")
-        if (self.action == "share") != (self.clue_id is not None):
+        if self.action != "ask" and (self.action == "share") != (self.clue_id is not None):
             raise ValueError("Only share requires a clue")
         if (self.action == "move") != (self.location_id is not None):
             raise ValueError("Only move requires a location")
@@ -275,7 +275,7 @@ async def submit(body: Action, session: Session, lease: Lease):
         action_type=body.action,
         target_location_id=body.location_id,
         target_agent_id=body.agent_id,
-        **({"topic": topic(body.text)} if body.text else {}),
+        **(await dialogue_action(body.text) if body.text else {}),
         **({"clue_id": body.clue_id} if body.clue_id else {}),
     )
     await session.commit()
