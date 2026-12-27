@@ -161,10 +161,17 @@ def check_host(api, password, *, save, restore=False, start=None):
             if start and (world["current_tick"] <= 0 or world["status"] != "paused"):
                 raise RuntimeError("Game did not pause and save the world")
             save.write_text(json.dumps(state), encoding="utf8")
-        for role in ("observer", "truman", "director"):
+        people = host.get(f"runs/{run}/world").raise_for_status().json()["agents"]
+        resident = next(
+            a["id"] for a in people if a.get("config_id") not in (None, "truman")
+        )
+        for role in ("observer", "truman", "director", "resident"):
+            grant = {"role": role}
+            if role == "resident":
+                grant["agent_id"] = resident
             base = f"runs/{run}/play/"
             token = (
-                host.post(base + "sessions", json={"role": role})
+                host.post(base + "sessions", json=grant)
                 .raise_for_status()
                 .json()["token"]
             )
@@ -174,9 +181,13 @@ def check_host(api, password, *, save, restore=False, start=None):
                 trust_env=False,
                 headers={"Authorization": "Bearer " + token},
             ) as client:
-                client.get("view").raise_for_status()
+                view = client.get("view").raise_for_status().json()
+                if view["role"] != role or (
+                    role == "resident" and view["agent_id"] != resident
+                ):
+                    raise RuntimeError("Unexpected offline player identity")
                 client.delete("sessions/current").raise_for_status()
-        print(f"Offline host OK. {restore=}, 3 roles, {state=}", flush=True)
+        print(f"Offline host OK. {restore=}, 4 roles, {state=}", flush=True)
 
 
 def main():

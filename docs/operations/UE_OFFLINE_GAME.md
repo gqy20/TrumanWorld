@@ -1,0 +1,27 @@
+# Win64 本机游戏与存档
+
+完整解压发行包，先运行 `Check.cmd` 核对文件，再双击 `Launch.cmd`。选择「本机游戏」后设置分辨率、画质和帧率上限。也可直接双击 `Play.cmd` 进入游戏菜单。玩家无需安装 UE 编辑器、Python、uv、PostgreSQL 或 FFmpeg。Windows 仍需具备游戏所需的系统运行库和支持 D3D12 的显卡驱动。
+
+菜单支持新建 6、12、30 人小镇及继续存档。选择居民时先进入观察视图再选具体人物。正常返回菜单或退出时宿主暂停世界，释放当前身份。已安装或解压到工作树外的客户端将存档写入 `%LOCALAPPDATA%\TrumanWorldUE\Saved\LocalWorlds\live.sqlite`。关闭游戏和宿主后再复制整个 LocalWorlds 目录备份。不要在运行中替换文件或删除 host.lock。
+
+开发检出目录下的 `dist/UE-Demo/Windows` 默认使用 `build/automation/TrumanWorldUE/Saved`。通过环境变量 `TRUMANWORLD_UE_USER_DIR` 可另选独立用户目录，其下会创建 Saved。编辑器的本地世界与客户端分开保存，不自动导入。不要让两个进程共用同一存档。
+
+## 主线构建与验收
+
+在项目 PowerShell 中执行以下命令。先按项目流程准备 UE 角色和场景，构建需要 UE、uv 和 Git。打包从锁文件创建临时依赖环境，仅将应用、叙事场景、选定工具、解释器和生产依赖加入清单。启用依赖组是为了取得后端所需的 MCP 类型，未打包 Claude Agent SDK。应用使用本机回环随机端口、临时口令、启发式后端和 SQLite，不读取开发数据库。
+
+```powershell
+. ./scripts/dev-env.ps1
+make ue-package
+make ue-package-host
+make ue-package-play UE_DISPLAY=1600x900 UE_QUALITY=high UE_FPS=60
+make ue-package-test
+make ue-release
+```
+
+- `ue-package-host` 启动包内 Python，临时建档并校验四种身份。第二个进程重新打开同一数据库，核对世界 ID、人数、时间步和身份视图。该检查也在打包和发行时运行。
+- `ue-package-play` 启动实际游戏并保留存档。分辨率可选 1280x720、1600x900、1920x1080。画质可选 low、medium、high、epic，帧率上限可选 30、60。默认为 1280x720、medium、60。设置按本次启动生效。
+- `ue-package-test` 使用独立临时存档和原生菜单演示。检查建档、角色切换、动作、返回、暂停和跨进程读档。录制要求 FFmpeg、ffprobe 和 NVENC，参见[原生录制说明](UE_HUD_RECORDING.md)。演示限制到 30 FPS。运行日志在用户目录下的 `Saved/Automation/runs/<ID>`，检查 `events.jsonl` 中的 `play.performance` 和合并的 `Showcase.mp4`。游戏帧时间包含启动后采样及退出前的长帧，不能据此推算视频采集率。
+- 无录制环境可分别使用 `Play.cmd --check menu` 和 `Play.cmd --check live` 检查菜单和游玩。这两项不涵盖演示中的完整身份切换。
+- 验证其他解压目录可以传入 `UE_CLIENT=E:/path/TrumanWorld`。以上三个运行目标使用包内脚本。主线脚本有修改时，要先重新生成发行内容。运行中不需要 UE_ROOT。
+- 宿主在独立进程中把 `play.stage(name, **opts)` 指向打包客户端，复用 `play.game(api, password, ...)`、快照菜单、PlayerBridge 和 HUD 合片。角色选择、权限和暂停逻辑由共享 play.py 负责。
