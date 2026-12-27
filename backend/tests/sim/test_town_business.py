@@ -146,3 +146,68 @@ def test_spending_and_reserving_the_last_drink(town):
         activity_type="drink_coffee", target_entity_id=None, is_active=True
     )
     assert purchase_error(world, "customer", "drink_coffee", "cafe") == "cafe_out_of_stock"
+
+
+@pytest.mark.asyncio
+async def test_resolver_charges_only_first_of_two_buyers_for_last_drink(town):
+    from app.sim.action_resolver import ActionIntent, ActionResolver
+    from app.sim.event_utils import build_event
+    from app.sim.world import LocationState
+
+    world = town.world
+    world.locations["cafe"] = LocationState(id="cafe", name="Cafe", location_type="cafe")
+    world.agents["customer"].location_id = "cafe"
+    world.economic_balances["barista"] = 150
+    town.business["stock"] = 1
+    resolver = ActionResolver()
+
+    def resolve(owner):
+        return resolver.resolve(
+            world,
+            ActionIntent(
+                agent_id=owner,
+                action_type="start_activity",
+                target_location_id="cafe",
+                payload={"activity_type": "drink_coffee", "duration_seconds": 300},
+            ),
+        )
+
+    world.economic_balances["customer"] = 149
+    assert resolve("customer").reason == "cafe_insufficient_cash"
+    world.economic_balances["customer"] = 10000
+    started = resolve("customer")
+    assert started.accepted
+    assert resolve("barista").reason == "cafe_out_of_stock"
+    town.events.append(
+        build_event(
+            town.run.id,
+            town.tick,
+            world.current_time.isoformat(),
+            started.action_type,
+            started.event_payload,
+            True,
+        )
+    )
+    await advance(town)
+    await town.refresh_residents()
+    assert town.residents["customer"]["cash"] == 9850
+    assert town.residents["customer"]["spent"] == 0
+    town.tick += 1
+    interrupted = resolver.resolve(
+        world, ActionIntent(agent_id="customer", action_type="interrupt_activity")
+    )
+    assert interrupted.accepted
+    town.events.append(
+        build_event(
+            town.run.id,
+            town.tick,
+            world.current_time.isoformat(),
+            interrupted.action_type,
+            interrupted.event_payload,
+            True,
+        )
+    )
+    await advance(town)
+    await town.refresh_residents()
+    assert town.residents["customer"]["cash"] == 10000
+    assert town.business["stock"] == 1 and town.business["orders"] == {}
