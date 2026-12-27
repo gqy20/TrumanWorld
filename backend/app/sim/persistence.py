@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from typing import TYPE_CHECKING
-from app.sim import town_business
+from app.sim import town_business, town_civic
 from app.sim.town import TownTick
 from uuid import uuid4
 
@@ -160,6 +160,7 @@ class PersistenceManager:
             )
             if ctx:
                 await ctx.refresh_residents()
+                await town_civic.advance(ctx)
                 await ctx.save()
                 return ctx.events
             return persisted

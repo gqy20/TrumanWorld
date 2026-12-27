@@ -12,6 +12,7 @@ from app.scenario.runtime.world_design_models import (
     RuleEvaluationResult,
     WorldDesignRuntimePackage,
 )
+from app.sim.town_civic import cafe_closed
 from app.sim.world import AgentState, ListingState, WorldState
 from app.sim.dynamic_rules import DynamicRuleError, validate_rule_spec
 
@@ -226,6 +227,22 @@ class ActionResolver:
                 governance_execution,
                 world,
             )
+
+        if intent.action_type in {"work", "move", "start_activity"}:
+            destination = (
+                agent.location_id
+                if intent.action_type == "work"
+                else intent.target_location_id or agent.location_id
+            )
+            if cafe_closed(world, destination):
+                return self._build_result(
+                    False,
+                    intent.action_type,
+                    "cafe_closed",
+                    event_payload={"agent_id": agent.id, "location_id": destination},
+                    rule_evaluation=rule_evaluation,
+                    governance_execution=governance_execution,
+                )
 
         return self._resolve_standard(
             world,

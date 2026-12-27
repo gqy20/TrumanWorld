@@ -7,6 +7,7 @@ from app.scenario.runtime_config import ScenarioRuntimeConfig
 from app.sim.mental_state import derive_mental_state_summary
 from app.scenario.types import ScenarioGuidance, get_world_role
 from app.sim.types import AgentDecisionSnapshot, RuntimeWorldContext
+from app.sim.town_civic import cafe_closed
 from app.sim.world_queries import get_agent, get_location, get_location_occupants
 
 if TYPE_CHECKING:
@@ -114,7 +115,10 @@ def build_agent_world_context(
     _inject_world_effects(context, world, current_location_id)
     business = world.town_business
     unavailable = context.get("unavailable_location_ids", [])
-    if business and agent_id and business["location_id"] not in unavailable:
+    if business and cafe_closed(world, business["location_id"]):
+        unavailable = sorted(set(unavailable) | {business["location_id"]})
+        context["unavailable_location_ids"] = unavailable
+    elif business and agent_id and business["location_id"] not in unavailable:
         context["cafe_offer"] = {
             "price": business["price"],
             "stock": business["stock"],
@@ -795,6 +799,7 @@ def _derive_available_actions(
 
     if (
         (is_at_workplace or work_friendly_location)
+        and not cafe_closed(world, current_location_id)
         and not location_has_power_outage
         and not location_has_shutdown
     ):
