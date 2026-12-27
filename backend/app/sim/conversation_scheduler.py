@@ -48,7 +48,30 @@ class ConversationScheduler:
         session_by_id: dict[str, ConversationSession] = {}
         session_by_participant: dict[str, str] = {}
 
+        talk_intents = self._ordered_talk_intents(intents)
+        if not talk_intents:
+            return sessions, assignments
+        continuing = {
+            member
+            for c in world.active_conversations.values()
+            if c.phase == "open" and c.last_tick_no >= max(0, world.current_tick - 1)
+            for member in c.participant_ids
+        }
+        # A first greeting can interrupt ordinary work, but cannot keep a listener captive.
+        busy = {
+            i.agent_id
+            for i in intents
+            if i.action_type in ("move", "start_activity", "interrupt_activity")
+            or (i.agent_id in continuing and i.action_type == "work")
+        }
+        for agent_id in busy:
+            assignments[agent_id] = ConversationAssignment(
+                agent_id=agent_id, conversation_id=None, role="acting", reason="committed_action"
+            )
+
         for conversation in world.active_conversations.values():
+            if busy.intersection(conversation.participant_ids):
+                continue
             if conversation.last_tick_no < max(0, world.current_tick - 1):
                 continue
             if conversation.phase != "open" or conversation.turn_count >= MAX_CONVERSATION_TURNS:
@@ -67,11 +90,11 @@ class ConversationScheduler:
             for participant_id in session.participant_ids:
                 session_by_participant[participant_id] = session.id
 
-        for intent in self._ordered_talk_intents(intents):
+        for intent in talk_intents:
             actor = world.get_agent(intent.agent_id)
             target_id = intent.target_agent_id
             target = world.get_agent(target_id) if target_id else None
-            if actor is None or target is None:
+            if actor is None or target is None or target.id in busy or actor.id in busy:
                 continue
             is_encounter = isinstance(intent.payload.get("encounter_id"), str)
             if (actor.movement is not None or target.movement is not None) and not is_encounter:

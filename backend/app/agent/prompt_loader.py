@@ -40,7 +40,9 @@ class PromptLoader:
         )
         embodied_constraint_lines = (
             [
-                "- 当 `action_type=start_activity` 时，必须在 payload 中提供 `activity_type`，并从 world.available_activities 选择有效活动和地点"
+                "- 当 `action_type=start_activity` 时，必须在 payload 中提供 `activity_type`，并从 world.available_activities 选择有效活动和地点",
+                "- 已说要做的事，条件具备时优先用 start_activity 执行，需前往时先移动；不要反复用台词替代行动。",
+                "- world.recent_activity_completions 仅含本人近期已完成的活动及完成 Tick。计划、交谈、排队、开始或中断均不代表完成。无对应完成证据不可声称已做完或虚构产物，不要重复刚完成的活动。",
             ]
             if "start_activity" in allowed_actions
             else []
@@ -66,7 +68,7 @@ class PromptLoader:
             "",
             "## 上下文使用原则",
             "- 根据 world.daily_schedule 与 world.time_period 主动执行当前时段计划",
-            "- 存在 world.pending_reply 时，若对方仍在附近，优先延续对话",
+            "- 存在 world.pending_reply 时，若对方仍在附近且双方空闲，可回应；已有明确行动时优先行动，不要持续打断忙碌的对方",
             "- 存在 world.encounter_opportunity 时，只在人物关系和当前任务值得时与 other_agent_id 交谈；否则保持原任务",
             "- 使用 world.conversation_state 和 conversation_diagnostics 推进话题，避免重复",
             "- recent_events 按事件历史理解，只引入与当前决策相关的信息",

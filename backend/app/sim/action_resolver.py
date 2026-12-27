@@ -792,6 +792,8 @@ class ActionResolver:
             agent.location_id,
         ):
             reason = target_error
+        elif activity_type in world.recent_completions(agent.id):
+            reason = "activity_recently_completed"
         elif world.get_activity_definition(activity_type) is None and duration_seconds is None:
             reason = "missing_activity_duration"
         else:
@@ -951,6 +953,19 @@ class ActionResolver:
                 governance_execution=governance_execution,
             )
 
+        if self._conversation_roles.get(target.id) == "acting":
+            return self._build_result(
+                False,
+                "talk",
+                "target_busy",
+                event_payload={
+                    "agent_id": intent.agent_id,
+                    "location_id": agent.location_id,
+                    "target_agent_id": target.id,
+                },
+                rule_evaluation=rule_evaluation,
+                governance_execution=governance_execution,
+            )
         # Enforce turn-based conversation: if either participant has already
         # spoken this tick, reject this intent so the other side receives the
         # message in next-tick recent_events and can reply coherently.

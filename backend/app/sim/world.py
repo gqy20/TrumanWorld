@@ -66,6 +66,7 @@ class AgentState:
     movement: AgentMovementState | None = None
     activity: ActivityInstance | None = None
     scenario_agent_id: str | None = None
+    completed_ticks: dict[str, int] = field(default_factory=dict)
 
     @property
     def seed_key(self) -> str:
@@ -301,6 +302,18 @@ class WorldState:
             completed_movements=tuple(completed_movements),
             activity_transitions=tuple(activity_transitions),
         )
+
+    def recent_completions(self, agent_id: str) -> dict[str, int]:
+        agent = self.agents.get(agent_id)
+        if not agent:
+            return {}
+        return {
+            name: tick
+            for name, tick in agent.completed_ticks.items()
+            if 0
+            <= (self.current_tick - tick) * self.tick_minutes
+            < (120 if name == "prepare_meal" else 20)
+        }
 
     def get_agent(self, agent_id: str) -> AgentState | None:
         return self.agents.get(agent_id)
@@ -759,6 +772,12 @@ class WorldState:
         # Python's stable sort preserves the causal append order for transitions sharing
         # an exact timestamp (step completed -> step started -> activity completed).
         transitions.sort(key=lambda item: item.occurred_at_world_time)
+        for transition in transitions:
+            if transition.event_type == "activity_completed":
+                activity = transition.activity
+                self.agents[activity.agent_id].completed_ticks[activity.activity_type] = (
+                    self.current_tick
+                )
         return completed, transitions
 
     def _build_activity_steps(

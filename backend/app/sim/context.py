@@ -119,6 +119,7 @@ class ContextBuilder:
             if movement is None and location_id in location_states:
                 location_states[location_id].occupants.add(agent.id)
 
+        await load_completed_activities(self.session, run, agent_states)
         spatial_manifest = load_world_map_manifest_for_scenario(run.scenario_type)
         return WorldState(
             current_time=get_run_world_time(run),
@@ -393,3 +394,27 @@ def get_run_world_effects(run: SimulationRun) -> dict:
     metadata = run.metadata_json or {}
     world_effects = metadata.get("world_effects")
     return world_effects if isinstance(world_effects, dict) else {}
+
+
+async def load_completed_activities(
+    session: AsyncSession, run: SimulationRun, agents: dict[str, AgentState]
+) -> None:
+    from sqlalchemy import select
+    from app.store.models import Event
+
+    if not run.current_tick:
+        return
+    rows = await session.execute(
+        select(Event.actor_agent_id, Event.tick_no, Event.payload).where(
+            Event.run_id == run.id,
+            Event.event_type == "activity_completed",
+            Event.tick_no.between(
+                max(0, run.current_tick - 120 // run.tick_minutes), run.current_tick
+            ),
+        )
+    )
+    for owner, tick, payload in rows:
+        name = (payload or {}).get("activity_type")
+        if owner in agents and isinstance(name, str) and name:
+            completed = agents[owner].completed_ticks
+            completed[name] = max(tick, completed.get(name, 0))

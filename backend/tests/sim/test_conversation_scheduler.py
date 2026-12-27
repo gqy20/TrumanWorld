@@ -175,3 +175,18 @@ def test_conversation_scheduler_does_not_reopen_session_at_turn_limit():
     sessions, _assignments = ConversationScheduler().schedule([], world)
 
     assert sessions == []
+
+
+def test_continued_talk_cannot_keep_listener_from_work():
+    world = _build_collocated_world()
+    world.active_conversations["c"] = ActiveConversationState(
+        id="c",
+        location_id="plaza",
+        participant_ids=["alice", "bob"],
+        active_speaker_id="alice",
+        last_tick_no=0,
+    )
+    sessions, assignments = ConversationScheduler().schedule(
+        [ActionIntent("alice", "talk", target_agent_id="bob"), ActionIntent("bob", "work")], world
+    )
+    assert not sessions and assignments["bob"].role == "acting"

@@ -123,20 +123,27 @@ def build_agent_world_context(
     if encounter_opportunity is not None:
         context["encounter_opportunity"] = encounter_opportunity
     if world.embodiment_catalog is not None:
+        completed = world.recent_completions(agent_id)
+        if completed:
+            context["recent_activity_completions"] = completed
         context["available_activities"] = [
             {
                 "activity_type": activity_type,
                 "target_location_ids": sorted(
                     location_id
-                    for location_id, location in world.locations.items()
-                    if not definition.requirements.location_types
-                    or location.location_type in definition.requirements.location_types
+                    for location_id in world.locations
+                    if world.validate_activity_target(activity_type, location_id, location_id)
+                    is None
                 ),
                 "steps": [step.action for step in definition.steps],
             }
             for activity_type, definition in sorted(
                 world.embodiment_catalog.activities.activities.items()
             )
+            if activity_type not in completed
+        ]
+        context["available_activities"] = [
+            a for a in context["available_activities"] if a["target_location_ids"]
         ]
     if subject_alert_score is not None:
         context["subject_alert_score"] = subject_alert_score

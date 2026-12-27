@@ -1427,3 +1427,24 @@ def test_listener_talk_rejection_resolves_short_target_agent_id():
     target_agent_id = rejected_talk.event_payload.get("target_agent_id")
     assert target_agent_id != "alice"
     assert target_agent_id in {None, "run-lr-alice"}
+
+
+def test_activity_wins_over_unrequested_talk_in_either_order():
+    for reverse in (False, True):
+        world = _build_collocated_world()
+        intents = [
+            ActionIntent(
+                agent_id="alice",
+                action_type="talk",
+                target_agent_id="bob",
+                payload={"message": "hello"},
+            ),
+            ActionIntent(
+                agent_id="bob",
+                action_type="start_activity",
+                payload={"activity_type": "prepare_meal", "duration_seconds": 600},
+            ),
+        ]
+        result = SimulationRunner(world).tick(intents[::-1] if reverse else intents)
+        assert [a.action_type for a in result.accepted] == ["activity_started"]
+        assert [(a.action_type, a.reason) for a in result.rejected] == [("talk", "target_busy")]

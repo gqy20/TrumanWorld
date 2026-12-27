@@ -95,6 +95,17 @@ async def test_activity_survives_refresh_pause_resume_and_completes(client, db_s
         event for event in final["recent_events"] if event["event_type"] == "activity_completed"
     )
     assert completed_event["payload"]["occurred_at_world_time"] == ("2026-03-02T06:13:00+00:00")
+    retry = await service.run_tick(
+        run_id,
+        [
+            ActionIntent(
+                agent_id=agent_id,
+                action_type="start_activity",
+                payload={"activity_type": "drink_coffee", "duration_seconds": 480},
+            )
+        ],
+    )
+    assert [a.reason for a in retry.rejected] == ["activity_recently_completed"]
 
 
 @pytest.mark.asyncio

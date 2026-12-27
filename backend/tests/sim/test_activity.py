@@ -352,3 +352,51 @@ def _configured_world() -> WorldState:
             "noah": AgentState(id="noah", name="Noah", location_id="run-cafe"),
         },
     )
+
+
+def test_only_completed_activity_suppresses_same_resident_for_simulated_window():
+    world = _world()
+    runner = SimulationRunner(world)
+    action = ActionIntent(
+        agent_id="mei",
+        action_type="start_activity",
+        payload={"activity_type": "prepare_meal", "duration_seconds": 300},
+    )
+    runner.tick([action])
+    assert not world.recent_completions("mei")
+    runner.tick([])
+    assert world.recent_completions("mei") == {"prepare_meal": world.current_tick}
+    assert not world.recent_completions("other")
+    assert runner.tick([action]).rejected[0].reason == "activity_recently_completed"
+    world.current_tick += 23
+    assert not world.recent_completions("mei")
+
+
+def test_decision_only_offers_equipped_venues_and_own_unfinished_options():
+    from app.sim.runtime_context_utils import build_agent_world_context
+    from app.agent.prompt_loader import PromptLoader
+
+    world = _configured_world()
+    world.locations["empty"] = LocationState(id="empty", name="empty", location_type="cafe")
+    world.agents["mei"].completed_ticks["drink_coffee"] = 0
+
+    def context(owner):
+        return build_agent_world_context(
+            world=world,
+            agent_id=owner,
+            current_location_id="run-cafe",
+            current_goal=None,
+            home_location_id=None,
+            nearby_agent_id=None,
+        )
+
+    mei = context("mei")
+    assert mei["recent_activity_completions"] == {"drink_coffee": 0}
+    assert all(a["activity_type"] != "drink_coffee" for a in mei["available_activities"])
+    noah = context("noah")
+    assert "recent_activity_completions" not in noah
+    assert next(a for a in noah["available_activities"] if a["activity_type"] == "drink_coffee")[
+        "target_location_ids"
+    ] == ["run-cafe"]
+    prompt = PromptLoader().render_decision_prompt("", {"world": mei}, ["start_activity", "talk"])
+    assert "recent_activity_completions" in prompt and "无对应完成证据" in prompt

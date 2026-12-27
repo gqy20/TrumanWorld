@@ -11,7 +11,12 @@ from app.scenario.embodiment_config import (
 from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
 from app.scenario.types import scenario_agent_key
 from app.sim.agent_snapshot_builder import build_agent_relationship_contexts, build_agent_snapshots
-from app.sim.context import get_run_world_effects, get_run_world_time, load_active_conversations
+from app.sim.context import (
+    load_completed_activities,
+    get_run_world_effects,
+    get_run_world_time,
+    load_active_conversations,
+)
 from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
 from app.sim.location_utils import resolve_agent_location_id
 from app.sim.movement import AgentMovementState
@@ -102,6 +107,7 @@ async def load_tick_data(
         if movement is None and location_id in location_states:
             location_states[location_id].occupants.add(agent.id)
 
+    await load_completed_activities(session, run, agent_states)
     agent_data, director_plan = await build_agent_snapshots(
         session=session,
         run_id=run_id,
