@@ -6,6 +6,7 @@ on:
     paths:
       - "backend/**"
       - "contracts/**"
+      - "frontend/public/world/**"
       - "tools/unreal/**"
       - "agents/**"
       - "scenarios/**"
@@ -20,6 +21,7 @@ on:
     paths:
       - "backend/**"
       - "contracts/**"
+      - "frontend/public/world/**"
       - "tools/unreal/**"
       - "agents/**"
       - "scenarios/**"
@@ -57,6 +59,9 @@ jobs:
 
       - name: Run tests
         run: make backend-test-ci
+
+      - name: Fetch frontend models for Unreal catalog tests
+        run: git lfs pull --include="frontend/public/world/**"
 
       - name: Verify engineering and Unreal tools (including contracts)
         run: make engineering-test ue-tools-test
