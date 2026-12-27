@@ -41,7 +41,8 @@ def verify_reconnect(trace):
 
 
 async def run(
-    folder, duration, check_reconnect=False, backend_root=ROOT / "backend", check_workbench=False
+    folder, duration, check_reconnect=False, backend_root=ROOT / "backend", check_workbench=False,
+    society=None,
 ):
     backend_root = backend_root.resolve()
     if not (backend_root / "app/main.py").is_file():
@@ -121,6 +122,7 @@ async def run(
                 str(Path(__file__).with_name("package_demo.py")),
                 "launch",
                 "--director",
+                *(["--society", society] if society else []),
                 "--api",
                 api,
                 "--run-id",
@@ -152,7 +154,10 @@ async def run(
 
 
 if __name__ == "__main__":
+    from package_demo import SOCIETY_TABS
+
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--society", choices=SOCIETY_TABS, help="Open a town society tab")
     parser.add_argument("--backend-root", type=Path, default=ROOT / "backend",
                         help="Trusted backend directory in a parallel Git worktree")
     parser.add_argument(
@@ -190,5 +195,6 @@ if __name__ == "__main__":
                 args.verify_reconnect,
                 args.backend_root,
                 2 if args.verify_controls else int(args.verify_workbench),
+                args.society,
             )
         )

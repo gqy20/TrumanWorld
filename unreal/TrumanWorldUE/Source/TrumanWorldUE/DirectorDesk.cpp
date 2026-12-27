@@ -1,4 +1,5 @@
 #include "DirectorDesk.h"
+#include "Dom/JsonObject.h"
 #include "ResidentLabels.h"
 #include "ResidentTree.h"
 #include "ResidentMotion.h"
@@ -252,6 +253,12 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     WorldTargets = false;
     Card(18, 16, 205, 42);
     Text(32, 16, 88, 42, TEXT("海湾小镇"), Gold, 14);
+    const auto& Society = Town->TownSociety;
+    if (Society.IsValid())
+    {
+        Card(231, 16, 112, 42);
+        Button(236, 21, 102, 32, TEXT("小镇社会"), EAction::Society, Panel == EAction::Society);
+    }
     const bool Stale = Live && Town->bLiveStale;
     Box(124, 33, 8, 8, Stale ? Gold : Mint, true);
     Text(140, 16, 80, 42, !Live ? TEXT("离线快照") : Stale ? TEXT("连接中断") : Label(D->LiveStatus), White, 10);
@@ -347,6 +354,10 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     {
 #include "DirectorWorkbench.inl"
     }
+    else if (Panel == EAction::Society)
+    {
+#include "DirectorSociety.inl"
+    }
     else if (Panel == EAction::Timeline)
     {
 #include "DirectorTimeline.inl"
@@ -423,6 +434,9 @@ void UDirectorDesk::Activate(const FTarget &Target)
         bReview = false;
     if (Target.Action != EAction::ConfirmCancel && Target.Action != EAction::Block)
         CancelId.Reset();
+    if (D->Town.IsValid() && D->Town->LotLayer && Target.Action != EAction::Block &&
+        Target.Action != EAction::LotView)
+        D->Town->ShowLotLayer(FString(), 0);
     switch (Target.Action)
     {
     case EAction::Labels:
@@ -525,7 +539,30 @@ void UDirectorDesk::Activate(const FTarget &Target)
     case EAction::HistoryPage:
         HistoryPage = Target.Index;
         break;
+    case EAction::LotView:
+        if (D->Town.IsValid() && D->Camera.IsValid())
+            if (const auto* Lot = D->Town->Lots.Find(Target.Id))
+            {
+                D->SelectMode(2);
+                const FVector Aim = Lot->Center + FVector(0,132,58);
+                const FVector Eye = Aim + FVector(-480,0,424);
+                D->Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
+                D->Town->ShowLotLayer(Target.Id,Target.Index);
+            }
+        break;
+    case EAction::SocietyTab:
+        SocietyTab = Target.Index;
+        SocietyPage = 0;
+        break;
+    case EAction::SocietyPage:
+        SocietyPage = Target.Index;
+        break;
+    case EAction::Society:
+        Panel = Panel == EAction::Society ? EAction::Close : EAction::Society;
+        SocietyTab = SocietyPage = 0;
+        break;
     case EAction::TimelineFilter:
+        Panel = EAction::Timeline;
         TimelineLink = Target.Index == 4 ? Target.Id : FString();
         TimelineFilter = Target.Index;
         TimelinePage = 0;
@@ -615,10 +652,22 @@ void UDirectorDesk::NativeOnMouseCaptureLost(const FCaptureLostEvent &Event)
 
 FReply UDirectorDesk::NativeOnMouseWheel(const FGeometry &G, const FPointerEvent &Event)
 {
-    const auto *T = Hit(G.AbsoluteToLocal(Event.GetScreenSpacePosition()));
+    const FVector2D Local = G.AbsoluteToLocal(Event.GetScreenSpacePosition());
+    auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
+    const auto *T = Hit(Local);
+    if (Panel == EAction::Society && T && !T->World && Event.GetWheelDelta() != 0)
+    {
+        const float Scale = DeskScale(G.GetLocalSize());
+        const double Right = G.GetLocalSize().X - Local.X;
+        if (Right >= 18 * Scale && Right <= 414 * Scale && Local.Y >= 76 * Scale && Local.Y <= 546 * Scale)
+        {
+            if (D && D->Town.IsValid()) D->Town->ShowLotLayer(FString(), 0);
+            SocietyPage = FMath::Clamp(SocietyPage, 0, SocietyPages - 1);
+            SocietyPage = FMath::Clamp(SocietyPage + (Event.GetWheelDelta() > 0 ? -1 : 1), 0, SocietyPages - 1);
+        }
+    }
     if (T && !T->World)
         return FReply::Handled();
-    auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
     if (!D || !D->Town.IsValid() || !D->Camera.IsValid())
         return FReply::Handled();
     const float Factor = FMath::Pow(.89f, Event.GetWheelDelta());

@@ -13,7 +13,9 @@
 
 ## 2. 动态规则与经济后果
 
-居民可通过 `propose_rule` 提案。审核、激活、过期与撤销由后端执行，裁决记录 `matched_overlay_ids`。模型不可用时存在自动批准路径，高风险提案仍需验证。
+居民可通过 `propose_rule` 提案。审核、激活、过期与撤销由后端执行，裁决记录 `matched_overlay_ids`。自动审核仅适用于显式启用的短期低风险提案。缺审核器、模型失败或输出无效时不能自动批准。
+
+[小镇营业时间议题](../product/FEATURE_TOWN_SOCIETY.md)使用场景内的居民表决程序。决议只影响咖啡馆打烊时间，不授予新的平台权限。停电与临时关店仍然优先。
 
 [账本与市场](../product/FEATURE_ECONOMY.md)负责交易结算。[治理处置](world_design/RULE_ENFORCEMENT_MODEL.md)区分规则命中、介入方式和长期后果。
 

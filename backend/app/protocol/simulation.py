@@ -142,7 +142,14 @@ RejectedActionEventType: TypeAlias = Literal[
 EventType: TypeAlias = (
     ActionType
     | RejectedActionEventType
-    | Literal["speech", "town_business", "town_issue", "town_contract", "town_organization"]
+    | Literal[
+        "speech",
+        "town_business",
+        "town_issue",
+        "town_contract",
+        "town_organization",
+        "town_project",
+    ]
 )
 DirectorSceneGoal: TypeAlias = Literal[
     # 自动干预

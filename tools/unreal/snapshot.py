@@ -166,6 +166,216 @@ def public_label(value, limit=40):
     return text if text.isprintable() else ""
 
 
+def public_society(snapshot, agents, locations):
+    """INT-016. Never copy nested accounts, votes or decision payloads wholesale."""
+    source = snapshot.get("town_society")
+    run = snapshot["run"]["id"]
+
+    def visible(row):
+        return (isinstance(row, dict) and row.get("visibility", "public") == "public"
+                and row.get("run_id", run) == run)
+
+    if not visible(source) or not source:
+        return None
+
+    def rows(parent, group, *, numbers=(), labels=(), people=(), nested=None):
+        result = []
+        seen = set()
+        entries = parent.get(group)
+        if not isinstance(entries, list):
+            return result
+        for row in entries:
+            if not visible(row):
+                continue
+            key = row.get("id")
+            if (not isinstance(key, str) or not 0 < len(key) <= 320
+                    or not key.isprintable() or key in seen):
+                continue
+            if group in ("residents", "positions", "members") and key not in agents:
+                continue
+            seen.add(key)
+            item = {"id": key}
+            for field in numbers:
+                value = row.get(field)
+                # UE JSON stores numbers as doubles. Keep cents exact and never coerce booleans.
+                if type(value) is not int or abs(value) >= 2**53:
+                    continue
+                if value < 0 and field not in ("balance", "cash", "x", "y"):
+                    continue
+                if field == "closing_hour" and value > 24:
+                    continue
+                item[field] = value
+            for field in labels:
+                if isinstance(row.get(field), str):
+                    item[field] = public_label(row[field], 160)
+            for field in people:
+                employer = group == "contracts" and field == "from_id" and item.get("kind") == "employment"
+                if isinstance(row.get(field), str) and row[field] in (business_ids if employer else agents):
+                    item[field] = row[field]
+            if group in ("businesses", "projects") and isinstance(row.get("location_id"), str):
+                if row["location_id"] in locations:
+                    item["location_id"] = row["location_id"]
+            if group == "projects":
+                if (
+                    key not in ("terrace", "yard", "square")
+                    or "location_id" not in item
+                    or "proposer_id" not in item
+                    or item.get("status")
+                    not in (
+                        "proposed",
+                        "revised",
+                        "approved",
+                        "building",
+                        "active",
+                        "stored",
+                        "rejected",
+                        "removed",
+                    )
+                ):
+                    continue
+                users = row.get("users")
+                item["users"] = (
+                    list(
+                        dict.fromkeys(
+                            who
+                            for who in users
+                            if isinstance(who, str) and who in agents
+                        )
+                    )[:2]
+                    if isinstance(users, list)
+                    else []
+                )
+                item.setdefault("worker_id", "")
+            if nested:
+                child, fields = nested
+                item[child] = rows(row, child, labels=fields)
+            result.append(item)
+        return result
+
+    businesses = rows(
+        source,
+        "businesses",
+        labels=("name",),
+        numbers=(
+            "balance",
+            "price",
+            "stock",
+            "sales",
+            "costs",
+            "wages",
+            "arrears",
+            "closing_hour",
+        ),
+    )
+    business_ids = {row["id"] for row in businesses}
+    projects = rows(
+        source,
+        "projects",
+        labels=("name", "rights", "reason", "status"),
+        numbers=(
+            "x",
+            "y",
+            "width",
+            "depth",
+            "clearance",
+            "seats",
+            "visits",
+            "until",
+            "cost",
+            "labor",
+            "paid",
+            "support",
+            "oppose",
+            "abstain",
+            "changed",
+        ),
+        people=("proposer_id", "worker_id"),
+        nested=("positions", ("stance", "reason")),
+    )
+    return dict(
+        **({"projects": projects} if isinstance(source.get("projects"), list) else {}),
+        residents=rows(
+            source, "residents", numbers=("cash", "income", "spent", "arrears")
+        ),
+        businesses=businesses,
+        issues=rows(
+            source,
+            "issues",
+            labels=("title", "status", "result"),
+            people=("proposer_id",),
+            numbers=("support", "oppose", "abstain", "deadline"),
+            nested=("positions", ("stance", "reason")),
+        ),
+        contracts=rows(
+            source,
+            "contracts",
+            labels=("kind", "status"),
+            people=("from_id", "to_id"),
+            numbers=("amount", "due", "compensation"),
+        ),
+        organizations=rows(
+            source,
+            "organizations",
+            labels=("name", "goal"),
+            numbers=("balance",),
+            nested=("members", ("role",)),
+        ),
+    )
+
+
+def outdoor_actions(scene):
+    # Authored contact points on the three fixed assets. Never use an arbitrary mesh or world
+    # position from the network. Interior reservations and travelling actors keep priority.
+    anchors = {
+        "terrace": ((725, 175), [(725, 92, 0), (725, 258, 180)]),
+        "square": ((-275, 425), [(-242, 391, -90), (-242, 459, -90)]),
+        "yard": ((625, -875), []),
+    }
+    by_id = {row["id"]: row for row in scene["items"] if row["kind"] == "agent"}
+    for p in scene.get("town_society", {}).get("projects", []):
+        (x, y), seats = anchors[p["id"]]
+        building = p["status"] == "building"
+        if building:
+            targets = [(p["worker_id"], (x - 135, y, -90))]
+        elif p["status"] == "active":
+            targets = list(zip(p["users"], seats, strict=False))
+        else:
+            continue
+        for i, (who, (px, py, yaw)) in enumerate(targets):
+            row = by_id.get(who)
+            if (
+                not row
+                or row.get("current_location_id") != p["location_id"]
+                or row["paused"]
+                or row["action"] == "walk"
+                or row.get("resource_id")
+                or row.get("seated")
+            ):
+                continue
+            action = "use_object" if building else "sit"
+            if action not in row["clips"]:
+                continue
+            row.update(
+                position=[px, py, 3 if building else -29],
+                offset=0,
+                yaw=yaw,
+                action=action,
+                clip=row["clips"][action],
+                seated=not building,
+                resource_id=f"project:{p['id']}:{i}",
+                interaction=action,
+                location_id="",
+            )
+            row.pop("face_peer", None)
+            if building:
+                row.update(
+                    intent="build",
+                    interaction_id="project:" + p["id"],
+                    activity_label="布置" + p.get("name", "设施"),
+                )
+                row.pop("upper_clip", None)
+
+
 def public_window(snapshot):
     # Legacy world snapshots omit visibility on their already-public events.
     return [
@@ -388,6 +598,8 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         public_speech=public_speech(events, tick, agents),
         roads=roads,
     )
+    if society := public_society(snapshot, agents, locations):
+        scene["town_society"] = society
     if cafe_models is None and "park.old-oak" in models:
         scene["oak_mesh"] = models["park.old-oak"]
         if "garden.lantern" in models:
@@ -408,4 +620,6 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
     add_layout(scene, models, town_layout())
     if cafe_models is not None:
         add_cafe(scene, snapshot, world, characters, cafe_models)
+    elif not allow_empty and "demo_assets" in scene:
+        outdoor_actions(scene)
     return scene

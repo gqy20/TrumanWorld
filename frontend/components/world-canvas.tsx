@@ -16,6 +16,7 @@ import { inferAgentStatus } from "@/lib/agent-utils";
 import { IntelligenceStreamModal } from "@/components/intelligence-stream-modal";
 import { LocationDetailModal } from "@/components/location-detail-modal";
 import { WorldHealthPanel } from "@/components/world-health-panel";
+import { TownSocietyPanel } from "@/components/town-society-panel";
 import { StoryTimeline } from "@/components/story-timeline";
 import { TimelineModal } from "@/components/timeline-modal";
 import { AgentDetailModal } from "@/components/agent-detail-modal";
@@ -288,6 +289,16 @@ export function WorldCanvas({ runId }: Props) {
             />
           ) : (
             <div className="flex justify-end">{inspectorCollapseButton}</div>
+          )}
+
+          {directorAccess && world.run.id === runId && world.town_society && (
+            <TownSocietyPanel
+              key={runId}
+              society={world.town_society}
+              locations={world.locations}
+              agentNames={agentNameMap}
+              tick={world.tick ?? world.run.current_tick}
+            />
           )}
 
           {/* 地点详情卡片 */}

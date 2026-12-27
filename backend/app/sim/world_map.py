@@ -163,6 +163,7 @@ def build_authoritative_world_map(
     *,
     scenario_id: str | None,
     run_id: str,
+    town: dict | None = None,
 ) -> WorldMapTopology:
     location_list = list(locations)
     from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
@@ -180,6 +181,14 @@ def build_authoritative_world_map(
         if manifest_location is None:
             return build_world_map(location_list)
         entrances[location.id] = manifest_location.entrance_node_id
+    # Extra approach distance on occupied frontages. Keep node IDs stable for ongoing journeys.
+    detours = {
+        entrances[p["location_id"]]: p["depth"] / 100
+        for p in (town or {}).get("projects", [])
+        if p["location_id"] in entrances
+        and p["status"] in ("building", "active")
+        and p["id"] != "yard"
+    }
     return WorldMapTopology(
         nodes={
             node.id: WorldMapNode(id=node.id, x=node.position[0], y=node.position[2])
@@ -189,7 +198,9 @@ def build_authoritative_world_map(
             WorldMapEdge(
                 from_node_id=edge.from_node_id,
                 to_node_id=edge.to_node_id,
-                distance=edge.distance_meters,
+                distance=edge.distance_meters
+                + detours.get(edge.from_node_id, 0)
+                + detours.get(edge.to_node_id, 0),
                 bidirectional=edge.bidirectional,
             )
             for edge in manifest.route_edges

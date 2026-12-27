@@ -1081,6 +1081,158 @@
       "title": "TownPosition",
       "type": "object"
     },
+    "TownProject": {
+      "properties": {
+        "id": {
+          "enum": [
+            "terrace",
+            "yard",
+            "square"
+          ],
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "location_id": {
+          "title": "Location Id",
+          "type": "string"
+        },
+        "proposer_id": {
+          "title": "Proposer Id",
+          "type": "string"
+        },
+        "rights": {
+          "title": "Rights",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "revised",
+            "approved",
+            "building",
+            "active",
+            "stored",
+            "rejected",
+            "removed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "cost": {
+          "title": "Cost",
+          "type": "integer"
+        },
+        "paid": {
+          "title": "Paid",
+          "type": "integer"
+        },
+        "labor": {
+          "title": "Labor",
+          "type": "integer"
+        },
+        "worker_id": {
+          "default": "",
+          "title": "Worker Id",
+          "type": "string"
+        },
+        "support": {
+          "default": 0,
+          "title": "Support",
+          "type": "integer"
+        },
+        "oppose": {
+          "default": 0,
+          "title": "Oppose",
+          "type": "integer"
+        },
+        "abstain": {
+          "default": 0,
+          "title": "Abstain",
+          "type": "integer"
+        },
+        "positions": {
+          "items": {
+            "$ref": "#/$defs/TownPosition"
+          },
+          "title": "Positions",
+          "type": "array"
+        },
+        "x": {
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "title": "Y",
+          "type": "integer"
+        },
+        "width": {
+          "title": "Width",
+          "type": "integer"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "integer"
+        },
+        "clearance": {
+          "title": "Clearance",
+          "type": "integer"
+        },
+        "seats": {
+          "title": "Seats",
+          "type": "integer"
+        },
+        "users": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Users",
+          "type": "array"
+        },
+        "visits": {
+          "default": 0,
+          "title": "Visits",
+          "type": "integer"
+        },
+        "until": {
+          "default": 0,
+          "title": "Until",
+          "type": "integer"
+        },
+        "changed": {
+          "title": "Changed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "location_id",
+        "proposer_id",
+        "rights",
+        "status",
+        "reason",
+        "cost",
+        "paid",
+        "labor",
+        "x",
+        "y",
+        "width",
+        "depth",
+        "clearance",
+        "seats",
+        "changed"
+      ],
+      "title": "TownProject",
+      "type": "object"
+    },
     "TownResident": {
       "properties": {
         "id": {
@@ -1150,6 +1302,21 @@
           },
           "title": "Organizations",
           "type": "array"
+        },
+        "projects": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/TownProject"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Projects"
         }
       },
       "required": [
@@ -1528,7 +1695,8 @@
                 "town_business",
                 "town_issue",
                 "town_contract",
-                "town_organization"
+                "town_organization",
+                "town_project"
               ],
               "type": "string"
             }

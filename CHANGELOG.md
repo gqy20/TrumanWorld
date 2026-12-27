@@ -10,13 +10,16 @@
 
 ### Added
 
+- **空间改造**　新建小镇支持咖啡馆外摆、住户庭院与广场合资休息区。UE 和 Web 可检查表决、资金和使用记录。新增 [T4 运行校验和演示](docs/operations/TOWN_DEMO.md#小镇社会)，需重新打包 UE。无新增数据库迁移。
+
 #### 居民、仿真与规则
 
 - [智能体 A–D](docs/engineering/AGENT_WORLD_ARCHITECTURE.md) 按运行冻结场景与种子，隔离个人记忆，记录技能授权、信念修订、决策过程和跨日承诺。
 - E1–E6 加入自主邀请、见闻转述、技能传授和次日赴约。F1–F7.6 增加检查点分支、意图回放、目标重排、受阻改约和参数审核。默认策略 K 启用多对象选择、关系维护与自主拜访。精细重复衰减和全部转述统一评分保留为实验。[七日与三十日结果](docs/engineering/AGENT_WORLD_ARCHITECTURE.md#1016-f7--自主社交和策略筛选)。
 - [情绪](docs/product/FEATURE_MENTAL_STATE.md)与[需求](docs/product/FEATURE_NEEDS.md)随 tick 更新并进入决策摘要。新增 `agents/mental-states` 批量查询和记忆情绪值。关闭需求能力时保留已有数据。
 - [账本与市场](docs/product/FEATURE_ECONOMY.md)使用整数分结算，`cash` 保留浮点投影。支持挂牌、撤单、购买和 `GET /runs/{run_id}/market`。同一步抢购按顺序裁决，转账、所有权、住房锚点和成交记录一起回滚。
-- 动态规则 M1–M3 支持 `propose_rule`、去重、审核、激活、过期与撤销。裁决记录 `matched_overlay_ids`。**已知风险**　模型不可用时存在自动批准路径，高风险分流待验收。
+- 动态规则 M1–M3 支持 `propose_rule`、去重、审核、激活、过期与撤销。仅在显式启用且有审核器时自动审核短期低风险提案，模型异常不再默认批准。
+- [小镇社会](docs/product/FEATURE_TOWN_SOCIETY.md)在新建六人小镇中加入咖啡馆与办公室独立结算、居民营业时间表决、雇佣、借款、合作出资及互助组。UE 和 Web 导演台共享 INT-016 快照。旧运行不补造账户，无数据库结构迁移。
 
 #### 导演与三维小镇
 

@@ -19,6 +19,119 @@ class SnapshotTest(unittest.TestCase):
     def plan(self):
         return project(self.source, self.map, {v: v for v in VISUALS.values()}, self.characters)
 
+    def test_construction_and_indoor_claims_do_not_compete(self):
+        from snapshot import outdoor_actions
+
+        worker = dict(
+            id="a",
+            kind="agent",
+            action="idle",
+            paused=False,
+            current_location_id="cafe",
+            clips={"use_object": "build", "sit": "chair"},
+        )
+        project = dict(
+            id="terrace", location_id="cafe", status="building", worker_id="a", users=[]
+        )
+        scene = dict(items=[worker], town_society=dict(projects=[project]))
+        outdoor_actions(scene)
+        self.assertEqual((worker["intent"], worker["clip"]), ("build", "build"))
+        self.assertFalse(worker["seated"])
+        project.update(status="active", users=["a"])
+        worker.update(resource_id="slot:cafe:chair")
+        outdoor_actions(scene)
+        self.assertFalse(worker["seated"])
+        worker.update(resource_id="")
+        outdoor_actions(scene)
+        self.assertTrue(worker["seated"])
+        self.assertEqual(worker["resource_id"], "project:terrace:0")
+
+    def test_project_drops_untrusted_asset_paths_and_foreign_residents(self):
+        a = self.source["agents"][0]["id"]
+        site = self.source["locations"][0]["id"]
+        p = dict(
+            id="square",
+            location_id=site,
+            proposer_id=a,
+            status="active",
+            x=-275,
+            mesh="secret",
+            users=[a, a, "unknown"],
+            worker_id="unknown",
+        )
+        self.source["town_society"] = dict(
+            projects=[
+                p,
+                dict(p, id="yard", visibility="private"),
+                dict(p, id="terrace", location_id="elsewhere"),
+                dict(p, id="not_a_site"),
+            ]
+        )
+        rows = self.plan()["town_society"]["projects"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["users"], [a])
+        self.assertEqual(rows[0]["x"], -275)
+        self.assertNotIn("secret", str(rows))
+        self.assertNotIn("unknown", str(rows))
+
+    def test_employment_only_references_visible_businesses(self):
+        agent = self.source["agents"][0]["id"]
+        self.source["town_society"] = dict(
+            businesses=[dict(id="office"), dict(id="hidden", visibility="private")],
+            contracts=[
+                dict(id=str(i), kind="employment", from_id=key, to_id=agent, amount=6)
+                for i, key in enumerate(("office", "hidden", agent))
+            ],
+        )
+        jobs = self.plan()["town_society"]["contracts"]
+        self.assertEqual([job.get("from_id") for job in jobs], ["office", None, None])
+        self.assertTrue(all(job["to_id"] == agent for job in jobs))
+
+    def test_society_only_projects_director_fields_and_local_people(self):
+        a, b = (r["id"] for r in self.source["agents"][:2])
+        place = self.source["locations"][0]["id"]
+        self.assertNotIn("town_society", self.plan())
+        self.source["town_society"] = dict(
+            private_memory="secret",
+            residents=[
+                dict(id=a, cash=101, income=0, spent=11, arrears=7, trust="secret"),
+                dict(id=b, visibility="private", cash=12),
+                dict(id="outsider", cash=13),
+            ],
+            businesses=[dict(id="shop", name="咖啡馆", location_id=place, price=10,
+                             stock=3, balance=-56, sales=101, costs=90, wages=67,
+                             arrears=0, closing_hour=21, private_accounts="secret")],
+            issues=[dict(id="i1", title="晚间营业", proposer_id=a, status="open", deadline=8,
+                         support=1, oppose=0, abstain=1, result="",
+                         positions=[dict(id=a, stance="support", reason="工作", notes="secret"),
+                                    dict(id=b, visibility="private", reason="secret")])],
+            contracts=[dict(id="c1", kind="loan", from_id=a, to_id=b, amount=123,
+                            status="active", due=20, compensation=0, messages="secret")],
+            organizations=[dict(id="o1", name="互助会", goal="合作", balance=92, members=[
+                dict(id=b, role="会计", private_decision="secret"),
+                dict(id=a, run_id="other", role="secret"),
+            ])],
+        )
+        scene = self.plan()["town_society"]
+        self.assertNotIn("secret", str(scene))
+        self.assertEqual(scene["residents"], [dict(id=a, cash=101, income=0, spent=11, arrears=7)])
+        self.assertEqual(scene["businesses"][0]["balance"], -56)
+        self.assertEqual(scene["businesses"][0]["location_id"], place)
+        self.assertEqual(scene["issues"][0]["positions"],
+                         [dict(id=a, stance="support", reason="工作")])
+        self.assertEqual(scene["contracts"][0]["amount"], 123)
+        self.assertEqual(scene["organizations"][0]["members"], [dict(id=b, role="会计")])
+
+    def test_malformed_society_does_not_coerce_values_or_expose_unknown_fields(self):
+        self.source["town_society"] = dict(
+            residents="invalid",
+            businesses=[None, dict(id="k", sales=True, price=12.5, wages=2**53, closing_hour=95, stock=-1,
+                                  location_id="other-run", costs=6), dict(id="k", costs=800)],
+        )
+        self.assertEqual(self.plan()["town_society"]["businesses"], [dict(id="k", costs=6)])
+        self.source["town_society"] = dict(run_id="another", issues=[])
+        self.assertNotIn("town_society", self.plan())
+
     def test_public_identity_is_independent_of_rig_and_destination(self):
         agent = self.source["agents"][0]
         agent.update(

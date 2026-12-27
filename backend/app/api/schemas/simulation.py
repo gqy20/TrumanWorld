@@ -1092,12 +1092,43 @@ class TownOrganization(BaseModel):
     members: list[TownMember]
 
 
+class TownProject(BaseModel):
+    id: Literal["terrace", "yard", "square"]
+    name: str
+    location_id: str
+    proposer_id: str
+    rights: str
+    status: Literal[
+        "proposed", "revised", "approved", "building", "active", "stored", "rejected", "removed"
+    ]
+    reason: str
+    cost: int
+    paid: int
+    labor: int
+    worker_id: str = ""
+    support: int = 0
+    oppose: int = 0
+    abstain: int = 0
+    positions: list[TownPosition] = Field(default_factory=list)
+    x: int
+    y: int
+    width: int
+    depth: int
+    clearance: int
+    seats: int
+    users: list[str] = Field(default_factory=list)
+    visits: int = 0
+    until: int = 0
+    changed: int
+
+
 class TownSociety(BaseModel):
     residents: list[TownResident]
     businesses: list[TownBusiness]
     issues: list[TownIssue]
     contracts: list[TownContract]
     organizations: list[TownOrganization]
+    projects: list[TownProject] | None = None
 
 
 class WorldSnapshotResponse(BaseModel):

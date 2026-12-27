@@ -226,6 +226,37 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 
 双击 `dist/UE-Demo/Windows/Launch.cmd` 打开图形启动器，可选离线演示、自由导演或 Live。Live 填写后端 API 根地址（默认 `http://127.0.0.1:18080/api`）和已有运行 UUID，连接参数不落盘。发行目录内有独立 Python、Tk、只读地图与桥接脚本，目标电脑无需安装开发环境。启动器可打开本机运行日志目录。
 
+## 小镇社会
+
+在仓库根启动本机六人 Live。默认进入经营页，关闭窗口即清理本轮临时数据库。
+
+```powershell
+uv run --project backend --frozen python tools/unreal/live_demo.py --society business
+```
+
+已有 Live 运行可在 `package_demo.py launch` 加 `--society business`、`issues`、`contracts` 或 `organizations`。该选项打开导演面板，不授予写权限。旧存档和未提供社会数据的离线样例没有“小镇社会”入口。
+
+| 操作 | 观察内容 |
+|---|---|
+| 左上角「小镇社会」→ 经营 | 翻页看各场所资金、收入、成本、工资和欠薪。点居民卡「个人收支」切换观察对象 |
+| 议事 | 区分讨论立场、表决票数和最终生效时间。临时停电或关店优先 |
+| 契约 | 借款和合作按总金额显示，雇佣按每模拟分钟工资显示。到期和补偿以实际记录为准 |
+| 组织 | 查看共同资金、成员及职责。点击姓名进入人物卡，面板内滚轮翻页 |
+| 追踪 | 仅在当前公开时间线存在关联事件时出现。补读更新历史，不重放交付 |
+| 空间 | 看现场聚焦项目。地块显示三处边界，预览临时显示拟建模型，通行显示预留侧白线。翻页或关闭时退出预览 |
+
+在根目录复现外摆。第一次命令生成 66 帧离线运行，第二次校验每帧和 Live 投影并导出一个镜头。两处输出路径都应尚不存在。若第 20 步尚未提案，改用后续已出现项目的步数。
+
+```powershell
+uv run --directory backend --frozen python -m scripts.town_replay --steps 65 --output ../tmp/space-run
+uv run --project backend --frozen python tools/unreal/project_check.py tmp/space-run --tick 20 --focus terrace --output tmp/terrace.json
+uv run --project backend --frozen python tools/unreal/package_demo.py launch --scene tmp/terrace.json --society projects
+```
+
+实时模式使用 `uv run --project backend --frozen python tools/unreal/live_demo.py --society projects`。新运行从无改造开始，翻页查看后续项目。
+
+Web 导演控制台从「世界信息」进入「小镇社会」。界面展示居民的决定，导演不能代投票。演示使用启发式策略，议题范围、表决条件与可签契约由场景限定。
+
 ## Demo 整体验收
 
 合并后的版本和结果见[主线联调记录](../engineering/INTEGRATION_TESTING.md)。

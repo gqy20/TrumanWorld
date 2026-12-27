@@ -277,8 +277,71 @@ bool ASandboxGameMode::ReadScene(const FString &RelativePath, TSharedPtr<FJsonOb
     return true;
 }
 
+void ASandboxGameMode::ShowLotLayer(const FString& Key, int32 Layer)
+{
+    SelectedLot = Key;
+    LotLayer = Layer;
+    for (auto& Pair : Lots)
+    {
+        auto& Lot = Pair.Value;
+        const bool Selected = Key == Pair.Key;
+        const bool Preview = Selected && Layer == 2 && !Lot.Phase.IsEmpty();
+        for (auto& Prop : Lot.Furniture)
+            if (Prop.IsValid())
+                Prop->SetActorHiddenInGame(!Preview && Lot.Phase != TEXT("active"));
+        for (int32 I = 0; I < Lot.Markers.Num(); ++I)
+            if (Lot.Markers[I].IsValid())
+            {
+                const bool Show = I > 4 ? Lot.Phase == TEXT("building") && !Preview :
+                    I == 4 ? Selected && Layer == 3 :
+                    Layer == 1 || (Selected && Layer != 0) || Lot.Phase == TEXT("building");
+                Lot.Markers[I]->SetActorHiddenInGame(!Show);
+            }
+    }
+}
+
+bool ASandboxGameMode::UpdateLots(const TSharedPtr<FJsonObject>& Scene)
+{
+    if (Lots.IsEmpty())
+        return false;
+    const FRow* Society = nullptr;
+    const TArray<TSharedPtr<FJsonValue>>* Records = nullptr;
+    if (Scene->TryGetObjectField(TEXT("town_society"), Society))
+        (*Society)->TryGetArrayField(TEXT("projects"), Records);
+    bool Changed = false;
+    LotBarriers.Reset();
+    for (auto& Pair : Lots)
+    {
+        auto& Lot = Pair.Value;
+        FString Phase;
+        if (Records)
+            for (const auto& Value : *Records)
+            {
+                const FRow* Row = nullptr;
+                FString Id;
+                if (Value->TryGetObject(Row) && (*Row)->TryGetStringField(TEXT("id"), Id) && Id == Pair.Key)
+                {
+                    (*Row)->TryGetStringField(TEXT("status"), Phase);
+                    break;
+                }
+            }
+        if (Phase == TEXT("active") || Phase == TEXT("building"))
+            LotBarriers.Add(FBox::BuildAABB(Lot.Center, Lot.Size + FVector(12,12,1)));
+        if (Phase != Lot.Phase)
+        {
+            Changed = true;
+            Lot.Phase = Phase;
+            UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PROJECT id=%s phase=%s center=%s"), *Pair.Key, *Phase, *Lot.Center.ToString());
+        }
+    }
+    ShowLotLayer(SelectedLot, LotLayer);
+    return Changed;
+}
+
 void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
 {
+    const FRow* Society = nullptr;
+    TownSociety = Scene->TryGetObjectField(TEXT("town_society"), Society) ? *Society : FRow();
     PublicResidents.Reset();
     PublicPlaces.Reset();
     PublicSpeech.Reset();
@@ -351,7 +414,10 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
             Entry.Kind = Label(*Row, TEXT("event_type"), 48);
             Entry.Message = Label(*Row, TEXT("text"), 320);
             Entry.Stamp = Label(*Row, TEXT("stamp"), 16);
-            if (PublicResidents.Contains(Entry.ActorId) && !Entry.Kind.IsEmpty())
+            const bool SystemEvent = Entry.ActorId.IsEmpty() && !Entry.Id.IsEmpty() &&
+                (Entry.Kind == TEXT("business") || Entry.Kind == TEXT("issue") ||
+                 Entry.Kind == TEXT("contract") || Entry.Kind == TEXT("organization"));
+            if (SystemEvent || (PublicResidents.Contains(Entry.ActorId) && !Entry.Kind.IsEmpty()))
                 PublicTimeline.Add(MoveTemp(Entry));
         }
     }
@@ -495,7 +561,63 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         FTownExterior Exterior{SpawnMesh, {}};
         if (!Exterior.Load(Data))
             return false;
-        Exterior.Dress(Boulder, Water);
+        const FRow *Society = nullptr;
+        const bool DynamicLots = Data->TryGetObjectField(TEXT("town_society"), Society) &&
+            (*Society)->HasField(TEXT("projects")) && Props.Contains(TEXT("bench")) &&
+            Exterior.Meshes.Contains(TEXT("B09")) && Exterior.Meshes.Contains(TEXT("G03")) &&
+            Exterior.Meshes.Contains(TEXT("B10"));
+        Exterior.Dress(Boulder, Water, DynamicLots);
+        if (DynamicLots)
+        {
+            Exterior.Meshes.Add(TEXT("bench"), Props.FindChecked(TEXT("bench")));
+            auto Setup = [&](const TCHAR* Key, FVector Center, FVector Size) -> FLotActors& {
+                auto& Lot = Lots.FindOrAdd(Key);
+                Lot.Center = Center;
+                Lot.Size = Size;
+                // Reuse a set of survey markers across construction and director overlays.
+                for (int I = 0; I < 5; ++I)
+                {
+                    const bool Side = I < 2;
+                    const double Sign = I % 2 ? 1. : -1.;
+                    const FVector Offset = I == 4 ? FVector(-Size.X - 48, 0, 0) :
+                        (Side ? FVector(Sign * Size.X, 0, 0) : FVector(0, Sign * Size.Y, 0));
+                    auto* Edge = SpawnMesh(Cube, Center + Offset + FVector(0,0,5), 0);
+                    Edge->SetActorScale3D(I == 4 ? FVector(.12, 3.5, .045) :
+                        (Side ? FVector(.065, Size.Y / 50, .05) : FVector(Size.X / 50, .065, .05)));
+                    Edge->GetStaticMeshComponent()->SetMaterial(0, I == 4 ? Paper : Gold);
+                    Edge->SetActorHiddenInGame(true);
+                    Lot.Markers.Add(Edge);
+                }
+                // A strapped crate, loose boards and a small striped safety rail while the lot is closed.
+                auto Part = [&](FVector Offset, FVector Dimensions, UMaterialInterface* PaintMat) {
+                    auto* Piece = SpawnMesh(Cube, Center + Offset, 0);
+                    Piece->SetActorScale3D(Dimensions / 100.);
+                    Piece->GetStaticMeshComponent()->SetMaterial(0, PaintMat);
+                    Lot.Markers.Add(Piece);
+                };
+                Part({-24,0,25}, {56,54,46}, Wood);
+                Part({-24,0,50}, {59,56,5}, Sand);
+                for (int Side : {-1,1})
+                {
+                    Part({-24,Side*19.,28}, {60,4,51}, Gold);
+                    Part({26,Side*39.,35}, {6,6,68}, Wood);
+                }
+                for (int I=0; I<7; ++I)
+                    Part({22,(I-3)*14.,61}, {6,14,14}, I%2 ? Gold : Paper);
+                for (int I=0; I<3; ++I)
+                    Part({-21,39,6.+I*6}, {76,13,5}, I%2 ? Sand : Wood);
+                return Lot;
+            };
+            auto& Patio = Setup(TEXT("terrace"), {725,175,0}, {100,100,0});
+            Patio.Furniture.Add(Exterior.Place(TEXT("B09"), Patio.Center, 206, 190, 192));
+            auto& Park = Setup(TEXT("square"), {-275,425,0}, {87.5,75,0});
+            Park.Furniture.Add(Exterior.Place(TEXT("bench"), Park.Center + FVector(23,0,0), 84, 0, 153));
+            Park.Furniture.Add(Exterior.Place(TEXT("B10"), Park.Center - FVector(49,0,0), 64, 170, 72));
+            auto& Yard = Setup(TEXT("yard"), {625,-875,0}, {62.5,50,0});
+            Yard.Furniture.Add(Exterior.Place(TEXT("G03"), Yard.Center + FVector(0,26,0), 60, 95, 61));
+            Yard.Furniture.Add(Exterior.Place(TEXT("B10"), Yard.Center - FVector(0,26,0), 74, 0, 64));
+            UpdateLots(Data);
+        }
         Detail(Cube, Ocean, {0, 0, -101}, {80000, 80000, 10});
         Detail(Cube, Wood, {300, 0, -63}, {3310, 4610, 86});
         Detail(Cube, Sand, {300, 0, -24}, {3330, 4630, 16});
@@ -816,12 +938,12 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
     // Rear lots dress the lane without creating new destinations or simulation obstacles.
     if (Town && Data->HasField(TEXT("backlots")))
     {
-        const TArray<TSharedPtr<FJsonValue>> *Lots;
-        if (!Data->TryGetArrayField(TEXT("backlots"), Lots) || Lots->Num() > 256)
+        const TArray<TSharedPtr<FJsonValue>> *BackLots;
+        if (!Data->TryGetArrayField(TEXT("backlots"), BackLots) || BackLots->Num() > 256)
             return false;
         TArray<double> Frontages;
         FRearStreet Lane;
-        for (const auto &Value : *Lots)
+        for (const auto &Value : *BackLots)
         {
             const auto Row = Value->AsObject();
             FVector Lot;
@@ -847,7 +969,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PCG_BLOCK lots=%d tiles=%d x=%.1f junction_y=%.1f"),
                    Frontages.Num(), Count, Lane.X, Lane.Junction.Y);
         }
-        for (const auto &Value : *Lots)
+        for (const auto &Value : *BackLots)
         {
             const auto Row = Value->AsObject();
             FVector Lot;
@@ -873,7 +995,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             if (!Props.IsEmpty())
                 PlaceProp(TEXT("shrub"), Lot + FVector(Front * 192, 103, 1), 61, Yaw);
         }
-        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_BACKLOTS_READY count=%d"), Lots->Num());
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_BACKLOTS_READY count=%d"), BackLots->Num());
     }
     if (!SyncCafe(Data))
         return false;
@@ -1103,6 +1225,23 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 Eye = FVector(951, -752, 567);
                 View = (FVector(1590, -614, 95) - Eye).Rotation();
             }
+        }
+        int32 ProjectTab = -1;
+        const FRow* PublicTown = nullptr;
+        const TArray<TSharedPtr<FJsonValue>>* Projects = nullptr;
+        if (FParse::Value(FCommandLine::Get(),TEXT("TWSociety="),ProjectTab) && ProjectTab == 4 &&
+            Data->TryGetObjectField(TEXT("town_society"), PublicTown) &&
+            (*PublicTown)->TryGetArrayField(TEXT("projects"), Projects) && Projects->Num())
+        {
+            const FRow* First = nullptr;
+            FString ProjectKey;
+            if ((*Projects)[0]->TryGetObject(First) && (*First)->TryGetStringField(TEXT("id"), ProjectKey))
+                if (const auto* Site = Lots.Find(ProjectKey))
+                {
+                    const FVector Aim = Site->Center + FVector(0,132,58);
+                    Eye = Aim + FVector(-480,0,424);
+                    View = (Aim-Eye).Rotation();
+                }
         }
         Camera->SetActorLocationAndRotation(Eye, View);
     }
@@ -1563,6 +1702,7 @@ bool ASandboxGameMode::ConsumeLive()
             It.RemoveCurrent();
         }
     }
+    const bool LotsChanged = UpdateLots(Data);
     MotionRate = Status == TEXT("running") ? Speed : 0.f;
     bFilm = FParse::Param(FCommandLine::Get(), TEXT("TWFilm"));
     for (auto &Pair : States)
@@ -1653,6 +1793,8 @@ bool ASandboxGameMode::ConsumeLive()
             Motion->Blend = 1.f;
             Slot->SetActorLocationAndRotation(Motion->Expected, FRotator(0,State.Yaw,0));
         }
+        if (LotsChanged && !Initial && !Snap)
+            Motion->Target = FVector(0, 0, -99999);
         if (RouteTownInterior(Pair.Key, Motion, State.Position, Initial || Snap))
         {
             Run->Blocked = false;

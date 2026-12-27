@@ -73,6 +73,7 @@ def seed_town(run, agents, locations):
             issues=[],
             contracts=jobs,
             organizations=[],
+            projects=[],
             settled_tick=0,
         ),
     }
@@ -155,6 +156,7 @@ class TownTick:
         allowed = {
             "business_id",
             "issue_id",
+            "project_id",
             "contract_id",
             "organization_id",
             "action",

@@ -11,7 +11,7 @@ class UDirectorDesk : public UUserWidget
     GENERATED_BODY()
 
     enum class EAction { Block, Lens, People, Places, Resident, Room, Close, News, Help, Page,
-                         Labels, Dialogue, TurnPage,
+                         Labels, Dialogue, TurnPage, Society, SocietyTab, SocietyPage, LotView,
                          Workbench, Destination, Intervention, Duration, Review, Submit,
                          Timeline, TimelineFilter, TimelinePage, Clock, Speed, History, HistoryPage, Cancel, ConfirmCancel };
     struct FOrder
@@ -38,6 +38,8 @@ class UDirectorDesk : public UUserWidget
     int32 LabelMode = 0, TurnPage = 0;
     FString DialogueId;
     FString TimelineLink;
+    int32 SocietyTab = 0, SocietyPage = 0;
+    mutable int32 SocietyPages = 1;
     TArray<FString> DialoguePages;
     mutable int32 LabelTick = INDEX_NONE;
     mutable double LabelStart = 0;

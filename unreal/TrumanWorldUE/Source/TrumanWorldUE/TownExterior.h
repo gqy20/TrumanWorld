@@ -31,5 +31,5 @@ struct FTownExterior
     bool Load(const TSharedPtr<FJsonObject> &Scene);
     AStaticMeshActor *Place(const TCHAR *Id, FVector Base, double Height, float Yaw, double MaxSpan);
     bool Module(const TCHAR *Id, FVector Base, FVector Dimensions, float Yaw);
-    void Dress(UStaticMesh *Sphere, UMaterialInterface *Water);
+    void Dress(UStaticMesh *Sphere, UMaterialInterface *Water, bool DynamicLots);
 };

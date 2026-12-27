@@ -50,6 +50,7 @@ class ASandboxGameMode : public AGameModeBase
         int32 Tick = 0;
     };
     TArray<FTimelineEvent> PublicTimeline;
+    TSharedPtr<FJsonObject> TownSociety;
     float LiveSpeed = 1.f;
     void UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene);
 
@@ -121,6 +122,21 @@ class ASandboxGameMode : public AGameModeBase
     void StepLive();
     FTimerHandle LiveTimer;
     TArray<FBox> Footprints;
+    struct FLotActors
+    {
+        TArray<TWeakObjectPtr<AActor>> Furniture;
+        TArray<TWeakObjectPtr<AActor>> Markers;
+        FVector Center = FVector::ZeroVector;
+        FVector Size = FVector::ZeroVector;
+        FString Phase;
+        bool Preview = false;
+    };
+    TMap<FString, FLotActors> Lots;
+    TArray<FBox> LotBarriers;
+    bool UpdateLots(const TSharedPtr<FJsonObject>& Scene);
+    void ShowLotLayer(const FString& Key, int32 Layer);
+    FString SelectedLot;
+    int32 LotLayer = 0;
     TArray<FVector> Chairs;
     float MotionRate = 0;
     int32 FilmFrame = 0;

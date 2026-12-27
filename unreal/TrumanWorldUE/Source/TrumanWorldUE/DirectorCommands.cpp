@@ -15,6 +15,12 @@ void UDirectorDesk::NativeConstruct()
     Super::NativeConstruct();
     FParse::Value(FCommandLine::Get(), TEXT("TWLabelMode="), LabelMode);
     LabelMode = FMath::Clamp(LabelMode, 0, 2);
+    int32 Tab;
+    if (FParse::Value(FCommandLine::Get(), TEXT("TWSociety="), Tab) && Tab >= 0 && Tab < 5)
+    {
+        SocietyTab = Tab;
+        Panel = EAction::Society;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
     {
         CheckStage = FParse::Param(FCommandLine::Get(), TEXT("TWWorkbenchCheck")) ? 1 : 0;

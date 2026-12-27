@@ -19,7 +19,7 @@ R0 设计 · [产品与研究依据](../product/FEATURE_SOCIAL_EVOLUTION.md) · 
 | [检查点](../../backend/app/experiments/checkpoint.py)、[配对运行](../../backend/app/experiments/replay.py)、[指标](../../backend/app/experiments/metrics.py) | 检查点按 run 隔离，分支要验证资源引用重映射。现有 run_trial 仅允许启发式。重播固定意图用于验证结算，行为对照必须重新决策 |
 | [UE 数据桥](../../tools/unreal/live.py) | 先以既有地点作空间锚点。只投影公开事件与已确认结果。新地点和建筑待 INT-007、009，物品交接待 INT-008 |
 
-**独立修复 E2**　[服务测试](../../backend/tests/sim/test_dynamic_rules.py#L198)目前断言高风险关停自动生效，[审核测试](../../backend/tests/director/test_rule_reviewer.py#L52)断言非法响应回退到批准。修改时同步更新两处预期。服务端按操作和范围判定风险下限，不能信任提案人自报。明确拒绝、模型缺失、非法回复、超时、高风险获模型同意及人工复核分别测试。平台校验通过不代表居民同意。
+**审核边界**　R0 基线的默认批准路径已在 T2 修复，见[规则说明](WORLD_RULE_SYSTEM.md)。平台校验通过不代表居民同意，实验仍须隔离强制干预。
 
 ## 2. 先验证物质约束
 

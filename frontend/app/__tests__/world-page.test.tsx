@@ -287,6 +287,17 @@ describe("WorldPage", () => {
     expect(window.location.search).toBe("?view=3d&loc=library&modal=agent&agent=agent-1");
   });
 
+  it("shows the current run's society in the director inspector", async () => {
+    renderWorldPage({ initialWorld: { ...world, town_society: {
+      residents: [{ id: "agent-1", cash: 1999, spent: 200, income: 0, arrears: 100 }],
+    } } });
+    fireEvent.click(await screen.findByRole("button", { name: "打开世界信息" }));
+    const panel = await screen.findByRole("region", { name: "小镇社会" });
+    expect(panel).toHaveTextContent("Mei Lin");
+    expect(panel).toHaveTextContent("现金¥19.99");
+    expect(panel).toHaveTextContent("欠薪¥1.00");
+  });
+
   it("keeps the world full width and toggles its contextual inspector", async () => {
     renderWorldPage({ initialWorld: world });
 
@@ -306,6 +317,7 @@ describe("WorldPage", () => {
       "true",
     );
     expect(inspector).not.toHaveClass("hidden");
+    expect(screen.queryByRole("region", { name: "小镇社会" })).not.toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
 

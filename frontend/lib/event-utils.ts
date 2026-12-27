@@ -71,6 +71,11 @@ const DEFAULT_EVENT_META: EventMeta = {
 };
 
 export const EVENT_META: Partial<Record<EventType, EventMeta>> = {
+  town_business: { ...DEFAULT_EVENT_META, icon: "🏪", label: "经营动态" },
+  town_issue: { ...DEFAULT_EVENT_META, icon: "🗳️", label: "公共议题" },
+  town_contract: { ...DEFAULT_EVENT_META, icon: "📝", label: "契约变更" },
+  town_project: { ...DEFAULT_EVENT_META, icon: "🪴", label: "空间改造" },
+  town_organization: { ...DEFAULT_EVENT_META, icon: "🤝", label: "组织动态" },
   [EVENT_SPEECH]: {
     icon: "💬",
     label: "发言",

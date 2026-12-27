@@ -24,7 +24,7 @@ F1–F7 的检查点、社交评分和参数审核是后端离线能力。接口
 
 ## INT-016 小镇社会
 
-后端在世界快照顶层提供可选 `town_society`。主线按白名单投影给 UE。下列为拟议结构，数组可空。金额用整数分，时间为模拟 tick，人员引用与 agents.id 一致。只传可向导演公开的摘要，不传私聊、隐性关系和私人决策。缺字段或旧版隐藏对应内容。
+后端在世界快照顶层提供可选 `town_society`。主线按白名单投影给 UE。下列为字段示例，数组可空。金额用整数分，时间为模拟 tick，人员引用与 agents.id 一致。只传可向导演公开的摘要，不传私聊、隐性关系和私人决策。缺字段或旧版隐藏对应内容。
 
 ```json
 {
@@ -36,4 +36,8 @@ F1–F7 的检查点、社交评分和参数审核是后端离线能力。接口
 }
 ```
 
-同一运行重发不重复记账或执行决议。按公开事件 ID 去重，使用 payload.issue_id、contract_id、organization_id 或 business_id 追踪。UE 不从气泡推断交易。经营成本与工资分列，成本不含工资。
+雇佣契约的 `from_id` 指向企业，`amount` 是每模拟分钟的工资（分）。借款与合作的金额是总额。通过 `location_id` 关联地点类型，办公室显示服务收入，咖啡馆显示库存和单价。
+
+INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录含位置与占地（UE 厘米）、预算与实付（分，人工已含在实付内）、立场、施工人、使用者及更新时间。ID 对应 UE 预先标定的资源和接触点，客户端不加载提案传入的模型路径。具体字段见[快照协议](../../contracts/world/snapshot.schema.json)。项目事件按 `project_id` 追踪。
+
+公开事件为 `town_business`、`town_issue`、`town_contract`、`town_organization` 和 `town_project`。同一运行重发不重复记账或执行决议。按公开事件 ID 去重，使用 payload.issue_id、contract_id、organization_id 或 business_id 追踪。UE 不从气泡推断交易。经营成本与工资分列，成本不含工资。

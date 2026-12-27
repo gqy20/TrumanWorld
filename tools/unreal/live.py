@@ -182,6 +182,52 @@ def live_actions(scene, data, characters, events):
                     row["clip"] = clips["idle"]
 
 
+SOCIETY_EVENTS = {
+    "town_business": ("经营动态", {
+        "reserve": "订单预付", "refund": "订单退款", "sale": "售出咖啡",
+        "wage": "发放工资", "arrears": "工资待付", "operating_cost": "经营支出",
+        "restock": "采购原料", "price_change": "调整售价", "office_service": "办公服务收入",
+    }),
+    "town_issue": ("公共议题更新", {
+        "propose": "提出营业时间议题", "vote": "开始表决", "amend": "修订议案并表决",
+        "position": "表达立场", "ballot": "投票", "resolve": "公布结果",
+    }),
+    "town_contract": ("契约状态更新", {
+        "proposed": "提出约定", "active": "接受约定", "rejected": "拒绝约定",
+        "fulfilled": "如期履约", "breached": "契约违约", "compensated": "已履约并补偿",
+        "renewed": "雇佣续约",
+    }),
+    "town_project": ("空间改造", {
+        "proposed": "提出改造", "revised": "缩减占地", "approved": "批准改造",
+        "building": "采购施工", "active": "设施启用", "stored": "收起外摆",
+        "removed": "拆除设施", "rejected": "撤销计划",
+    }),
+    "town_organization": ("组织动态", {
+        "founded": "成立组织", "joined": "加入组织", "delegated": "移交负责人职责",
+        "declined": "婉拒加入", "left": "退出组织",
+        "contributed": "缴入共同资金", "granted": "发放互助金",
+    }),
+}
+
+
+def society_summary(kind, payload):
+    fallback, labels = SOCIETY_EVENTS[kind]
+    action = snapshot.public_label(payload.get("action"))
+    text = labels.get(action, fallback)
+    if kind == "town_issue":
+        if action == "resolve":
+            result = {"passed": "通过", "rejected": "未通过"}.get(snapshot.public_label(payload.get("status")))
+        else:
+            result = {"support": "支持", "oppose": "反对", "abstain": "弃权"}.get(
+                snapshot.public_label(payload.get("stance"))
+            )
+        return f"{text} · {result}" if result else text
+    amount = payload.get("amount")
+    if type(amount) is int and 0 <= amount < 2**53:
+        text += f" · ¥{amount // 100}.{amount % 100:02d}"
+    return text
+
+
 def public_events(data):
     """Project only the public world window, never the unfiltered timeline endpoint."""
     agents = {a["id"]: a.get("name") for a in data["agents"]}
@@ -189,7 +235,7 @@ def public_events(data):
     tick = data["tick"]
     seen = set()
     events = [
-        e for e in data.get("recent_events", [])
+        e for e in snapshot.public_window(data)
         if isinstance(e.get("id"), str) and 0 < len(e["id"]) <= 320
         and type(e.get("tick_no")) is int and 0 <= e["tick_no"] <= tick
         and isinstance(e.get("event_type"), str)
@@ -211,6 +257,7 @@ def public_events(data):
         if event["id"] in seen:
             continue
         payload = event.get("payload") or {}
+        summary = ""
         if kind in ("conversation_started", "conversation_joined", "speech"):
             field = "conversation_id"
         elif kind in ("move", "move_arrived"):
@@ -219,18 +266,26 @@ def public_events(data):
             field = "activity_id"
         elif kind in ("work", "rest", "move_rejected", "talk_rejected"):
             field = ""
+        elif kind in SOCIETY_EVENTS:
+            summary = society_summary(kind, payload)
+            kind = kind.removeprefix("town_")
+            field = f"{kind}_id"
         else:
             continue
         link = payload.get(field)
         if not field or not isinstance(link, str) or not 0 < len(link) <= 320:
             link = ""
+        if summary and (not link or not link.isprintable()):
+            continue
         if (
             kind == "move_arrived"
             and actor is None
             and len(travelers.get(link, ())) == 1
         ):
             actor = next(iter(travelers[link]))
-        if actor not in agents:
+        if summary and actor is None:
+            actor = ""
+        elif not isinstance(actor, str) or actor not in agents:
             continue
         seen.add(event["id"])
         conversation = field == "conversation_id"
@@ -249,12 +304,12 @@ def public_events(data):
             tick=event["tick_no"],
             event_type=kind,
             actor_id=actor,
-            actor_name=label(event.get("actor_name") or agents[actor]),
+            actor_name=label(event.get("actor_name") or agents.get(actor)) if actor else "",
             target_id=target if target in agents else "",
             target_name=label(event.get("target_name")) if target in agents else "",
             location_id=place if place in places else "",
             location_name=label(name or places[place]) if place in places else "",
-            text=label(payload.get("message"), 160) if kind == "speech" else "",
+            text=label(payload.get("message"), 160) if kind == "speech" else summary,
             conversation_id=link if conversation else "",
             **({"outing_id": outing} if key[0] == "outing_id" else {}),
         )
@@ -289,7 +344,8 @@ def story(data, previous=(), events=None):
     seen = set()
     for key, row in public_events(data) if events is None else events:
         seen.add(row["id"])
-        if key[1]:
+        # Ledgers and votes belong in the timeline without changing the camera subject.
+        if key[1] and key[0] in ("movement_id", "conversation_id", "activity_id", "outing_id"):
             groups.setdefault(key, []).append(row)
 
     # A fresh message may arrive after earlier turns have left the bounded public event window.
@@ -457,6 +513,8 @@ class Live:
         scene["story"] = story(data, self.last["story"] if self.last else (), events)
         scene["timeline"] = timeline(data, events, self.last["timeline"] if self.last else ())
         live_actions(scene, data, self.assets[2], events)
+        if "demo_assets" in scene:
+            snapshot.outdoor_actions(scene)
         cafe = next((p for p in data["locations"] if p["location_type"] == "cafe"), {})
         # Both residences have type "home". Only run-local IDs distinguish their circuits.
         scene["blackout_location_ids"] = sorted(

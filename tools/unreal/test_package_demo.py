@@ -114,6 +114,16 @@ class DemoTest(unittest.TestCase):
         self.assertIn(f"-TWEvidence={ue.RUN.name}", args)
         self.assertEqual(demo.read(ue.RUN / "scene.json"), demo.read(source))
 
+    def test_society_tab_uses_director_without_write_access(self):
+        source = self.root / "scene.json"
+        source.write_text(json.dumps(dict(items=[{}], roads=[])))
+        self.run_cli("launch", "--package", str(self.package), "--scene", str(source),
+                     "--society", "issues")
+        args = self.execute.call_args.args[1]
+        self.assertIn("-TWDirector", args)
+        self.assertIn("-TWSociety=1", args)
+        self.assertFalse(demo.parse_args(["launch", "--society", "issues"]).allow_control)
+
     def test_live_polls_before_launch(self):
         (self.package / "bridge.json").write_text("[{},{}]")
         with patch.object(demo, "Live") as bridge:

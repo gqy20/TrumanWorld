@@ -67,7 +67,14 @@ export type RejectedActionEventType =
   | `${typeof DIRECTOR_EVENT_WEATHER_CHANGE}_rejected`
   | `${typeof DIRECTOR_EVENT_POWER_OUTAGE}_rejected`;
 
-export type EventType = ActionType | RejectedActionEventType;
+export type EventType =
+  | ActionType
+  | RejectedActionEventType
+  | "town_business"
+  | "town_issue"
+  | "town_contract"
+  | "town_organization"
+  | "town_project";
 
 export type DirectorSceneGoal =
   | typeof DIRECTOR_SCENE_SOFT_CHECK_IN

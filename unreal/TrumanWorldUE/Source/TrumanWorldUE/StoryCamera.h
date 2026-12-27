@@ -7,6 +7,8 @@ namespace StoryCamera
 inline const TMap<FString, FString>& EventNames()
 {
     static const TMap<FString, FString> Names = {
+        {TEXT("business"), TEXT("经营")}, {TEXT("issue"), TEXT("议事")},
+        {TEXT("contract"), TEXT("契约")}, {TEXT("organization"), TEXT("组织")}, {TEXT("project"), TEXT("改造")},
         {TEXT("speech"), TEXT("发言")}, {TEXT("conversation_started"), TEXT("发起交谈")},
         {TEXT("conversation_joined"), TEXT("加入交谈")}, {TEXT("talk_rejected"), TEXT("交谈未成")},
         {TEXT("move"), TEXT("出发")}, {TEXT("move_arrived"), TEXT("抵达")},

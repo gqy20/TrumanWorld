@@ -378,7 +378,7 @@ bool FTownExterior::Module(const TCHAR *Id, FVector Base, FVector Dimensions, fl
     return true;
 }
 
-void FTownExterior::Dress(UStaticMesh *Sphere, UMaterialInterface *Water)
+void FTownExterior::Dress(UStaticMesh *Sphere, UMaterialInterface *Water, bool DynamicLots)
 {
     if (Meshes.IsEmpty())
         return;
@@ -391,11 +391,13 @@ void FTownExterior::Dress(UStaticMesh *Sphere, UMaterialInterface *Water)
     Place(TEXT("B05"), {-282, 216, 0}, 177, 180, 118);
     Place(TEXT("B06"), {-351, -310, 0}, 193, 171, 85);
     Place(TEXT("B08"), {-795, -741, 0}, 232, 0, 181);
-    Place(TEXT("B09"), {727, 191, 0}, 206, 190, 192);
+    if (!DynamicLots)
+        Place(TEXT("B09"), {727, 191, 0}, 206, 190, 192);
     for (int Side : {-1, 1})
     {
         Place(TEXT("B07"), {145, Side * 447., 0}, 73, 180, 44);
-        Place(TEXT("B10"), {-271, Side * 415., 0}, 82, 170, 138);
+        if (!DynamicLots || Side < 0)
+            Place(TEXT("B10"), {-271, Side * 415., 0}, 82, 170, 138);
         Place(TEXT("G01"), {-1250, Side * 1920., -3}, 365, 22 * Side, 205);
         Place(TEXT("G01"), {842, Side * 1910., -3}, 307, 57 * Side, 170);
         Module(TEXT("G02"), {-1255, Side * 631., 0}, {290, 53, 87}, 90);

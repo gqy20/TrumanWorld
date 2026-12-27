@@ -396,6 +396,9 @@ bool ResidentStreetRoute(FVector Start, FVector End, const TArray<FBox> &Obstacl
 void ASandboxGameMode::StreetBarriers(FVector Start, const FVector &Goal, TArray<FBox> &Out) const
 {
     Out = Footprints;
+    for (const auto& Bounds : LotBarriers)
+        if (!Bounds.IsInsideXY(Start) && !Bounds.IsInsideXY(Goal))
+            Out.Add(Bounds);
     const int32 Count = Chairs.Num();
     for (int32 I = 0; I < Count; ++I)
     {

@@ -123,6 +123,9 @@ async def _settle(ctx, shop):
             elif event.event_type == "activity_completed":
                 await transfer(escrow, account, price, "cafe_purchase", "agent", owner)
                 shop["balance"] += price
+                buyers = ctx.state.setdefault("cafe_buyers", [])
+                if owner not in buyers:
+                    buyers.append(owner)
                 shop["sales"] += price
                 shop["stock"] -= 1
                 emit("sale", price, owner, key)

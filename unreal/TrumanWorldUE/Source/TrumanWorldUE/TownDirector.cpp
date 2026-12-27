@@ -114,8 +114,13 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
     Town = OwnerTown;
     Camera = Lens;
     Script = FParse::Param(FCommandLine::Get(), TEXT("TWDemo"));
+    int32 StartupTab = -1;
     if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
         Mode = 8;
+    else if (FParse::Value(FCommandLine::Get(), TEXT("TWSociety="), StartupTab) &&
+             StartupTab == 4 && Town->TownSociety.IsValid() &&
+             Town->TownSociety->HasField(TEXT("projects")) && !Town->Lots.IsEmpty())
+        Mode = 2;
     if (Script && FParse::Param(FCommandLine::Get(), TEXT("TWStoryFilm")))
         FilmFrame = 0;
     if (Script && (FParse::Param(FCommandLine::Get(), TEXT("TWLive")) ||

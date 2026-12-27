@@ -648,6 +648,7 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
     spatial_manifest = load_world_map_manifest_for_scenario(run.scenario_type)
     topology = build_authoritative_world_map(
         locations,
+        town=(run.metadata_json or {}).get("town_society"),
         scenario_id=run.scenario_type,
         run_id=str(run.id),
     )

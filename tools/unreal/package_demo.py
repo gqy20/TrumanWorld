@@ -17,6 +17,7 @@ from intervention_history import refresh_history
 
 ARCHIVE = ue.ROOT.parents[1] / "dist/UE-Demo"
 ENTRY = "/Engine/Maps/Entry"
+SOCIETY_TABS = ("business", "issues", "contracts", "organizations", "projects")
 
 
 def user_dir():
@@ -134,6 +135,9 @@ def run_game(opts, root, exe, user, run, password):
         args.append(f"-TWTownView={opts.view}")
     if opts.director:
         args.append("-TWDirector")
+        if opts.society:
+            tab = SOCIETY_TABS.index(opts.society)
+            args.append(f"-TWSociety={tab}")
     if opts.story:
         args.extend(["-TWDemo", f"-TWDemoSeconds={opts.story}", "-TWDemoExit"])
     bridge = None
@@ -245,6 +249,8 @@ def parse_args(args=None):
         ),
     )
     game.add_argument("--director", action="store_true")
+    game.add_argument("--society", choices=SOCIETY_TABS,
+                      help="Open the director's town society tab")
     game.add_argument(
         "--allow-control", action="store_true",
         help="Enable director writes for this local run only (127.0.0.1)",
@@ -264,6 +270,8 @@ def parse_args(args=None):
     opts = parser.parse_args(args)
     if opts.action != "launch":
         return opts
+    if opts.society:
+        opts.director = True
     if opts.allow_control and not (opts.run_id and opts.director and local_api(opts.api)):
         parser.error("--allow-control requires --run-id, --director and http://127.0.0.1:PORT/api")
     if opts.hour is not None and not 0 <= opts.hour < 24:

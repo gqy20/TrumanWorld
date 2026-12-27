@@ -177,6 +177,7 @@ async def load_tick_data(
         active_conversations=active_conversations,
         topology=build_authoritative_world_map(
             locations,
+            town=(run.metadata_json or {}).get("town_society"),
             scenario_id=run.scenario_type,
             run_id=run_id,
         ),

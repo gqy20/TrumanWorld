@@ -47,6 +47,69 @@ class LiveFixture(unittest.TestCase):
 
 
 class LiveTest(LiveFixture):
+    def test_society_changes_publish_even_while_paused_and_clear_on_legacy_frame(self):
+        person = dict(id=self.data["agents"][0]["id"], cash=450, thoughts="secret")
+        self.data.update(run_status="paused", town_society=dict(residents=[person]))
+        frame = self.poll()
+        self.assertNotIn("secret", str(frame))
+        self.assertEqual(frame["town_society"]["residents"][0]["cash"], 450)
+        self.assertIsNone(self.poll())
+        person["cash"] = 0
+        self.assertEqual(self.poll()["town_society"]["residents"][0]["cash"], 0)
+        del self.data["town_society"]
+        self.assertNotIn("town_society", self.poll())
+
+    def test_public_society_events_link_without_replaying_as_conversations(self):
+        actor = self.data["agents"][0]["id"]
+        event = dict(id="a", event_type="town_issue", actor_agent_id=actor, tick_no=4,
+                     payload=dict(issue_id="same", business_id="shop", action="ballot",
+                                  stance="oppose", message="secret", thoughts="secret"))
+        self.data["recent_events"] = [
+            event, event, dict(event, id="hidden", visibility="private"),
+            dict(event, id="b", actor_agent_id=None,
+                 payload=dict(issue_id="same", action="resolve", status="passed")),
+            dict(event, id="bad", payload=dict(issue_id="bad\nsecret")),
+            dict(event, id="foreign", actor_agent_id="unknown"),
+            dict(event, id="unknown", event_type="secret"),
+            dict(event, id="wrong", event_type="town_contract"),
+            dict(event, id="contract", event_type="town_contract",
+                 payload=dict(contract_id="same", action="proposed", amount=905)),
+            dict(event, id="organization", event_type="town_organization",
+                 payload=dict(organization_id="same", action="joined")),
+            dict(event, id="decline", event_type="town_organization",
+                 payload=dict(organization_id="same", action="declined")),
+            dict(event, id="business", event_type="town_business",
+                 payload=dict(business_id="same", action="secret", amount=True)),
+        ]
+        frame = self.poll()
+        self.assertEqual(len(frame["timeline"]), 6)
+        for row in frame["timeline"]:
+            self.assertEqual(row["link"], row["event_type"] + "_id:same")
+            self.assertTrue(row["text"])
+        labels = {row["id"]: row["text"] for row in frame["timeline"]}
+        self.assertEqual(labels["a"], "投票 · 反对")
+        self.assertEqual(labels["b"], "公布结果 · 通过")
+        self.assertEqual(labels["contract"], "提出约定 · ¥9.05")
+        self.assertEqual(labels["organization"], "加入组织")
+        self.assertEqual(labels["decline"], "婉拒加入")
+        self.assertEqual(labels["business"], "经营动态")
+        self.assertFalse(frame["public_speech"])
+        self.assertFalse(frame["story"])
+        self.assertNotIn("secret", str(frame))
+
+    def test_society_history_enriches_timeline_without_changing_current_account(self):
+        current = dict(id="group", name="互助会", balance=34, members=[])
+        self.data.update(town_society=dict(organizations=[current]), recent_events=[])
+        self.poll()
+        self.data["tick"] += 4
+        event = dict(id="old", event_type="town_organization", actor_agent_id=None, tick_no=5,
+                     payload=dict(organization_id="group", action="granted", amount=652))
+        with patch.object(self.bridge, "read_window", return_value=([event, event], False)):
+            frame = self.poll()
+        self.assertEqual(frame["town_society"]["organizations"], [current])
+        self.assertEqual([r["text"] for r in frame["timeline"]], ["发放互助金 · ¥6.52"])
+        self.assertFalse(frame["story"])
+
     def test_outing_trace_does_not_merge_separate_dialogues(self):
         a, b = self.data["agents"][:2]
         self.data["recent_events"] = [

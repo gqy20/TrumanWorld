@@ -47,7 +47,10 @@ for (int32 I = 0; I < 4 && Matches.IsValidIndex(Current * 4 + I); ++I)
         if (Index != INDEX_NONE)
             Button(XPos, Row + 30, 96, 24, DisplayName(Id), EAction::Resident, false, Index, Id);
     };
-    Follow(L + 23, Entry.ActorId);
+    if (Entry.ActorId.IsEmpty())
+        Text(L + 23, Row + 30, 96, 24, TEXT("小镇公告"), Teal, 10, true);
+    else
+        Follow(L + 23, Entry.ActorId);
     if (Town->PublicResidents.Contains(Entry.TargetId) && Entry.TargetId != Entry.ActorId)
     {
         Text(L + 119, Row + 30, 24, 24, TEXT("›"), Teal, 14, true);

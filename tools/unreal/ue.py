@@ -927,6 +927,10 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         images = [RUN / f"{view}.png" for view in (
             "Overview", "Follow", "Cafe", "Workbench", "Labels", "StoryTrace"
         )]
+        if scene.get("town_society") is not None:
+            images.extend(RUN / f"{view}.png" for view in (
+                "Business", "Issues", "Contracts", "Organizations", "Projects"
+            ))
         for path in images:
             check_png(path)
         return {**result, "images": [str(path) for path in images]}

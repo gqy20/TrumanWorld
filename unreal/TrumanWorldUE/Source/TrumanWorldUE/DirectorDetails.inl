@@ -67,6 +67,8 @@ if (Panel == EAction::Resident || Panel == EAction::Room)
         }
         if (!Shown)
             Text(L + 20, Top + 225, 264, 46, TEXT("暂无公开对话"), Teal, 11, true);
+        if (Society.IsValid())
+            Button(L + 174, Top + 184, 112, 28, TEXT("个人收支"), EAction::Society);
         if (Index != INDEX_NONE)
             Button(L + 156, Top + 311, 132, 38,
                    Index == D->Selected && D->Mode == 3 ? TEXT("跟拍中") : TEXT("跟拍居民"),

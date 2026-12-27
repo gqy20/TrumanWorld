@@ -50,7 +50,7 @@ async def frame(db, key):
     return data
 
 
-async def run(output, steps, controlled=False, tick_minutes=5):
+async def run(output, steps, controlled=False, tick_minutes=5, *, without_projects=False):
     if controlled:
         from unittest.mock import patch
         from app.sim import town_org
@@ -63,11 +63,15 @@ async def run(output, steps, controlled=False, tick_minutes=5):
             await control(ctx)
 
         with patch.object(town_org, "advance", with_control):
-            return await capture(output, steps, tick_minutes, controlled=True)
-    return await capture(output, steps, tick_minutes, controlled=False)
+            return await capture(
+                output, steps, tick_minutes, controlled=True, without_projects=without_projects
+            )
+    return await capture(
+        output, steps, tick_minutes, controlled=False, without_projects=without_projects
+    )
 
 
-async def capture(output, steps, tick_minutes, *, controlled):
+async def capture(output, steps, tick_minutes, *, controlled, without_projects=False):
     from app.api.routes.runs import create_run
     from app.api.schemas.simulation import RunCreateRequest
     from app.sim.service import SimulationService
@@ -85,14 +89,17 @@ async def capture(output, steps, tick_minutes, *, controlled):
                 session=db,
             )
             key = str(created.id)
-            if controlled:
+            if controlled or without_projects:
                 from copy import deepcopy
                 from app.store.models import SimulationRun
 
                 run = await db.get(SimulationRun, key)
                 meta = deepcopy(run.metadata_json)
                 # Start without working capital to exercise arrears and opposition.
-                meta["town_society"]["businesses"][0]["balance"] = 0
+                if controlled:
+                    meta["town_society"]["businesses"][0]["balance"] = 0
+                if without_projects:
+                    meta["town_society"].pop("projects")
                 run.metadata_json = meta
                 await db.commit()
             service = SimulationService(db)
@@ -117,5 +124,16 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=24)
     parser.add_argument("--tick-minutes", type=int, default=5)
     parser.add_argument("--controlled", action="store_true")
+    parser.add_argument(
+        "--without-projects", action="store_true", help="Replay pre-T4 town for comparison"
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.output, args.steps, args.controlled, args.tick_minutes))
+    asyncio.run(
+        run(
+            args.output,
+            args.steps,
+            args.controlled,
+            args.tick_minutes,
+            without_projects=args.without_projects,
+        )
+    )

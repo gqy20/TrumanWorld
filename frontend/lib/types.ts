@@ -213,8 +213,88 @@ export type WorldUiConfig = {
   };
 };
 
+export type TownSociety = {
+  projects?: Array<{
+    id: string;
+    name: string;
+    location_id: string;
+    proposer_id: string;
+    worker_id: string;
+    status: string;
+    reason: string;
+    rights: string;
+    x: number;
+    y: number;
+    width: number;
+    depth: number;
+    clearance: number;
+    cost: number;
+    paid: number;
+    labor: number;
+    users: string[];
+    visits: number;
+    seats: number;
+    changed: number;
+    until: number;
+    support: number;
+    oppose: number;
+    abstain: number;
+    positions: Array<{ id: string; stance: string; reason: string }>;
+  }> | null;
+  residents?: Array<{
+    id: string;
+    cash: number;
+    income: number;
+    spent: number;
+    arrears: number;
+  }>;
+  businesses?: Array<{
+    id: string;
+    name: string;
+    location_id: string;
+    balance: number;
+    price: number;
+    stock: number;
+    sales: number;
+    costs: number;
+    wages: number;
+    arrears: number;
+    closing_hour: number;
+  }>;
+  issues?: Array<{
+    id: string;
+    title: string;
+    proposer_id: string;
+    status: string;
+    support: number;
+    oppose: number;
+    abstain: number;
+    deadline: number;
+    result: string;
+    positions: Array<{ id: string; stance: string; reason: string }>;
+  }>;
+  contracts?: Array<{
+    id: string;
+    kind: string;
+    from_id: string;
+    to_id: string;
+    amount: number;
+    due: number;
+    status: string;
+    compensation: number;
+  }>;
+  organizations?: Array<{
+    id: string;
+    name: string;
+    goal: string;
+    balance: number;
+    members: Array<{ id: string; role: string }>;
+  }>;
+};
+
 export type WorldSnapshot = {
   run: RunSummary;
+  town_society?: TownSociety | null;
   world_clock?: WorldClock;
   subject_agent_id?: string | null;
   agents?: AgentSummary[];

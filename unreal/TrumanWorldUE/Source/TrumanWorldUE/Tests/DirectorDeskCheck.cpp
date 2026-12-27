@@ -265,6 +265,54 @@ void UDirectorDesk::CheckControls()
                         }).Num() == 3 && Click(EAction::Close);
                         break;
                     case 34:
+                        if (D->Town->TownSociety.IsValid())
+                        {
+                            Ok = Click(EAction::Society) && Panel == EAction::Society && SocietyTab == 0;
+                            break;
+                        }
+                        Ok = !Click(EAction::Society);
+                        Step = 47;
+                        break;
+                    case 35:
+                    case 37:
+                    case 39:
+                    case 41: {
+                        const int32 Tab = (Step - 35) / 2;
+                        const TCHAR* Names[] = {TEXT("Business.png"), TEXT("Issues.png"),
+                                                TEXT("Contracts.png"), TEXT("Organizations.png")};
+                        Ok = Panel == EAction::Society && Tab == SocietyTab && SocietyPage == 0 && SocietyPages > 0;
+                        Capture(Names[Tab]);
+                        break;
+                    }
+                    case 36:
+                    case 38:
+                    case 40:
+                        if (SocietyPages > 1)
+                        {
+                            const FVector2D P(Size.X - 150 * FMath::Min(Size.X / 1040., Size.Y / 630.), Size.Y / 2);
+                            NativeOnMouseWheel(G, Input(P, EKeys::MouseScrollDown, -1));
+                            Ok = SocietyPage == 1;
+                        }
+                        Ok = Ok && Click(EAction::SocietyTab, (Step - 34) / 2);
+                        break;
+                    case 42:
+                        Ok = Click(EAction::SocietyTab, 4);
+                        break;
+                    case 43:
+                        Ok = Panel == EAction::Society && SocietyTab == 4 && SocietyPage == 0;
+                        Capture(TEXT("Projects.png"));
+                        if (!Targets.ContainsByPredicate([](const auto& T){return T.Action == EAction::LotView;}))
+                            Step = 46;
+                        break;
+                    case 44:
+                    case 45:
+                    case 46:
+                        Ok = Click(EAction::LotView, Step - 43) && D->Town->LotLayer == Step - 43;
+                        break;
+                    case 47:
+                        Ok = Click(EAction::Close) && Panel == EAction::Close && !D->Town->LotLayer;
+                        break;
+                    case 48:
                         UE_LOG(LogTemp, Display, TEXT("TW_DESK_CHECK_OK"));
                         FGenericPlatformMisc::RequestExit(false);
                         return;
