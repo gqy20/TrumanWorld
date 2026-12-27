@@ -49,6 +49,36 @@ def build_world_event_response(
     )
 
 
+def public_event(event, agents, locations) -> WorldEventResponse:
+    """INT-006 is a replay surface. Never forward arbitrary stored payloads."""
+    row = build_world_event_response(event, agents, locations)
+    fields = {
+        "conversation_id",
+        "movement_id",
+        "from_location_id",
+        "to_location_id",
+        "activity_id",
+        "activity_type",
+        "activity_status",
+        "activity_action",
+        "step_id",
+        "resource_id",
+        "zone_id",
+        "occurred_at_world_time",
+        "state",
+    }
+    if row.event_type == "speech":
+        fields.add("message")
+    payload = {
+        key: value for key, value in row.payload.items() if key in fields and isinstance(value, str)
+    }
+    for key in ("queue_position", "step_index", "duration_ticks"):
+        if type(row.payload.get(key)) is int:
+            payload[key] = row.payload[key]
+    row.payload = payload
+    return row
+
+
 def build_timeline_event_response(
     event,
     agent_name_map: dict[str, str],

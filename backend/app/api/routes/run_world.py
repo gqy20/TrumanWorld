@@ -4,12 +4,13 @@ from math import radians
 from time import monotonic
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.presenters.world import (
     build_timeline_event_response,
+    public_event,
     build_world_clock,
     build_world_event_response,
 )
@@ -28,6 +29,7 @@ from app.api.schemas.simulation import (
     WorldDailyStatsResponse,
     WorldDirectorStatsResponse,
     WorldEventsResponse,
+    PublicEventWindow,
     WorldHealthMetricsConfig,
     WorldLocationResponse,
     WorldMapTopologyResponse,
@@ -402,6 +404,35 @@ async def get_run_events(
         events=result_events,
         total=len(result_events),
         latest_tick=latest_tick,
+    )
+
+
+@router.get("/{run_id}/events/public", response_model=PublicEventWindow)
+async def get_public_events(
+    run_id: UUID,
+    since_tick: int = Query(ge=0),
+    through_tick: int = Query(ge=0),
+    limit: int = Query(default=500, ge=1, le=2000),
+    session: AsyncSession = Depends(get_db_session),
+) -> PublicEventWindow:
+    """Read an inclusive interval. A truncated prefix is not a complete checkpoint."""
+    run = await get_required_run(session, run_id)
+    if not since_tick <= through_tick <= run.current_tick:
+        raise api_error(
+            status_code=422,
+            code="INVALID_TICK_WINDOW",
+            detail="Expected since_tick <= through_tick <= current_tick",
+        )
+    rows = await EventRepository(session).public_window(
+        str(run_id), since_tick, through_tick, limit + 1
+    )
+    agents, locations = build_name_maps(
+        await AgentRepository(session).list_names_for_run(str(run_id)),
+        await LocationRepository(session).list_names_for_run(str(run_id)),
+    )
+    return PublicEventWindow(
+        events=[public_event(row, agents, locations) for row in rows[:limit]],
+        truncated=len(rows) > limit,
     )
 
 

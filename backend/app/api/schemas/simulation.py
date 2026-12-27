@@ -852,6 +852,11 @@ class WorldEventResponse(BaseModel):
     payload: dict = Field(default_factory=dict, description="事件负载数据")
 
 
+class PublicEventWindow(BaseModel):
+    events: list[WorldEventResponse]
+    truncated: bool
+
+
 class WorldSnapshotRunResponse(RunBaseResponse):
     pass
 

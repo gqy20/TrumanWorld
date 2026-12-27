@@ -43,6 +43,23 @@ class EventRepository:
             for row in rows
         ]
 
+    async def public_window(
+        self, run_id: str, first: int, last: int, limit: int
+    ) -> list[EventApiRow]:
+        visibility = Event.payload["visibility"].as_string()
+        rows = await self.session.execute(
+            select(*self._event_api_columns())
+            .where(
+                Event.run_id == run_id,
+                Event.visibility == "public",
+                visibility.is_(None) | (visibility == "public"),
+                Event.tick_no.between(first, last),
+            )
+            .order_by(Event.tick_no, Event.created_at, Event.id)
+            .limit(limit)
+        )
+        return self._to_event_api_rows(rows.all())
+
     async def list_for_run(
         self, run_id: str, limit: int = 50, since_tick: int | None = None
     ) -> Sequence[Event]:
