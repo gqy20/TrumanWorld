@@ -2,6 +2,9 @@
 
 import argparse
 import asyncio
+import json
+import os
+import subprocess
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -51,7 +54,7 @@ def stage(name, *, user, display, **opts):
     folder.mkdir(parents=True)
     ue.RUN, ue.CURRENT = folder, name
     print(folder, flush=True)
-    ue.event("run.start", command=name)
+    ue.event("run.start", command=name, display=display)
     exe = ROOT / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
     args = [
         exe,
@@ -85,7 +88,7 @@ def stage(name, *, user, display, **opts):
                 opts["duration"],
             )
             bridge.connect()
-            args += ["-TWLive", f"-TWPlayRole={opts['role']}", "-TWFrameTimes"]
+            args += ["-TWLive", f"-TWPlayRole={opts['role']}"]
             markers = ["TW_LIVE_APPLIED"]
             if opts["duration"]:
                 args.append("-TWActionCheck")
@@ -94,18 +97,26 @@ def stage(name, *, user, display, **opts):
             raise ValueError(name)
         automated = opts.get("check") or opts.get("duration") or opts.get("showcase")
         if automated:
-            args += ["-RenderOffscreen", "-nosound", "-unattended"]
+            args += ["-RenderOffscreen", "-nosound", "-unattended", "-TWFrameTimes"]
         if opts.get("showcase"):
             args += ["-TWShowcase", "-TWRecordHUD"]
             markers.append("TW_HUD_RECORD_DONE")
         ue.execute(
-            name,
+            "packaged",
             args,
             markers,
             timeout=300 if automated else None,
             cwd=ROOT / "TrumanWorldUE",
             live=bridge,
         )
+        if automated and name == "live":
+            from recording import engine_metrics
+
+            metrics = engine_metrics(folder)
+            if not metrics:
+                raise RuntimeError("Missing frame times from packaged game")
+            ue.event("play.performance", **metrics)
+            print(json.dumps(metrics), flush=True)
         if opts.get("duration"):
             ue.check_png(folder / "Live.png")
     except Exception:
@@ -115,10 +126,11 @@ def stage(name, *, user, display, **opts):
     return folder
 
 
-def check_host(api, password):
+def check_host(api, password, *, save, restore=False, start=None):
     import httpx
-    import play
 
+    if start:
+        start(api, password)
     with httpx.Client(
         base_url=api + "/",
         trust_env=False,
@@ -126,23 +138,30 @@ def check_host(api, password):
         headers={"X-Demo-Admin-Password": password},
     ) as host:
         saves = host.get("runs").raise_for_status().json()
-        if saves:
-            run = saves[0]["id"]
+        if not saves and not start and not restore:
+            host.post(
+                "runs",
+                json=dict(
+                    name="离线验证",
+                    scenario_type="narrative_world",
+                    auto_start=False,
+                    ordinary_residents=0,
+                ),
+            ).raise_for_status()
+            saves = host.get("runs").raise_for_status().json()
+        if len(saves) != 1:
+            raise RuntimeError("Expected exactly one isolated save")
+        world = saves[0]
+        run = world["id"]
+        state = {k: world[k] for k in ("id", "agent_count", "current_tick")}
+        if restore:
+            if demo.read(save) != state:
+                raise RuntimeError("Restored world differs from the saved town")
         else:
-            run = (
-                host.post(
-                    "runs",
-                    json=dict(
-                        name="离线验证",
-                        scenario_type="narrative_world",
-                        auto_start=False,
-                        ordinary_residents=0,
-                    ),
-                )
-                .raise_for_status()
-                .json()["id"]
-            )
-        for role in play.ROLES.values():
+            if start and (world["current_tick"] <= 0 or world["status"] != "paused"):
+                raise RuntimeError("Game did not pause and save the world")
+            save.write_text(json.dumps(state), encoding="utf8")
+        for role in ("observer", "truman", "director"):
             base = f"runs/{run}/play/"
             token = (
                 host.post(base + "sessions", json={"role": role})
@@ -157,7 +176,7 @@ def check_host(api, password):
             ) as client:
                 client.get("view").raise_for_status()
                 client.delete("sessions/current").raise_for_status()
-        print(f"Offline host OK. {len(saves)} previous saves, {len(play.ROLES)} roles.")
+        print(f"Offline host OK. {restore=}, 3 roles, {state=}", flush=True)
 
 
 def main():
@@ -166,7 +185,9 @@ def main():
     parser.add_argument("--quality", choices=QUALITY, default="medium")
     parser.add_argument("--fps", type=int, choices=(30, 60), default=60)
     parser.add_argument("--check", choices=("host", "menu", "live", "showcase"))
+    parser.add_argument("--restore", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    os.environ.pop("UE_ROOT", None)
     # -S skips site and .pth execution. Only import dependencies staged for this host.
     deps = ROOT / "Client/dependencies"
     sys.path[:0] = [str(deps), str(deps / "win32"), str(deps / "win32/lib")]
@@ -185,21 +206,56 @@ def main():
         play.menu([dict(name="海湾 01", agent_count=30, current_tick=14)], check=True)
         return
     if args.check == "showcase":
-        import os
-
         os.environ["TW_FFMPEG"] = str(play.hud_video.encoder())
-    callback = (
-        check_host
-        if args.check == "host"
-        else partial(
-            play.game, check=args.check == "live", showcase=args.check == "showcase"
-        )
-    )
     if args.check:
+        if args.restore:
+            if args.check != "host" or not args.restore.is_file():
+                parser.error("Expected the temporary test save")
+            folder = args.restore.resolve().parent
+            if (
+                not folder.name.startswith("TW-verify-")
+                or not (folder / "live.sqlite").is_file()
+            ):
+                parser.error("Expected an isolated database")
+            asyncio.run(
+                live_demo.run(
+                    folder, 0, play=partial(check_host, save=args.restore, restore=True)
+                )
+            )
+            return
         temp = user / "Saved/Temp"
         temp.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=temp) as folder:
-            asyncio.run(live_demo.run(Path(folder), 0, play=callback))
+        with tempfile.TemporaryDirectory(prefix="TW-verify-", dir=temp) as folder:
+            save = Path(folder) / "state.json"
+            start = (
+                None
+                if args.check == "host"
+                else partial(
+                    play.game,
+                    check=args.check == "live",
+                    showcase=args.check == "showcase",
+                )
+            )
+            asyncio.run(
+                live_demo.run(
+                    Path(folder), 0, play=partial(check_host, save=save, start=start)
+                )
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-EsSB",
+                    "-X",
+                    "utf8",
+                    __file__,
+                    "--check",
+                    "host",
+                    "--restore",
+                    save,
+                ],
+                check=True,
+                timeout=150,
+            )
     else:
         import msvcrt
 
@@ -208,7 +264,7 @@ def main():
         with (folder / "host.lock").open("a+b") as lock:
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            asyncio.run(live_demo.run(folder, 0, play=callback))
+            asyncio.run(live_demo.run(folder, 0, play=play.game))
 
 
 if __name__ == "__main__":
