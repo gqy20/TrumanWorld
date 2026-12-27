@@ -1,17 +1,19 @@
 # 海滨小镇 Demo 操作指南
 
+[镜头与人物卡](#中文导演视角) · [时间线与干预](#时间剧情与干预) · [资产重建](#从源资产重建) · [打包](#win64-便携包和冷启动验证) · [验收](#demo-整体验收) · [排障](#排查顺序)
+
 ## 已有 Windows 包
 
-保留整个 `dist/UE-Demo/Windows/` 目录，两个入口都依赖旁边的 `scene.json`、程序和资源包。离线演示无需启动后端。
+完整解压后运行 `Check.cmd` 校验文件，双击 `Launch.cmd` 选择模式。仓库内的包位于 `dist/UE-Demo/Windows/`。请保留同目录下的 `scene.json`、程序和资源包。
 
 | 想看什么 | 入口 | 数据来源 |
 | --- | --- | --- |
 | 从清晨到夜晚的一天 | 双击 `StartDemo.cmd` | 本地快照和 23 幕编排，默认 600 秒。画面标注 `SCRIPTED DEMO` |
 | 自由查看街景、人物和室内 | 双击 `Director.cmd` | 同一份快照，画面标注 `SNAPSHOT`。居民不会随仿真推进 |
 | 直接看居民自主互动 | 在仓库双击 `tools/unreal/LiveDemo.cmd` | 需要本机 uv、已安装依赖的 backend 和上面的 Windows 包。每次启动一个独立的临时小镇 |
-| 观察真实运行中的居民和干预结果 | 在仓库执行第 7 步的 `launch --run-id … --director` | Python 桥接程序读取后端世界状态。需要同版本的地图和 `bridge.json` |
+| 观察真实运行中的居民和干预结果 | 在仓库运行 [`launch --run-id … --director`](#win64-便携包和冷启动验证) | Python 桥接程序读取后端世界状态。需要同版本的地图和 `bridge.json` |
 
-编排演示按时间表切换场景、人物位置和动作，展示 06:00 至 23:00。演示没有调用智能体推理或写入仿真。手动机位用于取景，导演控制台用于向后端发起干预。两者独立运行。
+离线剧情覆盖 06:00–23:00，不调用智能体，也不写入存档。
 
 离线编排中，主角会走出住宅、进入咖啡馆、从咖啡馆离开。镜头在门外俯拍时切换剖面与外墙。窗边喝咖啡时，右手拿起桌上的杯子，饮用后放回原位。其他建筑仍按分镜切换。用 `--story 60 --verify-story` 验收时同时检查三次过门和伸手、拿起、放下、归位四个状态。
 
@@ -32,6 +34,39 @@
 | 空格 | 暂停或继续编排与角色动作，不暂停 Live |
 
 编排会在下一幕重新指定演员和镜头，并持续更新光照。长时间观察某个细节请使用手动导演模式。离线切换视图不指挥居民入座或进屋。Live 按居民实际所在地点创建房间，镜头一次显示一处剖面，其他房间保留人物动作、道具状态和占位。
+
+### 中文导演视角
+
+从启动器选择自由导演，或在 Live 连接后进入导演模式。离线快照不会推进世界。顶部显示天气、时间和运行状态，断线时显示「连接中断」。左下角可收起动态面板。界面只读取公开状态，切换镜头不会改变模拟速度或居民决策。
+
+| 操作 | 效果 |
+|---|---|
+| 点击居民或右下角「居民」列表 | 跟随目标并打开人物卡，Tab 切换到下一位。点所在地点或近期对话对象可以跳转 |
+| 全景中点击建筑标记或选择「地点」 | 查看六处室内或定位广场。面板显示临时关闭、停电与在场居民，点姓名可跟拍 |
+| 右上角或地点面板「导演工作台」 | 选择目标地点、临时关闭或区域停电，持续 1、2 或 4 个模拟步。核对后再确认提交 |
+| 室外右键拖动、中键拖动、滚轮 | 旋转、平移、缩放。拖动进入自由镜头 |
+| 1 到 8 或底栏 | 全景、自由、跟随、特写、对话、室内、街景、自动 |
+| H | 隐藏或恢复界面 |
+
+人物卡按居民 ID 展示公开姓名、职业、当前位置、动作和最近两条相关公开对话。移动目标不算在场，缺失位置显示未知。地点卡按同一地点 ID 统计在场人数，最多列出六人。旧版快照缺少公开资料时需重新生成场景才能补齐。
+
+### 时间、剧情与干预
+
+双击 [LiveDemo.cmd](../../tools/unreal/LiveDemo.cmd) 创建允许操作的临时小镇。离线快照、普通 `launch --run-id` 和断线时只读。已有运行如需写入，在仓库根目录使用下列命令。仅对自己有权修改的本机运行开启，变更会保留在存档中。
+
+```powershell
+uv run --project backend --frozen python tools/unreal/package_demo.py launch --director --api http://127.0.0.1:18080/api --run-id $runId --allow-control
+```
+
+启用写保护时，先在当前进程环境中设置 `TRUMANWORLD_DEMO_ADMIN_PASSWORD`，不要把值放进参数或提交到仓库。写入目标限定为本机 IPv4 回环地址。桥接程序持有凭据，UE 只通过本次运行的指令文件发送操作。
+
+| 入口 | 用法 |
+|---|---|
+| 左上角时间控制 | 暂停后点「单步」推进一个模拟步，再点「继续」。可选 0.25、0.5、1、2、4、8 倍，显示值取自后端。镜头在暂停时仍可移动 |
+| 左下角「时间线」 | 按交谈、行程或当前人物筛选，翻页回看本次连接观察到的最近 128 条公开事件。点人物跟拍，点地点切镜。不会回滚存档或重演过去的三维画面 |
+| 导演工作台 → 干预记录 | 查看最近 32 项临时关停和停电。选择生效中的记录，点「撤销」并确认，解除后续限制，已发生的行动不回滚。期间离场仅表示时间上的关联 |
+
+同一时间只发送一条指令。受理后仍要核对地点卡或工作台的实时状态。桥接将运行 ID 和请求 ID 记入用户目录的 `Saved/Automation/director.sqlite`。仅当停业或停电请求收到 HTTP 409 且错误码为 `RUN_TICK_IN_PROGRESS`，即后端明确拒绝入队时，才沿用原请求 ID，间隔 0.25、0.5、1 秒各重试一次，记录 `director.tick_busy`。超时、崩溃或结果未知后不会重发，先核对世界状态和记录。手动重新操作会产生新请求。旧后端缺少历史接口时仍可观察世界。
 
 ## 从源资产重建
 
@@ -186,7 +221,12 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 
 双击 `dist/UE-Demo/Windows/Launch.cmd` 打开图形启动器，可选离线演示、自由导演或 Live。Live 填写后端 API 根地址（默认 `http://127.0.0.1:18080/api`）和已有运行 UUID，连接参数不落盘。发行目录内有独立 Python、Tk、只读地图与桥接脚本，目标电脑无需安装开发环境。启动器可打开本机运行日志目录。
 
-### Demo 整体验收
+## Demo 整体验收
+
+合并后的版本和结果见[主线联调记录](../engineering/INTEGRATION_TESTING.md)。
+
+<details>
+<summary>2026-12-27 设备数据与三轮长测记录（智能体 F7 合并前）</summary>
 
 2026-12-27 本机 Win64 Development 验收使用三个独立进程，每轮运行约一小时。证据目录为 `build/automation/TrumanWorldUE/Saved/Automation/runs/<运行 ID>`。
 
@@ -199,6 +239,8 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 最终轮六人均完成动作和动画切换。按交互去重后，工作 100、移动 114、交谈 145、倾听 191、喝咖啡 36、休息 1109。最大推进间隔 11.625 秒。3227 次成功轮询中位数 34 毫秒、P95 为 486 毫秒、最慢 2108 毫秒，本轮未触及原 3 秒时限。355 个窗口的平均帧间隔中位数 8.342 毫秒、P95 为 12.726 毫秒。进程私有内存每十分钟中位数依次为 2335.9、2463.5、2464.6、2477.2、2508.7、2522.4 MiB。仍需长时重复场景检查增量来源。日志有一条已知的性能工具注册警告。
 
 同包串行实测 D3D12 SM5，Intel Arc Graphics 驱动 32.0.101.8243，帧间隔中位数 29.34 毫秒、P95 为 32.81 毫秒（`8bc5bf2ac7a54b1d9e1656cbdf36fb91`）。RTX 4060 Laptop 驱动 621.14，分别为 7.52 和 8.79 毫秒（`11f595e20045483abc31546e71ee88f5`）。初版在同时运行 Live 时 Intel 退出超过 180 秒，保留为并发风险。独立控制测试 `5d811fe35c1a4399afcbe1b46c609d87` 完成停业、暂停、取消、单步、两倍速和恢复。409 冲突重试另有单元测试。
+
+</details>
 
 **设备复测**　完整解压后先运行 `Check.cmd`，再双击 `DeviceCheck.cmd`。多显卡电脑在 PowerShell 运行 `.\DeviceCheck.cmd --adapter 0`，根据 UE 枚举编号逐块测试，编号因机器而异。关闭其他 UE 实例后串行测试。脚本使用包内 Python，核对发行清单、实际 D3D12 设备、六名居民各四档缓存蒙皮和六个表情目标，记录岛屿 1080p 离屏预热 240 帧后 360 帧的数据。设备被替换、软件渲染、退出超时等均判失败。保留输出路径下的 `device.json`、`director.log`、`baseline.csv` 和 `baseline.png`，目检场景是否完整。独立电脑还要复测安装、窗口输入和 Live。
 
@@ -220,6 +262,9 @@ uv run --project backend --frozen python tools/unreal/resident_check.py $run
 
 ### Win64 便携包和冷启动验证
 
+<details>
+<summary>P3.6 冷启动故障与基准数据</summary>
+
 P3.6 本机复测使用 RTX 4060 Laptop、D3D12 SM5、Win64 Development。旧运行 `7da49218253b475083c9e6321c7f01de` 在第 4 帧触发 `FMorphVertexBufferPool::GetReadingIndex` 断言。切换蒙皮路径后，在调整超宽屏相机前完成以下 1080p 基准。六次启动均记录了六名居民，每人四档缓存 LOD、六个表情目标。
 
 | 镜头 | 启动次数 | 导演就绪（秒） | 各轮帧间隔中位数（毫秒） | 最差一轮 P95（毫秒） |
@@ -228,6 +273,8 @@ P3.6 本机复测使用 RTX 4060 Laptop、D3D12 SM5、Win64 Development。旧运
 | Island | 3 | 6.17–6.77 | 7.51–7.59 | 9.20 |
 
 相机调整后，1920 × 810、1280 × 960、960 × 540 均通过 `TW_DESK_CHECK_OK`。最终包 `17cb758c3e11` 解压校验后离线启动成功，Live 运行 `807674d81dec4e6b88df7bca56053e5f` 通过控制检查，到第 9 步结束，无路径阻塞。日志仍有一条 `PerfToolset.CsvProfilerToolset` 注册警告。其他显卡和全新系统待复测。
+
+</details>
 
 修改过着色器设置后必须重新执行完整的 `build`。构建成功后在仓库根目录执行以下命令。
 
@@ -259,44 +306,16 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 固定镜头可以用 `launch --view Cafe --hour 11 --capture` 单独出图。可选机位包括 Island、Coast、Pier、Lane、Garden、Home、Flat、Cafe、Office、Clinic 和 Mall。固定镜头可以与 Live 配合，和导演、脚本互斥。
 
-### 中文导演视角
-
-从启动器选择自由导演，或在 Live 连接后进入导演模式。离线快照不会推进世界。顶部显示天气、时间和运行状态，断线时显示「连接中断」。左下角可收起动态面板。界面只读取公开状态，切换镜头不会改变模拟速度或居民决策。
-
-| 操作 | 效果 |
-|---|---|
-| 点击居民或右下角「居民」列表 | 跟随目标并打开人物卡，Tab 切换到下一位。点所在地点或近期对话对象可以跳转 |
-| 全景中点击建筑标记或选择「地点」 | 查看六处室内或定位广场。面板显示临时关闭、停电与在场居民，点姓名可跟拍 |
-| 右上角或地点面板「导演工作台」 | 选择目标地点、临时关闭或区域停电，持续 1、2 或 4 个模拟步。核对后再确认提交 |
-| 室外右键拖动、中键拖动、滚轮 | 旋转、平移、缩放。拖动进入自由镜头 |
-| 1 到 8 或底栏 | 全景、自由、跟随、特写、对话、室内、街景、自动 |
-| H | 隐藏或恢复界面 |
-
-人物卡按居民 ID 展示公开姓名、职业、当前位置、动作和最近两条相关公开对话。移动目标不算在场，缺失位置显示未知。地点卡按同一地点 ID 统计在场人数，最多列出六人。旧版快照缺少公开资料时需重新生成场景才能补齐。
-
-### 时间、剧情与干预
-
-双击 [LiveDemo.cmd](../../tools/unreal/LiveDemo.cmd) 创建允许操作的临时小镇。离线快照、普通 `launch --run-id` 和断线时只读。已有运行如需写入，在仓库根目录使用下列命令。仅对自己有权修改的本机运行开启，变更会保留在存档中。
-
-```powershell
-uv run --project backend --frozen python tools/unreal/package_demo.py launch --director --api http://127.0.0.1:18080/api --run-id $runId --allow-control
-```
-
-启用写保护时，先在当前进程环境中设置 `TRUMANWORLD_DEMO_ADMIN_PASSWORD`，不要把值放进参数或提交到仓库。写入目标限定为本机 IPv4 回环地址。桥接程序持有凭据，UE 只通过本次运行的指令文件发送操作。
-
-| 入口 | 用法 |
-|---|---|
-| 左上角时间控制 | 暂停后点「单步」推进一个模拟步，再点「继续」。可选 0.25、0.5、1、2、4、8 倍，显示值取自后端。镜头在暂停时仍可移动 |
-| 左下角「时间线」 | 按交谈、行程或当前人物筛选，翻页回看本次连接观察到的最近 128 条公开事件。点人物跟拍，点地点切镜。不会回滚存档或重演过去的三维画面 |
-| 导演工作台 → 干预记录 | 查看最近 32 项临时关停和停电。选择生效中的记录，点「撤销」并确认，解除后续限制，已发生的行动不回滚。期间离场仅表示时间上的关联 |
-
-同一时间只发送一条指令。受理后仍要核对地点卡或工作台的实时状态。桥接将运行 ID 和请求 ID 记入用户目录的 `Saved/Automation/director.sqlite`。仅当停业或停电请求收到 HTTP 409 且错误码为 `RUN_TICK_IN_PROGRESS`，即后端明确拒绝入队时，才沿用原请求 ID，间隔 0.25、0.5、1 秒各重试一次，记录 `director.tick_busy`。超时、崩溃或结果未知后不会重发，先核对世界状态和记录。手动重新操作会产生新请求。旧后端缺少历史接口时仍可观察世界。
+### 导演界面自动化检查
 
 在临时库执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 50 --verify-controls`，检查临时关店、暂停、撤销、单步、两倍速继续与时间线，成功标记为 `TW_CONTROL_CHECK_OK`。查看运行目录的 `Closed.png`、`History.png`、`Stepped.png` 和 `Timeline.png`。
 
 在仓库根目录用 `uv run --project backend --frozen python tools/unreal/ue.py snapshot --studio-cast --director-check` 进行编辑器离屏检查。模拟 UMG 鼠标输入，核对跟随、咖啡馆、自由镜头和离线只读。成功标记为 `TW_DESK_CHECK_OK`，运行目录包含 `Overview.png`、`Follow.png`、`Cafe.png`、`Workbench.png`。
 
 更新 Win64 Development 游戏程序后运行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 45 --verify-workbench`。在临时世界内自动点击工作台并提交咖啡馆关闭两步。用请求 ID 对照 `TW_ORDER_SENT`、`director.receipt` 和 `TW_ORDER_RESULT`，再以 `director.observed` 的帧 ID 对照 `live.acknowledged`，检查 `TW_WORKBENCH_CHECK_OK` 和 `Closed.png`。单独运行断线测试，避免故障注入干扰干预验证。
+
+<details>
+<summary>历史复验记录 · P3.1–P3.5 与跨工作树 Live</summary>
 
 本机 P3.4 / P3.5 验收使用 Win64 Development 1920 × 1080，运行 ID 为 `1b7aab9e3b6c4905abbd179508f94dce`。第 1 步关闭咖啡馆，第 2 步暂停并撤销，推进到第 3 步仍暂停，第 4 步以 2 倍速继续，时间线显示 22 条公开事件。六条指令均收到受理回执，运行至第 6 步，无路线阻塞。此次干预记录没有可核实的居民反应，拒绝与离场证据另由后端测试覆盖。
 
@@ -307,6 +326,8 @@ uv run --project backend --frozen python tools/unreal/package_demo.py launch --d
 本机 P3.1 / P3.2 复验记录：编辑器 960 × 540 使用 `20261226T163325-033008Z`，1600 × 900 使用 `p3-desk02`。Win64 Development 1920 × 1080 导演截图为 `1a9d8473c06146c0bb49f75ea5d6c1b8`。这些是本地运行 ID，截图不入库。自动化调用 UMG 事件处理器，实体鼠标、触控和不同系统缩放比例仍需单独验收。
 
 跨工作树 Live 验收使用 UE `2667ce7` 和后端 `fc5903d`，本机运行 ID 为 `77f8aa13bf8440f4b7668672e5549d14`。执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --backend-root ../TrumanWorld-Agent/backend --duration 26 --verify-reconnect`。六名居民、七处地点正常加载，模拟两次 503 后从断线恢复，确认重发快照，自动镜头从日常活动切到对话，结束于 tick 3，无路线阻塞。此检查使用临时 SQLite 和启发式后端，不覆盖跨日转述的完整画面。
+
+</details>
 
 ## 本机性能对照
 
@@ -355,6 +376,9 @@ RTX 4060 Laptop GPU，D3D12 SM5，UE 5.9 独立游戏进程，Island 日间固�
 
 ### 历次六人基线
 
+<details>
+<summary>展开编辑器历史数据和运行目录</summary>
+
 使用 RTX 4060 Laptop GPU、D3D12 SM5，在 UE 编辑器的独立游戏进程中运行 `uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island`。同一日间机位、1920 × 1080、六人、360 个采样帧。表中三次采样均通过海面颜色检查。重编水面材质后若首轮仍显示灰色，等待着色器编译完成后复测，保留失败截图。数据覆盖整批场景和光照变化，无法单独归因到某个资产。
 
 | 指标 | 升级前 | 60 件模型导入后 | 角色、室内与光照调整后 |
@@ -368,6 +392,8 @@ RTX 4060 Laptop GPU，D3D12 SM5，UE 5.9 独立游戏进程，Island 日间固�
 手势、分区灯光和远海波纹调整后的同机位复测见 `20261226T093954-410464Z`。帧时间中位数 / P95 为 7.44 / 9.62 ms，GPU 为 7.10 / 8.35 ms，绘制调用中位数 808，图元中位数 2,176,914，纹理内存 373.75 MiB。单次采样有波动。
 
 原始记录位于本机 `Saved/Automation/runs` 下的 `20261226T073014-606340Z`、`20261226T085535-230000Z` 和 `20261226T091950-818147Z`。每个目录均含 `town.json`、`baseline.csv` 和 `baseline.png`。这些数字不能外推到更多居民、其他机器或打包版的所有机位。
+
+</details>
 
 ## Win64 测试包验收
 

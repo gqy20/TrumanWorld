@@ -1,4 +1,6 @@
-# UE5.9 沙盒自动化（M0 / M1 / M1.5 A–B / M1.6 / M2.0 / M2.1 / M2.15 / M2.2 / M2.3A–B）
+# UE 5.9 自动化
+
+已有 Windows 包可直接看[小镇操作指南](../operations/TOWN_DEMO.md)。以下步骤用于从源码构建、导入资产与运行引擎测试。
 
 Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.13。无需启动后端、数据库或 LLM。所有命令从仓库根执行。关闭此工程的编辑器后串行运行，避免地图、DLL 和日志被占用。不要在沙盒生成目录中保存手工资产。
 

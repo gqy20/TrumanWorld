@@ -1,131 +1,17 @@
 # 开发指南
 
-> 快速上手项目开发环境
+## 启动
 
-- 类型：`guide`
-- 状态：`active`
-- 负责人：`repo`
-- 最后更新：`2026-03-11`
+首次安装按[仓库首页](../../README.md#本地启动-web-控制台)执行。开发环境使用 Python 3.13、uv、Node.js 24（`nvm use`）、pnpm 和 PostgreSQL。Redis 7+ 用于缓存，Docker 用于本地数据库容器。[配置说明](CONFIGURATION.md)列出模型、数据库和日志变量。
 
----
+| 命令 | 作用 |
+|---|---|
+| `make backend-install` / `make frontend-install` | 分别安装后端或前端依赖 |
+| `make local-dev` | 启动本地 PostgreSQL 容器，迁移并启动前后端 |
+| `make dev` | 迁移 `.env` 指定的数据库，启动前后端 |
+| `make backend-dev` / `make frontend-dev` | 单独启动后端（18080）或前端（13000） |
 
-## 📋 环境要求
-
-### 必需
-
-| 工具 | 版本 | 说明 |
-|------|------|------|
-| Python | 3.13 | 后端运行时 |
-| Node.js | 24.x | 前端运行时 |
-| PostgreSQL | 18.7 | 主数据库（与 Neon 共享库同大版本） |
-| Redis | 7+ | 缓存层 |
-| uv | 0.9.18 | Python 包管理 |
-
-仓库根目录提供 `.nvmrc`，当前为 `24.3.0`。进入仓库后建议先执行：
-
-```bash
-nvm use
-```
-
-如果使用非 Node 24 运行前端命令，`pnpm` 可能会提示 unsupported engine；这表示当前 shell 没有使用项目声明的 Node 24 运行时。请切回 `.nvmrc` 指定版本后再跑 `pnpm install`、`pnpm test` 或 `pnpm build`。
-
-### 可选
-
-| 工具 | 说明 |
-|------|------|
-| Docker | 数据库容器化运行 |
-| pre-commit | Git hooks 管理 |
-
----
-
-## 🚀 快速开始
-
-### 1. 克隆仓库
-
-```bash
-git clone https://github.com/gqy20/TrumanWorld.git
-cd TrumanWorld
-```
-
-### 2. 配置环境变量
-
-```bash
-# 后端配置
-cp .env.example .env
-
-# 前端配置
-cp frontend/.env.local.example frontend/.env.local
-```
-
-编辑 `.env` 配置至少以下变量：
-
-```bash
-# 可选：使用 heuristic provider 跑通仿真闭环
-TRUMANWORLD_AGENT_BACKEND=heuristic
-
-# 如需 Claude 决策层，再配置：
-# TRUMANWORLD_LLM_API_KEY=sk-ant-xxx
-```
-
-### 3. 安装依赖
-
-```bash
-# 一次性安装前后端
-make install
-
-# 或分别安装
-make backend-install
-make frontend-install
-```
-
-### 4. 选择数据库
-
-```bash
-# .env 中只修改这一行即可切换本地 PostgreSQL / Neon
-TRUMANWORLD_DATABASE_URL=postgresql+psycopg://...
-
-# 对当前 .env 选择的数据库执行迁移
-make db-migrate
-```
-
-使用项目自带的本地 PostgreSQL 容器时，可以直接运行：
-
-```bash
-make local-dev
-```
-
-### 5. 启动开发服务器
-
-```bash
-# 一键启动前后端，连接 .env 指定的数据库
-make dev
-
-# 显式启动本地 PostgreSQL 容器、迁移并启动前后端
-make local-dev
-
-# 或分别启动
-make backend-dev    # http://127.0.0.1:18080
-make frontend-dev   # http://127.0.0.1:13000
-```
-
-默认开发端口：
-
-- 前端：`13000`
-- 后端：`18080`
-- 本地容器数据库：`5432`（仅 `make local-dev`）
-
----
-
-## 🔧 常用命令
-
-### 开发
-
-```bash
-make dev            # 使用 .env 数据库启动前后端
-make local-dev      # 使用项目本地 PostgreSQL 容器启动
-make backend-dev    # 后端开发模式（热重载）
-make frontend-dev   # 前端开发模式（热重载）
-```
+## 常用命令
 
 ### 数据库
 
@@ -155,49 +41,14 @@ make backend-integration-test # 后端 integration tests
 cd frontend && pnpm build     # 前端生产构建检查
 ```
 
-### 端口管理
+## 项目结构
 
-```bash
-make check-ports    # 检查端口占用
-make kill-ports     # 终止占用端口的进程
-```
-
----
-
-## 📁 项目结构
-
-```
-TrumanWorld/
-├── backend/              # Python FastAPI 后端
-│   ├── app/
-│   │   ├── api/         # HTTP 路由
-│   │   ├── sim/         # 仿真核心
-│   │   ├── agent/       # Agent 运行时
-│   │   ├── scenario/    # 题材/世界规则层
-│   │   ├── store/       # 数据持久化
-│   │   └── infra/       # 基础设施
-│   ├── tests/           # 测试文件
-│   └── pyproject.toml
-├── frontend/             # Next.js 前端
-│   ├── app/             # App Router 路由
-│   ├── components/      # React 组件
-│   └── package.json
-├── agents/               # Agent 配置
-│   └── <agent_id>/
-│       ├── agent.yml    # 配置
-│       └── prompt.md    # 角色提示词
-├── backend/
-│   └── app/
-│       └── agent/
-│           └── prompts/
-│               └── system.md  # 全局 system prompt
-├── docs/                 # 文档
-└── AGENTS.md             # 仓库协作说明
-```
+- `backend/app/` 负责 API、仿真和持久化，见[模块分工](CURRENT_ARCHITECTURE.md)。测试在 `backend/tests/`。
+- `frontend/app/` 存放页面，`frontend/components/` 存放组件。使用 pnpm，保留 `pnpm-lock.yaml`。
+- `unreal/TrumanWorldUE/` 是 UE 工程，`tools/unreal/` 存放桥接与验收脚本。接口见[联调指南](../../contracts/README.md)。
+- `scenarios/` 保存题材、角色和场景资产。
 
 ### Scenario 结构
-
-后端现在支持通过 `Scenario` 抽象切换题材规则：
 
 ```text
 backend/app/scenario/
@@ -212,13 +63,7 @@ backend/app/scenario/
     scenario.py
 ```
 
-含义是：
-
-- `sim` 不再直接绑定 narrative world 具体实现
-- `SimulationService` 依赖 `Scenario` 接口
-- 题材特定的 heuristic、seed、state update 放在各自 scenario 下
-
-当前 run 已持久化 `scenario_type`，所以创建、手动 tick、自动调度、恢复运行都会基于同一世界类型执行。
+`SimulationService` 按运行保存的 `scenario_type` 选择 `Scenario` 实现。手动推进、自动调度与恢复共用同一场景。启发式行为、初始化和状态更新放在对应场景目录。
 
 新增 scenario 时，最小需要实现的是：
 
@@ -234,9 +79,7 @@ backend/app/scenario/
 
 ### Scenario Bundle 语义
 
-当前推荐通过 `scenarios/<scenario_id>/scenario.yml` 定义场景语义，而不是把这些差异散落在代码里。
-
-目前已接入的字段：
+在 `scenarios/<scenario_id>/scenario.yml` 中定义场景语义。
 
 ```yaml
 id: harbor_mystery
@@ -255,22 +98,7 @@ capabilities:
   scene_guidance: true
 ```
 
-含义：
-
-- `adapter`：复用哪个 scenario adapter
-- `subject_role`：主体角色名
-- `support_roles`：支援角色列表
-- `alert_metric`：主体告警值状态字段
-
-这组语义现在已经影响：
-
-- director observer
-- state updater
-- director planner / manual planner
-- claude / langgraph director backend
-- runtime role context / scene guidance
-- fallback heuristics
-- seed 初始状态写入
+`adapter` 选择场景实现，`subject_role` 和 `support_roles` 指定角色，`alert_metric` 指定告警字段。初始化、导演观察与规划、状态更新和回退决策都读取这组语义。
 
 ### initial.yml 写法
 
@@ -287,14 +115,9 @@ plan:
   default: patrol
 ```
 
-- `spawn.location` 描述初始位置
-- `spawn.goal` 描述初始目标
-- `status.alert_score` 是通用告警输入名
-- seed 会根据 `semantics.alert_metric` 把它写成对应状态字段
+`spawn` 指定初始位置和目标。初始化时，`status.alert_score` 写入 `semantics.alert_metric` 指定的字段。
 
----
-
-## 🐛 调试技巧
+## 调试
 
 ### 后端调试
 
@@ -305,118 +128,50 @@ plan:
 TRUMANWORLD_LOG_LEVEL=DEBUG make backend-dev
 ```
 
-#### 2. 数据库调试
+#### 2. 查询本地容器
 
 ```bash
-# 连接数据库
 docker exec -it trumanworld-db-test psql -U truman -d trumanworld
+```
 
-# 查看当前 run 状态
+在 psql 内执行以下查询。
+
+```sql
 SELECT id, status, current_tick FROM simulation_runs;
-
-# 查看最新事件
 SELECT * FROM events ORDER BY created_at DESC LIMIT 10;
 ```
 
-#### 3. API 测试
+#### 3. 检查 API
+
+以下示例使用未启用写保护的本地开发服务。将 `RUN_ID` 替换为创建响应中的 `id`。
 
 ```bash
-# 健康检查
-curl http://127.0.0.1:8000/api/health
-curl http://127.0.0.1:8000/api/ready
-
-# 创建 run
-curl -X POST http://127.0.0.1:8000/api/runs \
-  -H "Content-Type: application/json" \
-  -d '{"name": "test-run"}'
-
-# 启动 run
-curl -X POST http://127.0.0.1:8000/api/runs/{id}/start
+api=http://127.0.0.1:18080/api
+curl "$api/health"
+curl "$api/ready"
+curl -X POST "$api/runs" -H "Content-Type: application/json" \
+  -d '{"name":"test-run","scenario_type":"narrative_world","auto_start":false}'
+curl -X POST "$api/runs/RUN_ID/start"
 ```
 
 ### 前端调试
 
-#### 1. 开发模式日志
+编译错误看 Next.js 终端。页面加载失败时，在浏览器 Network 中核对请求地址、状态码及响应，再按请求 ID 查[后端日志](../operations/OBSERVABILITY.md)。
 
-Next.js 开发服务器会在终端输出编译状态和错误。
+## 测试与 CI
 
-#### 2. 浏览器控制台
-
-前端错误和 API 调用日志在浏览器控制台查看。
-
-#### 3. 网络请求调试
-
-打开 DevTools Network 面板查看：
-- API 请求/响应
-- WebSocket 连接状态
-
----
-
-## 🔄 CI/CD
-
-### GitHub Actions
-
-项目在每次 push 和 PR 时自动运行：
-
-| Job | 说明 |
-|-----|------|
-| `lint` | Python ruff check + format |
-| `frontend-check` | Frontend lint + build |
-| `test` | pytest + 覆盖率上传 Codecov |
-
-### Codecov 集成
-
-测试覆盖率会自动上传至 Codecov：
-https://codecov.io/gh/gqy20/TrumanWorld
-
-覆盖率阈值配置见 `codecov.yml`。
-
-### 本地运行 CI 检查
-
-```bash
-# 运行 pre-commit（包含 lint + format + actionlint）
-make pre-commit
-```
-
----
-
-## 🧪 测试
-
-### 运行测试
+`make hooks-install` 安装提交钩子，`make pre-commit` 检查所有文件，`make ci` 运行完整检查。具体任务见 [GitHub Actions](../../.github/workflows/)，覆盖率阈值见 [codecov.yml](../../codecov.yml)。
 
 ```bash
 cd backend
-uv run pytest -m "not integration" # 运行日常 fast tests
-uv run pytest -m integration     # 运行 integration tests
-uv run pytest                    # 运行所有后端测试
-uv run pytest -v                 # 详细输出
-uv run pytest -x                 # 遇到失败停止
-uv run pytest tests/test_file.py # 运行单个文件
-uv run pytest -k test_name       # 按名称过滤
+uv run pytest -m "not integration"       # 日常回归
+uv run pytest -m integration             # 需要外部服务的测试
+uv run pytest -x -v tests/api/test_runs.py  # 首次失败时停止
+uv run pytest -k test_name               # 按名称过滤
+uv run pytest --cov=app --cov-report=html  # 报告在 htmlcov/index.html
 ```
 
-### 测试覆盖
-
-```bash
-cd backend
-uv run pytest --cov=app --cov-report=html
-open htmlcov/index.html
-```
-
-覆盖率报告会自动上传至 [Codecov](https://codecov.io/gh/gqy20/TrumanWorld)。
-
-### 测试分类
-
-| 目录 | 说明 |
-|------|------|
-| `test_agents_api.py` | Agent API 测试 |
-| `test_runs_api.py` | Run 生命周期 API 测试 |
-| `test_simulation_core.py` | 仿真核心逻辑测试 |
-| `test_repositories.py` | 数据访问层测试 |
-
----
-
-## 🗃️ 数据库
+## 数据库迁移
 
 ### 表结构
 
@@ -447,97 +202,48 @@ uv run alembic revision -m "add_new_column"
 
 ---
 
-## 🔑 Agent 配置
+## 添加居民
 
-### 创建新 Agent
+从 [Alice](../../scenarios/narrative_world/agents/alice/) 复制角色结构，在目标场景的 `agents/<id>/` 中配置身份、职业、提示词与技能。初始位置和计划写入 `initial.yml`。角色提示词只写个人差异，全局约束见 [system.md](../../backend/app/agent/prompts/system.md)。用新建世界验证，[存档](CURRENT_ARCHITECTURE.md#场景与技能配置)继续使用创建时的配置。
 
-1. 创建目录：
+## 常见问题
 
-```bash
-mkdir agents/new_agent
-```
-
-2. 创建配置文件 `agents/new_agent/agent.yml`：
-
-```yaml
-id: new_agent
-name: New Agent
-occupation: teacher
-home: house_a
-personality:
-  openness: 0.8
-  conscientiousness: 0.6
-model:
-  max_turns: 8
-  max_budget_usd: 1.0
-```
-
-3. 创建提示词 `agents/new_agent/prompt.md`：
-
-```markdown
-# 角色定义
-
-你是 TrumanWorld 中的一名教师...
-
-# 行为要求
-
-- 遵守教师职业习惯
-- ...
-```
-
-说明：
-
-- `agents/<id>/prompt.md` 只写角色身份、行为风格和个体差异
-- 全局规则（例如统一使用中文、世界约束、输出边界）统一放在 `backend/app/agent/prompts/system.md`
-
----
-
-## ⚠️ 常见问题
-
-### Q: 端口被占用
+### 端口被占用
 
 ```bash
 # 检查端口
 make check-ports
 
-# 终止占用进程
+# 确认占用进程可以停止后再执行
 make kill-ports
 ```
 
-### Q: 数据库无法连接
+### 数据库无法连接
 
 1. 检查容器状态：`make db-status`
 2. 重启容器：`make db-stop && make db-start`
 3. 重新迁移：`make db-migrate`
 
-### Q: Claude API 调用失败
+### Claude API 调用失败
 
 1. 检查 `.env` 中 `TRUMANWORLD_LLM_API_KEY` 是否配置
 2. 检查网络代理设置
 3. 可临时切换到 `heuristic` provider 测试仿真逻辑
 
-### Q: 前端无法连接后端
+### 前端无法连接后端
 
 1. 检查 `frontend/.env.local` 中 `NEXT_PUBLIC_API_BASE_URL`
 2. 确认后端服务已启动
 3. 检查 CORS 配置
 
-### Q: 测试失败
+### 测试失败
 
-1. 确保数据库容器已启动
-2. 检查测试依赖：`cd backend && uv sync --extra dev`
-3. 清理缓存后重试：`rm -rf .pytest_cache`
+先按失败用例单独复现。依赖缺失时运行 `make backend-install`。涉及 PostgreSQL 的用例需先确认测试库地址，避免使用生产库。
 
----
 
-## 📚 文档导航
+## 变更检查
 
-| 文档 | 说明 |
-|------|------|
-| [PRD](../product/PRD.md) | 产品需求文档 |
-| [当前架构](../engineering/CURRENT_ARCHITECTURE.md) | 当前技术架构说明 |
-| [环境变量配置](../engineering/CONFIGURATION.md) | 所有环境变量完整说明 |
-| [MVP 架构历史稿](../references/MVP_ARCHITECTURE.md) | 历史架构基线 |
-| [任务拆解](../references/TASK_BREAKDOWN.md) | 开发任务分解 |
-| [Build vs Buy](../references/BUILD_VS_BUY.md) | 复用/自研分析 |
-| [代码估算](../references/ESTIMATE.md) | 代码量预估 |
+- 涉及事务时覆盖失败回滚和 seed 提交失败。场景更新区分事务内 `apply_*` 与独立提交的 `persist_*`。
+- 后端跨模块变更运行 `make backend-test`，快照或桥接变更加跑 `make contracts-check`。PostgreSQL 和真实 SDK 单独执行集成测试。
+- 页面流程放在 `frontend/app/__tests__/`，组件测试就近放在 `__tests__/`。Phaser 投影和状态同步放在 `frontend/components/phaser/__tests__/`，页面测试可模拟绘制运行时。
+- 测试文件接近千行时按行为主题拆分。提交约定见[贡献指南](../../CONTRIBUTING.md)。

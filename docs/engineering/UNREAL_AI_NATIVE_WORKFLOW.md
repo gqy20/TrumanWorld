@@ -2,9 +2,9 @@
 
 Phase 12 的架构决策与工程规范。命令细节与排错顺序见 [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md)；里程碑与阶段准入见 [roadmap.md](roadmap.md) Phase 12。
 
-## 1. 定位：两个系统，一条边界
+## 1. 仿真与渲染
 
-TrumanWorld 不是"用 UE5 重写的游戏"，而是**独立运行的社会仿真引擎 + 可替换的三维表现客户端**：
+Python 提交世界状态，UE 根据快照驱动镜头、寻路与动画。
 
 ```
 AI Coding Agent ── CLI / 文件 / 结构化日志（本规范 §3）
@@ -23,7 +23,7 @@ World Definition（scenario bundle：地点/规则/外观/地图）
 观察层：events.jsonl / TW_ 日志 / 截图 / world.json
 ```
 
-**事实源表（Single Source of Truth）**——越界即 bug：
+**数据归属**
 
 | 数据 | 权威来源 | UE5 允许做的事 |
 |---|---|---|
@@ -35,19 +35,9 @@ World Definition（scenario bundle：地点/规则/外观/地图）
 
 推论：UE 不写数据库、不做社会决策、不产生事件；一切表现层偏移（重合居民排开、建筑剖面退让）只存在于渲染坐标，逻辑坐标以快照为准且不回写。
 
-## 2. AI-Native 的含义与五层体系
+## 2. 工具入口
 
-不只是"AI NPC 跑在 UE 里"，而是 **AI 能构建、控制、观察、验证这个世界**：
-
-| 层 | 内容 | 现状 |
-|---|---|---|
-| L5 | 项目级 Skills / 开发规则（AGENTS.md、本文档） | 部分 |
-| L4 | 统一工具接口：`ue.py` CLI（结构化 JSON 输出） | ✅ |
-| L3 | 自动化与观察：build / import / characters / generate / snapshot / test / capture / replay / logs | ✅ |
-| L2 | 引擎集成：Editor Python、Interchange、Automation Test、Commandlet | ✅ |
-| L1 | UE5.9 引擎本体 | ✅ |
-
-MCP 定位为 L4 的**实时交互备选**（编辑器已打开时的增量操作），不是基础依赖：先有经过验证的操作函数与 CLI，再考虑包 MCP 适配层。能用配置完成的操作不进编辑器，能用 CLI 完成的操作不开 MCP。
+`tools/unreal/ue.py` 通过 Editor Python、Interchange、Commandlet 和 Automation Test 执行导入、构建、回放与验收，输出结构化 JSON。仅在已打开的编辑器需要实时增量操作时考虑 MCP。
 
 ## 3. 开发闭环（每个 UE 功能的标准流程）
 
@@ -115,17 +105,17 @@ Tripo 接入要点（M2.3）：
 
 LFS 遗留：18 个原始模型对象远端 404 不可恢复；Blender 脚本重建能力已验证（含 3.2MB 小镇、9.5MB 场景、6 角色），重建产物与原始文件必须区分对待，不得冒充原件。
 
-## 7. 后续方向的既定决策（备忘）
+## 7. 回放与镜头
 
 - **M2.1 回放语义**（已实现）：回放秒与引擎帧分离；`paused` 不等于冻结——activity=talk 时保持交谈动画；移动帧朝向由位移向量推导（`atan2(Δy,Δx) 转角度`）；连续两帧均暂停时位移 >0.1cm 判数据错误；速度超限记 warning 不中断。
 - **AI 导演（M4）**：第一版不接 LLM，先做事件重要性 + 关系 + 空间的规则化机位选择（God/跟随/叙事/监视），LLM 只在更长的时间尺度上参与构图决策。
 - **语义世界（M2.4/M5 前置）**：地点定义扩展 zones/facilities/affordances，但**复用 scenario bundle 既有字段**（location/zone/interaction_slots），不另造一套与后端不一致的世界描述。
-- **观察面关系**：Web 控制台（导演操作）与 UE 客户端（观察/体验）长期并存，同一后端同时服务两者；UE 达到可替代水平前 Three.js 舞台不删除。
+- **观察面关系**：Web 控制台（导演操作）与 UE 客户端（跟拍与干预）长期并存，同一后端同时服务两者；UE 达到可替代水平前 Three.js 舞台不删除。
 
 ## M2.15 后的实现边界
 
 - CLI 创建本轮证据目录。不得用共享目录的旧截图或终态判定成功。故障测试覆盖旧产物、错误终态、重复帧、超时和进程结束前读取事件。
-- `ApplyWorldFrame` 接收 tick 和居民状态，`ApplyAgentClip` 处理动作。回放时钟、网络重试与截图调度留在调用方。Live 由 Python CLI 只读轮询，先验证完整快照，再更新实体集合并复用这条表现路径。
+- `ApplyWorldFrame` 接收 tick 和居民状态，`ApplyAgentClip` 处理动作。回放时钟、网络重试与截图调度留在调用方。Live 由 Python 桥接轮询世界状态，导演写入另走授权接口，先验证完整快照，再更新实体集合并复用这条表现路径。
 - 新增诊断使用稳定事件码和可解析字段；保留原始行号。详见 [验收与排错](UNREAL_AUTOMATION.md)。
 
 - Live 的网络重试和单帧传递由 `tools/unreal/live.py` 管理。UE 只在游戏线程更新 Actor。断线标记 `stale` 和验收停止标记 `stop` 只在本次运行目录内有效。离线 check 保持独立，Live 验收单独提供后端 Run。

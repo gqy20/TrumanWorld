@@ -1,36 +1,15 @@
-# Engineering Docs
+# 工程索引
 
-工程与实现目录。
+[路线图](roadmap.md) · [系统架构](CURRENT_ARCHITECTURE.md) · [开发指南](DEVELOPMENT.md) · [配置](CONFIGURATION.md) · [CLI](CLI.md)
 
-适合放置：
+| 工作 | 文档 |
+|---|---|
+| 扩展居民决策 | [认知后端](AGENT_BACKEND_ABSTRACTION.md) · [记忆、社交与实验](AGENT_WORLD_ARCHITECTURE.md) |
+| 修改世界规则 | [规则系统](WORLD_RULE_SYSTEM.md) · [资产、治理与心智](world_design/README.md) |
+| 接入导演 | [控制流程](DIRECTOR_CONTROL_PLANE.md) · [事件增量查询](EVENTS_INCREMENTAL_QUERY.md) |
+| 修改 UE 接口 | [世界快照](WORLD_CONTRACT.md) · [动作](ACTION_CONTRACT.md) · [日志](OBSERVABILITY.md) · [样例](../../contracts/README.md) |
+| 跨端协作 | [分工](COLLABORATION.md) · [待对接项](INTEGRATION_BACKLOG.md) · [验收](INTEGRATION_TESTING.md) |
+| 调试客户端 | [UE 工作流](UNREAL_AI_NATIVE_WORKFLOW.md) · [自动化](UNREAL_AUTOMATION.md) · [演示与打包](../operations/TOWN_DEMO.md) |
+| 制作资产 | [导入与处理](ASSET_PIPELINE.md) · [Blender 脚本规范](BPY_AUTHORING_GUIDE.md) |
 
-- 当前实现说明
-- 环境搭建
-- 测试与质量规范
-- 代码结构说明
-
-当前文档：
-
-- [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md)
-- [AGENT_WORLD_ARCHITECTURE.md](AGENT_WORLD_ARCHITECTURE.md) - 多智能体模块边界、阶段验收、实验复现与默认策略
-- [DEVELOPMENT.md](DEVELOPMENT.md)
-- [后端与 UE 联调入口](../../contracts/README.md) - 分工、世界状态、动作、日志、验收与待办
-- [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md) - UE5.9 工程、沙盒生成、自动化测试和截图
-  - [UE 与后端协作契约](UNREAL_AUTOMATION.md#ue-与后端协作契约) - 世界快照、字段归属、请求追踪和联调验收
-- [UNREAL_AI_NATIVE_WORKFLOW.md](UNREAL_AI_NATIVE_WORKFLOW.md) - UE 客户端的架构边界、AI-Native 开发规范与资产路线
-- [CLI.md](CLI.md) - 统一命令行控制、自动化与调试入口
-- [GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md) - Godot Web 3D 客户端前置技术验证计划
-- [GODOT_WORLD_IMPLEMENTATION.md](GODOT_WORLD_IMPLEMENTATION.md) - Godot 具身世界客户端、地图管线与后端模拟的完整实施方案
-- [ASSET_PIPELINE.md](ASSET_PIPELINE.md) - Blender 5.2、bpy、MMX 提示词与像素贴图资产管线
-- [BPY_AUTHORING_GUIDE.md](BPY_AUTHORING_GUIDE.md) - BPY 场景构建、上下文边界、GLB 导出与审查规范
-- [EVENTS_INCREMENTAL_QUERY.md](EVENTS_INCREMENTAL_QUERY.md) - 事件增量查询（✅ 已实现）
-- [roadmap.md](roadmap.md) - 跨端开发优先级和剩余验收条件
-- [AGENT_BACKEND_ABSTRACTION.md](AGENT_BACKEND_ABSTRACTION.md) - 居民认知接口、执行上下文与后端接入
-- [WORLD_RULE_SYSTEM.md](WORLD_RULE_SYSTEM.md) - 平台级世界宪法 / 规则系统 / 社会演化机制设计
-- [world_design/README.md](world_design/README.md) - world 设计专题目录，细化资产层、治理执行层与落地路线
-
-world design 当前状态：
-
-- 已落地最小闭环：bundle 资产加载、runtime package、facts、最小 rule evaluator、最小 governance executor / consequences、timeline 解释链、agent 轻量摘要
-- 已落地最小经济与治理运营接口：governance ledger、cases / restrictions API、agent economic summary API
-- 心智模型已有情绪与需求更新链。个人信念、前端完整治理与经济运营视图、社会演化仍待扩展
+Godot 实验已冻结，保留[技术验证](GODOT_3D_CLIENT_SPIKE.md)和[实施方案](GODOT_WORLD_IMPLEMENTATION.md)。
