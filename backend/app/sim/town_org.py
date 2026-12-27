@@ -44,6 +44,10 @@ async def _pay(ctx, source, target, amount, reason, record):
         raise RuntimeError("Incomplete settlement; roll back tick")
 
 
+def _mutual_contracts(ctx):
+    return (d for d in ctx.state["contracts"] if d["kind"] in ("loan", "cooperation"))
+
+
 def propose(ctx: TownTick, sponsor, partner, amount, due, *, org_id=None):
     _amount(amount)
     if sponsor == partner or not {sponsor, partner} <= ctx.residents.keys():
@@ -56,7 +60,7 @@ def propose(ctx: TownTick, sponsor, partner, amount, due, *, org_id=None):
         _find(members, sponsor)
         _find(members, partner)
     contracts = ctx.state["contracts"]
-    for row in contracts:
+    for row in _mutual_contracts(ctx):
         if row["to_id"] == partner and row["status"] in ("proposed", "active", "breached"):
             if (row["from_id"], row["amount"], row["due"]) == (sponsor, amount, due) and _group_id(
                 ctx, row
@@ -128,7 +132,7 @@ async def _perform(ctx, deal, payer, recipient, reason):
 
 
 async def respond(ctx: TownTick, contract_id, actor, accept):
-    deal = _find(ctx.state["contracts"], contract_id)
+    deal = _find(_mutual_contracts(ctx), contract_id)
     if actor != deal["to_id"] or type(accept) is not bool:
         raise ValueError("Only the partner can decide")
     if deal["status"] != "proposed":
@@ -149,7 +153,7 @@ async def respond(ctx: TownTick, contract_id, actor, accept):
 
 
 async def settle(ctx: TownTick, contract_id, actor):
-    deal = _find(ctx.state["contracts"], contract_id)
+    deal = _find(_mutual_contracts(ctx), contract_id)
     if deal["to_id"] != actor:
         raise ValueError("Only the partner can repay")
     if deal["status"] not in ("active", "breached"):
@@ -214,7 +218,7 @@ def leave(ctx: TownTick, org_id, actor):
         group["balance"]
         or any(
             _group_id(ctx, d) == org_id and d["status"] in ("active", "breached")
-            for d in ctx.state["contracts"]
+            for d in _mutual_contracts(ctx)
         )
     ):
         raise ValueError("Settle group funds before closing")
@@ -276,43 +280,115 @@ def _need(row):
     return max(row["spent"] - row["income"], row["arrears"])
 
 
+def _willing(ctx, person, other):
+    profile = next(a for a in ctx.agents if a.id == person).personality or {}
+    trust = ctx.world.relationship_contexts.get(person, {}).get(other, {}).get("trust", 0)
+    return trust >= 0 and profile.get("agreeableness", 0.5) + trust >= 0.5
+
+
+def _budget(ctx, person):
+    row = ctx.residents[person]
+    if row["arrears"]:
+        return 0
+    return max(0, min(row["cash"] - ctx.business["price"], row["income"] - row["spent"]))
+
+
+async def _review(ctx, busy):
+    groups = ctx.state["organizations"]
+    group = next((g for g in groups if g["members"]), None)
+    if group:
+        leader = group["members"][0]["id"]
+        for member in group["members"][1:]:
+            actor = member["id"]
+            if actor in busy:
+                continue
+            if not _willing(ctx, actor, leader) or not (
+                _need(ctx.residents[actor]) or _budget(ctx, actor)
+            ):
+                leave(ctx, group["id"], actor)
+                return
+    # A settled gap or an unchanged surplus does not justify another request.
+    reviewed = ctx.state.setdefault("mutual_review", {})
+    people = sorted(ctx.residents.keys() - busy)
+    donors = sorted((p for p in people if _budget(ctx, p) >= 2), key=lambda p: -_budget(ctx, p))
+    gaps = {p: _need(ctx.residents[p]) - reviewed.get(p, {}).get("gap", 0) for p in people}
+    applicants = sorted((p for p in people if gaps[p] > 0), key=lambda p: -gaps[p])
+    savers = [p for p in donors if _budget(ctx, p) > reviewed.get(p, {}).get("budget", 0)]
+    # Fund a single reserve per resident. A new loan can still proceed when it is full.
+    reserve = ctx.business["price"] * len(ctx.residents) - (group["balance"] if group else 0)
+    minutes = ctx.run.tick_minutes
+    due = ctx.tick + max(2, (30 + minutes - 1) // minutes)
+    for partners, sponsors, match in ((applicants, donors, False), (savers, savers, True)):
+        if match and reserve < 2:
+            continue
+        pair = next(
+            (
+                (a, b)
+                for a in sponsors
+                for b in partners
+                if a != b and (not group or _willing(ctx, a, leader)) and _willing(ctx, a, b)
+            ),
+            None,
+        )
+        if not pair:
+            continue
+        sponsor, partner = pair
+        group = group or found(ctx, sponsor)
+        key = group["id"]
+        join(ctx, key, sponsor)
+        for p in pair:
+            reviewed[p] = dict(gap=_need(ctx.residents[p]), budget=_budget(ctx, p))
+        if not _willing(ctx, partner, sponsor) or not _willing(
+            ctx, partner, group["members"][0]["id"]
+        ):
+            ctx.emit(
+                "town_organization",
+                actor=partner,
+                target=sponsor,
+                organization_id=key,
+                action="declined",
+            )
+            return
+        join(ctx, key, partner)
+        surplus = _budget(ctx, sponsor)
+        if match:
+            stake = min(
+                surplus // 2, _budget(ctx, partner) // 2, ctx.business["price"], reserve // 2
+            )
+            propose(ctx, sponsor, partner, stake, due, org_id=key)
+        else:
+            donation = max(0, min(surplus // 2, ctx.business["price"], reserve))
+            if donation:
+                await contribute(ctx, key, sponsor, donation)
+            propose(ctx, sponsor, partner, min(gaps[partner], surplus - donation), due)
+        return
+
+
 async def advance(ctx: TownTick):
-    """Residents volunteer from earned surplus and request help for a real cash-flow gap."""
+    """Review voluntary participation every six simulated hours. Always honor existing debts."""
     if ctx.state.get("mutual_tick", -1) >= ctx.tick:
         return
     ctx.state["mutual_tick"] = ctx.tick
-    contracts = ctx.state["contracts"]
-    groups = ctx.state["organizations"]
-    for loan in contracts:
-        borrower = loan["to_id"]
-        if loan["status"] == "proposed":
-            row = ctx.residents[borrower]
+    busy = set()
+    for deal in _mutual_contracts(ctx):
+        actor = deal["to_id"]
+        if deal["status"] == "proposed":
             accepts = (
-                _need(row) > 0
-                if loan["kind"] == "loan"
-                else row["income"] - row["spent"] >= loan["amount"] and not row["arrears"]
+                _need(ctx.residents[actor]) > 0
+                if deal["kind"] == "loan"
+                else _budget(ctx, actor) >= deal["amount"]
             )
-            await respond(ctx, loan["id"], borrower, accepts)
-        elif loan["status"] in ("active", "breached") and ctx.tick >= loan["due"]:
-            await settle(ctx, loan["id"], borrower)
-    if groups or contracts or not ctx.residents:
+            await respond(ctx, deal["id"], actor, accepts and _willing(ctx, actor, deal["from_id"]))
+            busy.update((actor, deal["from_id"]))
+        elif deal["status"] in ("active", "breached"):
+            if ctx.tick >= deal["due"]:
+                await settle(ctx, deal["id"], actor)
+            busy.add(actor)
+            if deal["status"] != "breached":
+                busy.add(deal["from_id"])
+    if "controlled_group" in ctx.state or ctx.tick < ctx.state.get("mutual_next", 0):
         return
-    people = sorted(ctx.residents)
-    lender = max(
-        people,
-        key=lambda a: (
-            ctx.residents[a]["income"] - ctx.residents[a]["spent"] - ctx.residents[a]["arrears"]
-        ),
-    )
-    borrower = max(people, key=lambda a: _need(ctx.residents[a]))
-    donor = ctx.residents[lender]
-    surplus = min(donor["cash"], donor["income"] - donor["spent"])
-    gap = _need(ctx.residents[borrower])
-    if lender == borrower or surplus < 2 or gap <= 0 or donor["arrears"]:
-        return
-    group = found(ctx, lender)
-    join(ctx, group["id"], borrower)
-    contribution = min(surplus // 2, ctx.business["price"])
-    await contribute(ctx, group["id"], lender, contribution)
-    term = (30 + ctx.run.tick_minutes - 1) // ctx.run.tick_minutes
-    propose(ctx, lender, borrower, min(gap, surplus - contribution), ctx.tick + max(2, term))
+    minutes = ctx.run.tick_minutes
+    await _review(ctx, busy)
+    if ctx.state["organizations"]:
+        ctx.state["mutual_next"] = ctx.tick + (360 + minutes - 1) // minutes
