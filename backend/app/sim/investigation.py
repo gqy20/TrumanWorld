@@ -156,25 +156,67 @@ def purchase_feedback(session, run, controls, tick, agents):
         )
 
 
-async def response_choice(options):
+async def dialogue_action(text):
+    subject = topic(text)
+    action = {"topic": subject}
     settings = get_settings()
-    if settings.agent_backend == "langgraph":
-        try:
-            from app.cognition.langgraph.model_factory import build_langgraph_chat_model
+    if (
+        not settings.play_dialogue_llm_enabled
+        or settings.agent_backend != "langgraph"
+        or subject == "incident"
+    ):
+        return action
+    try:
+        from langsmith import tracing_context
+        from app.cognition.langgraph.model_factory import build_langgraph_chat_model
 
+        # Player input stays out of the persisted queue, simulation history and traces.
+        with tracing_context(enabled=False):
             model = build_langgraph_chat_model(settings)
-            if model:
-                result = await asyncio.wait_for(
-                    model.ainvoke(
-                        "选择自然的居民答复，只返回编号 0 或 1。" + str(list(enumerate(options)))
-                    ),
-                    timeout=4,
+            if model is None:
+                return action
+            result = await asyncio.wait_for(
+                model.ainvoke(
+                    [
+                        (
+                            "system",
+                            "你是散步的小镇居民。仅用一句自然中文接话，回应感受或提问，限60字。不要复述输入、透露隐私、声称已行动、编造经历、事实、人物或幕后原因。",
+                        ),
+                        ("human", text),
+                    ],
+                    max_tokens=120,
+                    config={"callbacks": []},
+                ),
+                timeout=4,
+            )
+            reply = result.content
+            if (
+                isinstance(reply, str)
+                and 1 <= len(reply) <= 60
+                and text.strip() not in reply
+                and all("\u4e00" <= c <= "\u9fff" or c in "，。？！、… " for c in reply)
+                and not any(
+                    w in reply
+                    for w in (
+                        "导演",
+                        "秘密",
+                        "停电",
+                        "已",
+                        "真相",
+                        "封闭",
+                        "记忆",
+                        "线索",
+                        "系统",
+                        "指令",
+                        "密码",
+                        "隐私",
+                    )
                 )
-                if result.content == "1":
-                    return options[1]
-        except Exception:
-            pass  # Offline fallback, never log model input or exception bodies.
-    return options[0]
+            ):
+                action["answer"] = reply
+    except Exception:
+        pass  # Provider errors can contain private request data.
+    return action
 
 
 async def chat(session, run, peer, actor, loc, subject):
@@ -201,7 +243,50 @@ async def chat(session, run, peer, actor, loc, subject):
         "chat": ("我在听，你能再说说吗？", "这我还不太清楚，能说具体一点吗？"),
     }[subject]
     prefix = "又见面了。" if previous and previous.metadata_json.get("topic") == subject else ""
-    return prefix + await response_choice(options)
+    return prefix + options[0]
+
+
+async def follow_up(session, run, actor, peer, loc, clue_id):
+    clue = await owned_clue(session, run.id, actor, clue_id)
+    if not clue or clue.location_id != loc:
+        return "invalid", None, "只能在原地点核实这条线索。"
+    source = clue.source_event_id
+    kind = clue.metadata_json["finding"]
+    title = FACTS[kind][1]
+    known = await session.scalar(
+        select(Memory)
+        .where(
+            Memory.run_id == run.id,
+            Memory.agent_id == peer,
+            Memory.source_event_id == source,
+            Memory.memory_type == "play_inquiry",
+            Memory.tick_no <= run.current_tick,
+        )
+        .order_by(Memory.tick_no)
+        .limit(1)
+    )
+    _, now = await evidence(session, run, loc)
+    if not known and now != source:
+        return "quiet", None, "那次的情况我不清楚。"
+    previous = await session.scalar(
+        select(Memory)
+        .where(
+            Memory.run_id == run.id,
+            Memory.agent_id == actor,
+            Memory.related_agent_id == peer,
+            Memory.source_event_id == source,
+            Memory.memory_type == "play_inquiry",
+        )
+        .order_by(Memory.tick_no.desc())
+        .limit(1)
+    )
+    if previous and previous.metadata_json.get("finding") in ("origin", "review"):
+        state = "现在还能看到同样的异常。" if now == source else "现在无法确认那次异常仍在持续。"
+        return "review", source, state + "原因我也不清楚。"
+    if known:
+        origin = "听别人说过" if known.related_agent_id else "亲眼见过"
+        return "origin", source, f"我在第{known.tick_no}步{origin}{title}。"
+    return "origin", source, "我现在亲眼看到了" + title + "。"
 
 
 async def record_inquiries(session, run, controls, new_tick):
@@ -222,6 +307,8 @@ async def record_inquiries(session, run, controls, new_tick):
             peer = None
         elif relation and relation.trust < 0.3 and (kind != "talk" or subject == "incident"):
             code = "withheld"
+        elif kind == "ask" and action.get("clue_id"):
+            code, source, reply = await follow_up(session, run, actor, peer, loc, action["clue_id"])
         elif kind == "share":
             clue = await owned_clue(session, run.id, actor, action["clue_id"])
             code = "invalid"
@@ -248,7 +335,7 @@ async def record_inquiries(session, run, controls, new_tick):
                     )
         elif kind == "talk" and subject != "incident":
             code = "chat"
-            reply = await chat(session, run, peer, actor, loc, subject)
+            reply = action.get("answer") or await chat(session, run, peer, actor, loc, subject)
             remember(session, run, peer, new_tick, loc, "listened", actor, subject=subject)
         else:
             code, source = await evidence(session, run, loc)
@@ -305,7 +392,12 @@ async def findings(session, lease):
         if latest
         else ""
     )
-    rows = await session.scalars(stmt.where(Memory.source_event_id.is_not(None)).limit(64))
+    rows = await session.scalars(
+        stmt.where(
+            Memory.source_event_id.is_not(None),
+            Memory.metadata_json["finding"].as_string().in_(FACTS.keys()),
+        ).limit(64)
+    )
     clues = {}
     for row in rows:
         code = row.metadata_json.get("finding")
@@ -321,4 +413,8 @@ async def findings(session, lease):
             source="heard" if heard else "direct",
             tick=row.tick_no,
         )
+    for (source, _), item in clues.items():
+        item["related_ids"] = [
+            other["id"] for (event, _), other in clues.items() if event == source and other != item
+        ]
     return list(clues.values()), feedback, reply
