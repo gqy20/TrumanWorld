@@ -5,7 +5,8 @@ from sqlalchemy import select
 from app.protocol.simulation import build_director_event_type
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.context import get_run_world_effects
-from app.store.models import Agent, Event, Memory, Relationship
+from app.store.models import Agent, Event, Memory, Relationship, SimulationRun
+from app.sim.play import map_points, close_enough
 
 ACTIONS = {"investigate", "ask"}
 FACTS = {
@@ -29,14 +30,16 @@ def present(person, location):
 async def onsite(session, run_id, actor, peer=None):
     ids = [actor, peer] if peer else [actor]
     rows = await session.execute(
-        select(Agent.id, Agent.current_location_id, Agent.movement).where(
+        select(Agent.id, Agent.current_location_id, Agent.movement, Agent.status).where(
             Agent.run_id == run_id, Agent.id.in_(ids)
         )
     )
     people = {a.id: a for a in rows}
     location = people[actor].current_location_id if actor in people else None
     if peer != actor and all(present(people.get(key), location) for key in ids):
-        return location
+        _, coords = await map_points(session, await session.get(SimulationRun, run_id))
+        if close_enough(people[actor], coords, people.get(peer)):
+            return location
     return None
 
 

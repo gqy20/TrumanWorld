@@ -7,18 +7,19 @@ from typing import Literal, Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, FiniteFloat, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import require_demo_admin_access
 from app.api.errors import api_error
-from app.api.routes.run_world import resolve_subject_agent_id, _canonical_location_id
-from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
+from app.api.routes.run_world import resolve_subject_agent_id
+from app.sim.play import walk, map_points, close_enough, point, profile
+from app.infra.read_cache import invalidate_world_reads
 from app.sim.context import get_run_world_time
 from app.sim.movement import AgentMovementState
 from app.sim.world_map import build_authoritative_world_map, resolve_movement_position
-from app.sim.investigation import findings, onsite, present, ACTIONS
+from app.sim.investigation import findings, onsite, ACTIONS
 from app.api.routes.runs import get_required_run
 from app.api.routes.run_director import queue_director_event
 from app.api.schemas.simulation import DirectorEventRequest
@@ -73,6 +74,11 @@ class Action(Request):
         if (self.action == "move") != (self.location_id is not None):
             raise ValueError("Only move requires a location")
         return self
+
+
+class Position(Request):
+    tick: int = Field(ge=0)
+    position_meters: list[FiniteFloat] = Field(min_length=3, max_length=3)
 
 
 class Intervention(Request):
@@ -143,35 +149,19 @@ async def create(run_id: UUID, body: Grant, session: Session):
 async def view(session: Session, lease: Lease):
     run = await session.get(SimulationRun, lease.run_id, populate_existing=True)
     tick = run.current_tick
-    places = list(
-        await session.scalars(
-            select(Location).where(Location.run_id == lease.run_id).order_by(Location.id)
-        )
-    )
-    manifest = load_world_map_manifest_for_scenario(run.scenario_type)
-    anchors = {p.id: p.position for p in manifest.locations} if manifest else {}
-    coords = {
-        p.id: anchors.get(_canonical_location_id(p.id, run.id), (float(p.x), 0.0, float(p.y)))
-        for p in places
-    }
-    people = await session.execute(
-        select(Agent.id, Agent.name, Agent.current_location_id, Agent.movement)
-        .where(Agent.run_id == lease.run_id)
-        .order_by(Agent.id)
+    places, coords = await map_points(session, run)
+    people = await session.scalars(
+        select(Agent).where(Agent.run_id == lease.run_id).order_by(Agent.id)
     )
     by_id = {a.id: a for a in people}
     own = by_id.get(lease.agent_id)
     agents = []
     for person in by_id.values():
-        if (
-            lease.agent_id
-            and person != own
-            and not (own and not own.movement and present(person, own.current_location_id))
-        ):
+        if lease.agent_id and person != own and not (own and close_enough(own, coords, person)):
             continue
         row = dict(id=person.id, name=person.name, location_id=person.current_location_id)
         if person == own:
-            position = coords.get(person.current_location_id)
+            position = point(person, coords)
             movement = AgentMovementState.from_dict(person.movement)
             if movement:
                 topology = build_authoritative_world_map(
@@ -194,10 +184,31 @@ async def view(session: Session, lease: Lease):
         agents=agents,
         clues=clues,
         feedback=feedback,
+        profile=await profile(session, run, own) if own else None,
+        reply="",
+        nearby_ids=[p["id"] for p in agents if own and p["id"] != own.id],
+        can_investigate=bool(own and close_enough(own, coords)),
         locations=[
             dict(id=p.id, name=p.name, x=p.x, y=p.y, position_meters=coords[p.id]) for p in places
         ],
     )
+
+
+@router.post("/position", dependencies=[Depends(locked)])
+async def position(body: Position, session: Session, lease: Lease):
+    if not lease.agent_id:
+        raise error("ROLE_FORBIDDEN", 403)
+    run = await session.get(SimulationRun, lease.run_id, populate_existing=True)
+    if body.tick != run.current_tick:
+        raise error("POSITION_CONFLICT", 409)
+    person = await session.get(Agent, lease.agent_id, populate_existing=True)
+    _, coords = await map_points(session, run)
+    result = walk(person, coords, body.position_meters)
+    if result is None:
+        raise error("POSITION_CONFLICT", 409)
+    await session.commit()
+    invalidate_world_reads(lease.run_id)
+    return {"position_meters": result}
 
 
 @router.post("/heartbeat", dependencies=[Depends(locked)])

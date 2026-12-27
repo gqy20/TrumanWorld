@@ -92,6 +92,10 @@ async def test_scoped_view_exclusive_takeover_and_director(client, protected, ex
             "pending",
             "clues",
             "feedback",
+            "profile",
+            "reply",
+            "nearby_ids",
+            "can_investigate",
         }
         assert all(
             set(a)

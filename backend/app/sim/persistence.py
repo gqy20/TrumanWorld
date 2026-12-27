@@ -114,6 +114,10 @@ class PersistenceManager:
         for agent in agents:
             state = world.get_agent(agent.id)
             if state is not None:
+                if (
+                    state.movement or agent.current_location_id != state.location_id
+                ) and "play_position" in (agent.status or {}):
+                    agent.status = {k: v for k, v in agent.status.items() if k != "play_position"}
                 agent.current_location_id = state.location_id
                 agent.movement = state.movement.to_dict() if state.movement else {}
                 agent.activity = (
