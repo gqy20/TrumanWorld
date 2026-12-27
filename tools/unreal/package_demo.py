@@ -121,8 +121,8 @@ def run_game(opts, root, exe, user, run, password):
         exe,
         ENTRY,
         "-windowed",
-        "-ResX=1920",
-        "-ResY=1080",
+        "-ResX=1600" if opts.record else "-ResX=1920",
+        "-ResY=900" if opts.record else "-ResY=1080",
         "-stdout",
         "-FullStdOutLogOutput",
         "-UTF8Output",
@@ -141,7 +141,18 @@ def run_game(opts, root, exe, user, run, password):
     if opts.story:
         args.extend(["-TWDemo", f"-TWDemoSeconds={opts.story}", "-TWDemoExit"])
     bridge = None
-    if opts.run_id:
+    if opts.record:
+        from recording import output_check
+        output_check(opts.record)
+        args.extend(["-TWFilm","-ExecCmds=t.MaxFPS 30"])
+    if opts.archive_frames:
+        from recording import ArchivePlayback
+        models,cast=read(root/"bridge.json")
+        bridge=ArchivePlayback(run,opts.archive_frames,[read(snapshot.MAP),models,cast,None],ue.event)
+        bridge.poll()
+        args.append("-TWLive")
+        markers=["TW_LIVE_APPLIED","TW_LIVE_DONE"]
+    elif opts.run_id:
         models, cast = read(root / "bridge.json")
         bridge = Live(
             opts.api,
@@ -203,19 +214,22 @@ def run_game(opts, root, exe, user, run, password):
                 "TW_CUP state=returned",
             ]
         )
-    smoke = opts.capture or opts.duration or opts.verify_story
+    smoke = opts.capture or opts.duration or opts.verify_story or opts.record
     if smoke:
         args.extend(["-RenderOffscreen", "-unattended", "-nosound"])
     result = ue.execute(
         "packaged",
         args,
         markers,
-        timeout=opts.duration + (opts.story or 0) + 180 if smoke else None,
+        timeout=(len(bridge.files)*8+180 if opts.archive_frames else opts.duration+(opts.story or 0)+180) if smoke else None,
         cwd=root / "TrumanWorldUE",
         live=bridge,
         context={"simulation_run_id": bridge.run} if bridge else None,
     )
-    if opts.capture or opts.duration:
+    if opts.record:
+        from recording import encode
+        result["recording"]=encode(run,opts.record,getattr(bridge,"chapters",[]))
+    if opts.capture or opts.duration or opts.archive_frames:
         ue.check_png(run / ("Live.png" if bridge else "Snapshot.png"))
     return result
 
@@ -230,6 +244,8 @@ def parse_args(args=None):
     mode = game.add_mutually_exclusive_group()
     mode.add_argument("--scene", type=Path)
     mode.add_argument("--run-id")
+    mode.add_argument("--archive-frames",type=Path,help="Replay town_replay frames through UE with no network")
+    game.add_argument("--record",type=Path,help="Record UE viewport and director UI to a new MP4")
     game.add_argument("--api", default="http://127.0.0.1:18080/api")
     game.add_argument("--hour", type=float)
     game.add_argument(
@@ -270,6 +286,10 @@ def parse_args(args=None):
     opts = parser.parse_args(args)
     if opts.action != "launch":
         return opts
+    if opts.archive_frames and (not opts.record or opts.duration or opts.capture or opts.story or opts.allow_control):
+        parser.error("--archive-frames requires --record and is read-only")
+    if opts.record and not (opts.archive_frames or (opts.run_id and opts.duration)):
+        parser.error("--record requires --archive-frames or a timed Live run")
     if opts.society:
         opts.director = True
     if opts.allow_control and not (opts.run_id and opts.director and local_api(opts.api)):

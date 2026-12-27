@@ -513,7 +513,7 @@ void UResidentMotion::Express(float Delta, bool Moving)
 
     // Drink and phone already contain a right-hand grasp. Only add small pressure changes.
     float Both = .05f;
-    if (!Moving && Action == TEXT("carry"))
+    if (Action == TEXT("carry") && (!Moving || UseUpper))
         Both = .52f;
     else if (!Moving && Action == TEXT("read"))
         Both = .23f;
@@ -555,7 +555,8 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
     }
     if (Upper)
     {
-        const bool Active = UseUpper && Seated && Seat >= .99f && !Moving;
+        const bool Active = UseUpper && ((Seated && Seat >= .99f && !Moving) ||
+            (Action == TEXT("carry") && Moving && Seat <= .01f));
         UpperWeight = FMath::FInterpConstantTo(UpperWeight, Active ? 1.f : 0.f, Delta, 5.f);
         UpperTime = FMath::Fmod(UpperTime + Delta, Upper->GetPlayLength());
         if (!UseUpper && UpperWeight <= 0)

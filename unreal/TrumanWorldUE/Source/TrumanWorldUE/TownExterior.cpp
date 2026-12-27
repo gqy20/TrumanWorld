@@ -333,7 +333,8 @@ bool FTownExterior::Load(const TSharedPtr<FJsonObject> &Scene)
     for (const auto &Pair : (*Paths)->Values)
     {
         const FString Key(Pair.Key);
-        if (!Key.StartsWith(TEXT("A")) && !Key.StartsWith(TEXT("B")) && !Key.StartsWith(TEXT("G")))
+        if (!Key.StartsWith(TEXT("A")) && !Key.StartsWith(TEXT("B")) && !Key.StartsWith(TEXT("G")) &&
+            Key != TEXT("chair"))
             continue;
         FString Path;
         if (!Pair.Value->TryGetString(Path) || !Path.StartsWith(TEXT("/Game/Generated/Automation/LOD/Classic_"))

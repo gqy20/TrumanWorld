@@ -50,6 +50,7 @@ def seed_town(run, agents, locations):
                 closing_hour=24,
             )
         )
+    shop["meal_sales"] = 0
     jobs = []
     for worker in agents:
         for employer in businesses:
@@ -199,14 +200,17 @@ class TownTick:
                 LedgerEntry.run_id == self.run.id, LedgerEntry.tick_no == self.tick
             )
         )
+        paid = 0
         for row in entries:
             if row.reason == "work_income":
                 self.residents[row.to_account.removeprefix("agent:")]["income"] += row.amount_cents
             elif row.reason == "living_cost":
+                paid += min(self.world.tick_minutes, row.amount_cents)
                 self.residents[row.from_account.removeprefix("agent:")]["spent"] += row.amount_cents
             elif row.reason == "cafe_purchase":
                 self.residents[row.ref_id]["spent"] += row.amount_cents
         await self.refresh_cash()
+        return paid
 
     async def refresh_cash(self):
         for row in await self.session.scalars(

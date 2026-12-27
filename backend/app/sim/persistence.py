@@ -160,7 +160,8 @@ class PersistenceManager:
                 self.session, run_id, persisted, world.locations, blocked=blocked
             )
             if ctx:
-                await ctx.refresh_residents()
+                paid = await ctx.refresh_residents()
+                await town_business.settle_meals(ctx, paid)
                 town_deliberation.apply(ctx, new_tick - result.tick_delta)
                 await town_civic.advance(ctx)
                 await town_org.advance(ctx)

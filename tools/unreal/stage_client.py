@@ -99,6 +99,7 @@ def stage_client(root):
     for name in (
         "client",
         "package_demo",
+        "recording",
         "device_check",
         "director_benchmark",
         "ue",

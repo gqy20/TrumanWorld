@@ -1041,6 +1041,7 @@ class TownBusiness(BaseModel):
     lost: int = 0
     wait_minutes: int = 0
     outdoor_sales: int = 0
+    meal_sales: int = 0
     id: str
     name: str
     location_id: str

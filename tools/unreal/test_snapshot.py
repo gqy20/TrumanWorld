@@ -46,6 +46,20 @@ class SnapshotTest(unittest.TestCase):
         self.assertTrue(worker["seated"])
         self.assertEqual(worker["resource_id"], "project:terrace:0")
 
+    def test_second_site_moves_worker_and_seats_with_the_asset(self):
+        from snapshot import outdoor_actions
+        row=dict(id="a",kind="agent",paused=False,current_location_id="cafe",
+                 clips={"carry":"crate","sit":"chair"},action="idle")
+        project=dict(id="terrace",location_id="cafe",site=1,status="building",worker_id="a",users=[])
+        scene=dict(items=[row],town_society=dict(projects=[project]))
+        outdoor_actions(scene)
+        self.assertEqual(row["position"],[690,175,3])
+        self.assertEqual(row["clip"],"crate")
+        row["resource_id"]=""
+        project.update(status="active",users=["a"])
+        outdoor_actions(scene)
+        self.assertEqual(row["position"],[825,92,-29])
+
     def test_project_drops_untrusted_asset_paths_and_foreign_residents(self):
         a = self.source["agents"][0]["id"]
         site = self.source["locations"][0]["id"]

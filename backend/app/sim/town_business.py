@@ -40,6 +40,45 @@ async def advance(ctx):
         resident["arrears"] = sum(b["wage_debts"].get(owner, 0) for b in businesses)
 
 
+async def settle_meals(ctx, paid):
+    """Clear the staffed shift's meal share from living expenses already collected."""
+    shop = ctx.business
+    if shop.pop("meal_shift", None) != ctx.tick or not paid:
+        return
+    gross, shop["meal_fraction"] = divmod(paid * 2 + shop.get("meal_fraction", 0), 5)
+    if not gross:
+        return
+    supplies = (shop["meal_sales"] % 5 + gross) // 5
+    account = "business:" + shop["id"]
+    service = EconomicStateService(ctx.session)
+    for source, target, amount, reason in (
+        (SYSTEM_EXTERNAL_ACCOUNT, account, gross, "meal_service"),
+        (account, SYSTEM_EXTERNAL_ACCOUNT, supplies, "meal_supplies"),
+    ):
+        if amount:
+            await service.transfer_funds(
+                run_id=ctx.run.id,
+                tick_no=ctx.tick,
+                from_account=source,
+                to_account=target,
+                amount_cents=amount,
+                reason=reason,
+                ref_type="business",
+                ref_id=shop["id"],
+            )
+    shop["meal_sales"] += gross
+    shop["sales"] += gross
+    shop["costs"] += supplies
+    shop["balance"] += gross - supplies
+    ctx.emit(
+        "town_business",
+        location=shop["location_id"],
+        business_id=shop["id"],
+        action="meal_service",
+        amount=gross,
+    )
+
+
 async def _settle(ctx, shop):
     cafe = shop is ctx.business
     if shop.get("last_business_tick", -1) >= ctx.tick:
@@ -183,6 +222,8 @@ async def _settle(ctx, shop):
             and next_visit.get(a.id, 0) <= ctx.tick
         }
         open_now = workers and not cafe_closed(ctx.world, location)
+        if open_now and "meal_sales" in shop:
+            shop["meal_shift"] = ctx.tick
         queue = waiting + sorted(present - set(waiting)) if open_now else waiting
         shop["waiting"] = []
         for owner in queue:

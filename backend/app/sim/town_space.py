@@ -273,7 +273,10 @@ def present(ctx, place):
 def discover(ctx):
     existing = {p["id"] for p in ctx.state["projects"]}
     cafe = ctx.business["location_id"]
-    if "terrace" not in existing and ctx.business["sales"] >= 300:
+    if (
+        "terrace" not in existing
+        and ctx.business["sales"] - ctx.business.get("meal_sales", 0) >= 300
+    ):
         staff = [k for k in present(ctx, cafe) if ctx.world.agents[k].workplace_id == cafe]
         if staff:
             propose(ctx, "terrace", cafe, staff[0])

@@ -98,6 +98,7 @@ for (int32 I = 0; I < UE_ARRAY_COUNT(Tabs); ++I)
 Box(L + 6, Top + 91, 384, 326, Paper);
 if (Tab == 0)
 {
+    bool HasTraffic = false;
     if (Item)
     {
         Box(L + 14, Top + 99, 368, 106, Teal);
@@ -127,6 +128,14 @@ if (Tab == 0)
             Text(L + 14 + I * 92, Top + 210, 92, 23, Office && I == 0 ? TEXT("服务收入") : Captions[I], Teal, 10, true);
             Text(L + 14 + I * 92, Top + 233, 92, 29, Money(Item, Keys[I]), Ink, 11, true);
         }
+        HasTraffic = !Office && Item->HasField(TEXT("visitors"));
+        if (HasTraffic)
+        {
+            Text(L+24, Top+262, 350, 24, TEXT("到店  ")+Number(Item,TEXT("visitors"))+
+                TEXT("      接待  ")+Number(Item,TEXT("served"))+TEXT("      流失  ")+Number(Item,TEXT("lost")), Ink, 11);
+            Text(L+24, Top+286, 350, 24, TEXT("累计等候  ")+Number(Item,TEXT("wait_minutes"))+
+                TEXT(" 分钟      外摆销售额  ")+Money(Item,TEXT("outdoor_sales")), Teal, 10);
+        }
     }
     else
         Text(L + 18, Top + 148, 360, 52, Empty[Tab], Teal, 12, true);
@@ -139,23 +148,25 @@ if (Tab == 0)
             Account = Record(Residents, I);
             break;
         }
-    Box(L + 14, Top + 268, 368, 140, White);
-    Text(L + 26, Top + 275, 126, 32, TEXT("居民收支"), Ink, 12);
+    const float AccountTop = Top + (HasTraffic ? 316 : 268);
+    Box(L + 14, AccountTop, 368, Top + 408 - AccountTop, White);
+    Text(L + 26, AccountTop + 6, 126, 28, TEXT("居民收支"), Ink, 12);
     if (!FocusId.IsEmpty())
-        Person(L + 262, Top + 278, 108, FocusId);
+        Person(L + 262, AccountTop + 7, 108, FocusId);
     if (Account)
     {
         static const TCHAR *Captions[] = {TEXT("现金"), TEXT("收入"), TEXT("支出"), TEXT("待领工资")};
         static const TCHAR *Keys[] = {TEXT("cash"), TEXT("income"), TEXT("spent"), TEXT("arrears")};
         for (int32 I = 0; I < 4; ++I)
         {
-            const float Left = L + 26 + (I % 2) * 177, Row = Top + 316 + (I / 2) * 41;
-            Text(Left, Row, 64, 32, Captions[I], Teal, 10);
-            Text(Left + 65, Row, 104, 32, Money(Account, Keys[I]), Ink, 11);
+            const float Left = L + 14 + I * 92;
+            const float Row = AccountTop + (HasTraffic ? 37 : 55);
+            Text(Left, Row, 92, 22, Captions[I], Teal, 10, true);
+            Text(Left, Row + 22, 92, 26, Money(Account, Keys[I]), Ink, 11, true);
         }
     }
     else
-        Text(L + 24, Top + 320, 348, 55, FocusId.IsEmpty() ? TEXT("请选择居民") : TEXT("该居民暂无收支记录"), Teal, 11, true);
+        Text(L + 24, AccountTop + 37, 348, 48, FocusId.IsEmpty() ? TEXT("请选择居民") : TEXT("该居民暂无收支记录"), Teal, 11, true);
 }
 else if (!Item)
     Text(L + 18, Top + 219, 360, 52, Empty[Tab], Teal, 12, true);
@@ -174,21 +185,33 @@ else if (Tab == 4)
     Trace(Item,Top+105);
     Text(L+25,Top+137,337,30,Field(Item,TEXT("rights")) + TEXT("    /    ") +
         DisplayName(Field(Item,TEXT("proposer_id"))),Muted,10);
-    Text(L+24,Top+179,350,30,Field(Item,TEXT("reason")),Ink,11);
-    Text(L+24,Top+208,350,29,TEXT("预算  ")+Money(Item,TEXT("cost"))+
+    Text(L+24,Top+178,350,24,Field(Item,TEXT("reason")),Ink,11);
+    const FString Decision = Field(Item,TEXT("decision"));
+    if (!Decision.IsEmpty())
+    {
+        const bool ModelAdvice = Field(Item,TEXT("source")) == TEXT("llm");
+        Box(L+22,Top+204,68,22,ModelAdvice ? Mint : White,true);
+        Text(L+22,Top+204,68,22,ModelAdvice ? TEXT("模型建议") : TEXT("规则建议"),Ink,10,true);
+        Text(L+98,Top+203,277,24,Decision,Teal,10);
+    }
+    Text(L+24,Top+230,350,22,TEXT("预算  ")+Money(Item,TEXT("cost"))+
         TEXT("     已付  ")+Money(Item,TEXT("paid"))+TEXT("     人工  ")+Money(Item,TEXT("labor")),Teal,10);
-    Text(L+24,Top+238,350,29,Number(Item,TEXT("width"))+TEXT(" × ")+Number(Item,TEXT("depth"))+
+    Text(L+24,Top+252,350,22,Number(Item,TEXT("width"))+TEXT(" × ")+Number(Item,TEXT("depth"))+
         TEXT(" cm     剩余通道  ")+Number(Item,TEXT("clearance"))+TEXT(" cm"),Teal,10);
-    Text(L+24,Top+268,350,29,Id == TEXT("yard") ? FString(TEXT("私人庭院    无需公共表决")) :
+    int32 SiteIndex;
+    if (Item->TryGetNumberField(TEXT("site"), SiteIndex) && (SiteIndex == 0 || SiteIndex == 1))
+        Text(L+24,Top+274,350,22,FString(SiteIndex == 1 ? TEXT("候选地 B") : TEXT("候选地 A"))+
+            TEXT("      投诉  ")+Number(Item,TEXT("complaints"))+TEXT("      迁移  ")+Number(Item,TEXT("moves")),Ink,10);
+    Text(L+24,Top+296,350,22,Id == TEXT("yard") ? FString(TEXT("私人庭院    无需公共表决")) :
         TEXT("赞成  ")+Number(Item,TEXT("support"))+TEXT("      反对  ")+Number(Item,TEXT("oppose"))+
         TEXT("      弃权  ")+Number(Item,TEXT("abstain")),Ink,11);
     const FString Worker = Field(Item,TEXT("worker_id"));
-    Text(L+24,Top+299,350,29,TEXT("施工  ")+(Worker.IsEmpty()?FString(TEXT("待定")):DisplayName(Worker))+
+    Text(L+24,Top+318,350,22,TEXT("施工  ")+(Worker.IsEmpty()?FString(TEXT("待定")):DisplayName(Worker))+
         TEXT("    座位  ")+Number(Item,TEXT("seats"))+TEXT("    使用  ")+Number(Item,TEXT("visits"))+TEXT(" 人次"),Teal,10);
     const int32 ViewLayer = Town->SelectedLot == Id ? Town->LotLayer : 0;
     static const TCHAR* Notes[] = {TEXT("现场   ·   实际布置"),TEXT("黄色边界   ·   三处可用地块"),
         TEXT("方案预览   ·   不改变实际通行"),TEXT("白线   ·   保留通道一侧")};
-    Text(L+24,Top+331,350,28,Notes[ViewLayer],Teal,10);
+    Text(L+24,Top+341,350,22,Notes[ViewLayer],Teal,10);
     static const TCHAR* Modes[] = {TEXT("看现场"), TEXT("地块"), TEXT("预览"), TEXT("通行")};
     for (int I=0; I<4; ++I)
         Button(L+16+92*I,Top+369,86,33,Modes[I],EAction::LotView,ViewLayer==I,I,Id);

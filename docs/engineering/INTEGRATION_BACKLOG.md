@@ -40,4 +40,6 @@ F1–F7 的检查点、社交评分和参数审核是后端离线能力。接口
 
 INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录含位置与占地（UE 厘米）、预算与实付（分，人工已含在实付内）、立场、施工人、使用者及更新时间。ID 对应 UE 预先标定的资源和接触点，客户端不加载提案传入的模型路径。具体字段见[快照协议](../../contracts/world/snapshot.schema.json)。项目事件按 `project_id` 追踪。
 
+`site` 的 0 和 1 对应候选地 A 和 B。`complaints`、`moves` 分别累计投诉和移位。`decision`、`source` 记录建议和来源。企业 `visitors`、`served`、`lost` 统计来客、成交和流失，`wait_minutes` 累计等待分钟。`sales` 已含 `outdoor_sales` 和 `meal_sales`。旧快照缺字段时保持可读。
+
 公开事件为 `town_business`、`town_issue`、`town_contract`、`town_organization` 和 `town_project`。同一运行重发不重复记账或执行决议。按公开事件 ID 去重，使用 payload.issue_id、contract_id、organization_id 或 business_id 追踪。UE 不从气泡推断交易。经营成本与工资分列，成本不含工资。

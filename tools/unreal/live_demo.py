@@ -42,7 +42,7 @@ def verify_reconnect(trace):
 
 async def run(
     folder, duration, check_reconnect=False, backend_root=ROOT / "backend", check_workbench=False,
-    society=None,
+    society=None, record=None,
 ):
     backend_root = backend_root.resolve()
     if not (backend_root / "app/main.py").is_file():
@@ -123,6 +123,7 @@ async def run(
                 "launch",
                 "--director",
                 *(["--society", society] if society else []),
+                *(["--record", str(record)] if record else []),
                 "--api",
                 api,
                 "--run-id",
@@ -176,7 +177,12 @@ if __name__ == "__main__":
         "--verify-controls", action="store_true",
         help="Verify closure, pause, cancellation, one tick, 2x resume and timeline in a fresh demo",
     )
+    parser.add_argument(
+        "--record", type=Path, help="New MP4 path for timed UE viewport recording"
+    )
     args = parser.parse_args()
+    if args.record and args.duration <= 0:
+        parser.error("--record requires --duration")
     if args.verify_controls and (args.duration < 35 or args.verify_reconnect):
         parser.error("--verify-controls needs at least 35 seconds without fault injection")
     if args.verify_workbench and args.duration < 15:
@@ -195,6 +201,6 @@ if __name__ == "__main__":
                 args.verify_reconnect,
                 args.backend_root,
                 2 if args.verify_controls else int(args.verify_workbench),
-                args.society,
+                args.society, args.record,
             )
         )

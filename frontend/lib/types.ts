@@ -223,6 +223,11 @@ export type TownSociety = {
     status: string;
     reason: string;
     rights: string;
+    site?: number;
+    complaints?: number;
+    moves?: number;
+    decision?: string;
+    source?: string;
     x: number;
     y: number;
     width: number;
@@ -256,6 +261,12 @@ export type TownSociety = {
     price: number;
     stock: number;
     sales: number;
+    visitors?: number;
+    served?: number;
+    lost?: number;
+    wait_minutes?: number;
+    outdoor_sales?: number;
+    meal_sales?: number;
     costs: number;
     wages: number;
     arrears: number;

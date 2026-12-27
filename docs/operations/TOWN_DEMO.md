@@ -226,6 +226,17 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 
 双击 `dist/UE-Demo/Windows/Launch.cmd` 打开图形启动器，可选离线演示、自由导演或 Live。Live 填写后端 API 根地址（默认 `http://127.0.0.1:18080/api`）和已有运行 UUID，连接参数不落盘。发行目录内有独立 Python、Tk、只读地图与桥接脚本，目标电脑无需安装开发环境。启动器可打开本机运行日志目录。
 
+## 录制导演画面
+
+Win64 包构建后，准备好 PATH 中的 ffmpeg。使用新的输出文件名。回放依次读取同一次运行的编号快照，经过 UE Live 桥，不调用模型。Live 命令启动独立的本地启发式运行。
+
+```powershell
+uv run --project backend --frozen python tools/unreal/package_demo.py launch --archive-frames tmp/space-run --record tmp/space.mp4 --society projects
+uv run --project backend --frozen python tools/unreal/live_demo.py --duration 145 --record tmp/live.mp4 --society business
+```
+
+只录 UE 画面与界面，无声音。MP4 按实际采集时间编码，24 fps 输出会重复帧。旁边的 `.timeline.json` 记录帧数、采集时长和最大间隔，按步索引时间，归档回放另有项目变化。原始 PNG 在启动时打印的运行目录中。
+
 ## 小镇社会
 
 在仓库根启动本机六人 Live。默认进入经营页，关闭窗口即清理本轮临时数据库。
@@ -234,7 +245,7 @@ Invoke-TownTool tools/unreal/package_demo.py launch --story 60 --verify-story
 uv run --project backend --frozen python tools/unreal/live_demo.py --society business
 ```
 
-已有 Live 运行可在 `package_demo.py launch` 加 `--society business`、`issues`、`contracts` 或 `organizations`。该选项打开导演面板，不授予写权限。旧存档和未提供社会数据的离线样例没有“小镇社会”入口。
+已有 Live 运行可在 `package_demo.py launch` 加 `--society business`、`issues`、`contracts`、`organizations` 或 `projects`。该选项打开导演面板，不授予写权限。旧存档和未提供社会数据的离线样例没有“小镇社会”入口。
 
 | 操作 | 观察内容 |
 |---|---|

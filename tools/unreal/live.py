@@ -184,6 +184,8 @@ def live_actions(scene, data, characters, events):
 
 SOCIETY_EVENTS = {
     "town_business": ("经营动态", {
+        "meal_service": "配餐结算",
+        "outdoor_sale": "外摆成交", "lost": "未能成交",
         "reserve": "订单预付", "refund": "订单退款", "sale": "售出咖啡",
         "wage": "发放工资", "arrears": "工资待付", "operating_cost": "经营支出",
         "restock": "采购原料", "price_change": "调整售价", "office_service": "办公服务收入",
@@ -198,6 +200,7 @@ SOCIETY_EVENTS = {
         "renewed": "雇佣续约",
     }),
     "town_project": ("空间改造", {
+        "complaint": "居民投诉", "moved": "迁移设施", "retained": "复议保留",
         "proposed": "提出改造", "revised": "缩减占地", "approved": "批准改造",
         "building": "采购施工", "active": "设施启用", "stored": "收起外摆",
         "removed": "拆除设施", "rejected": "撤销计划",

@@ -277,6 +277,49 @@ bool ASandboxGameMode::ReadScene(const FString &RelativePath, TSharedPtr<FJsonOb
     return true;
 }
 
+// Only the two surveyed positions can move geometry, including in offline replays.
+static FVector ProjectSite(const FString& Id, const FVector& Origin, const FJsonObject& Project)
+{
+    double Site, X, Y;
+    if (!Project.TryGetNumberField(TEXT("site"), Site) || Site != 1 ||
+        !Project.TryGetNumberField(TEXT("x"), X) || !Project.TryGetNumberField(TEXT("y"), Y))
+        return Origin;
+    const FVector Candidate = Origin + (Id == TEXT("square") ? FVector(0,-100,0) : FVector(100,0,0));
+    return Candidate.X == X && Candidate.Y == Y ? Candidate : Origin;
+}
+
+void ASandboxGameMode::BindDelivery(const FString& Id, ASkeletalMeshActor* Avatar)
+{
+    auto* Body = Avatar->GetSkeletalMeshComponent();
+    for (auto& Pair : Lots)
+    {
+        auto& Lot = Pair.Value;
+        if (Lot.Worker != Id || !Lot.Delivery.IsValid() || Lot.Hands.Get() == Body)
+            continue;
+        if (Lot.Hands.IsValid())
+            Lot.Hands->UnregisterOnBoneTransformsFinalizedDelegate(Lot.HandUpdate);
+        Lot.Hands = Body;
+        const FBox Box = CastChecked<AStaticMeshActor>(Lot.Delivery.Get())->GetStaticMeshComponent()
+            ->GetStaticMesh()->GetBoundingBox();
+        const FVector Grip = Box.GetCenter() * Lot.Delivery->GetActorScale3D();
+        // Sample both wrists after the walk/carry blend. Keep the load upright instead of copying wrist roll.
+        Lot.HandUpdate = Body->RegisterOnBoneTransformsFinalizedDelegate(
+            FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateWeakLambda(this,
+                [Hands = Lot.Hands, Prop = Lot.Delivery, Grip]() {
+                    if (!Hands.IsValid() || !Prop.IsValid())
+                        return;
+                    const FVector Forward = Hands->GetRightVector();
+                    const FVector Mid = Hands->DoesSocketExist(TEXT("hand_l")) && Hands->DoesSocketExist(TEXT("hand_r"))
+                        ? (Hands->GetSocketLocation(TEXT("hand_l")) + Hands->GetSocketLocation(TEXT("hand_r"))) * .5
+                        : Hands->GetComponentLocation() + Forward * 36 + FVector(0,0,97);
+                    const FRotator Turn(0, Forward.Rotation().Yaw, 0);
+                    Prop->SetActorLocationAndRotation(Mid + Forward * 8 - Turn.RotateVector(Grip), Turn);
+                }));
+        Lot.Delivery->SetActorHiddenInGame(SelectedLot == Pair.Key && LotLayer == 2);
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_FURNITURE_CARRY id=%s project_id=%s"), *Id, *Pair.Key);
+    }
+}
+
 void ASandboxGameMode::ShowLotLayer(const FString& Key, int32 Layer)
 {
     SelectedLot = Key;
@@ -286,6 +329,8 @@ void ASandboxGameMode::ShowLotLayer(const FString& Key, int32 Layer)
         auto& Lot = Pair.Value;
         const bool Selected = Key == Pair.Key;
         const bool Preview = Selected && Layer == 2 && !Lot.Phase.IsEmpty();
+        if (Lot.Delivery.IsValid())
+            Lot.Delivery->SetActorHiddenInGame(Preview || !Lot.Hands.IsValid());
         for (auto& Prop : Lot.Furniture)
             if (Prop.IsValid())
                 Prop->SetActorHiddenInGame(!Preview && Lot.Phase != TEXT("active"));
@@ -313,7 +358,8 @@ bool ASandboxGameMode::UpdateLots(const TSharedPtr<FJsonObject>& Scene)
     for (auto& Pair : Lots)
     {
         auto& Lot = Pair.Value;
-        FString Phase;
+        FString Phase, Worker;
+        FVector Center = Lot.Origin;
         if (Records)
             for (const auto& Value : *Records)
             {
@@ -322,12 +368,34 @@ bool ASandboxGameMode::UpdateLots(const TSharedPtr<FJsonObject>& Scene)
                 if (Value->TryGetObject(Row) && (*Row)->TryGetStringField(TEXT("id"), Id) && Id == Pair.Key)
                 {
                     (*Row)->TryGetStringField(TEXT("status"), Phase);
+                    Center = ProjectSite(Pair.Key, Lot.Origin, **Row);
+                    if (Phase == TEXT("building"))
+                        (*Row)->TryGetStringField(TEXT("worker_id"), Worker);
                     break;
                 }
             }
+        if (Lot.Worker != Worker || !Lot.Hands.IsValid())
+        {
+            if (Lot.Hands.IsValid())
+                Lot.Hands->UnregisterOnBoneTransformsFinalizedDelegate(Lot.HandUpdate);
+            Lot.Hands.Reset();
+            Lot.Worker = Worker;
+        }
+        const FVector Delta = Center - Lot.Center;
+        const bool Moved = !Delta.IsNearlyZero();
+        if (Moved)
+        {
+            for (auto& Prop : Lot.Furniture)
+                if (Prop.IsValid())
+                    Prop->AddActorWorldOffset(Delta);
+            for (auto& Marker : Lot.Markers)
+                if (Marker.IsValid())
+                    Marker->AddActorWorldOffset(Delta);
+            Lot.Center = Center;
+        }
         if (Phase == TEXT("active") || Phase == TEXT("building"))
             LotBarriers.Add(FBox::BuildAABB(Lot.Center, Lot.Size + FVector(12,12,1)));
-        if (Phase != Lot.Phase)
+        if (Phase != Lot.Phase || Moved)
         {
             Changed = true;
             Lot.Phase = Phase;
@@ -572,7 +640,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Exterior.Meshes.Add(TEXT("bench"), Props.FindChecked(TEXT("bench")));
             auto Setup = [&](const TCHAR* Key, FVector Center, FVector Size) -> FLotActors& {
                 auto& Lot = Lots.FindOrAdd(Key);
-                Lot.Center = Center;
+                Lot.Origin = Lot.Center = Center;
                 Lot.Size = Size;
                 // Reuse a set of survey markers across construction and director overlays.
                 for (int I = 0; I < 5; ++I)
@@ -610,12 +678,16 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             };
             auto& Patio = Setup(TEXT("terrace"), {725,175,0}, {100,100,0});
             Patio.Furniture.Add(Exterior.Place(TEXT("B09"), Patio.Center, 206, 190, 192));
+            if (Exterior.Meshes.Contains(TEXT("chair")))
+                Patio.Delivery = Exterior.Place(TEXT("chair"), Patio.Center, 85, 0, 60);
             auto& Park = Setup(TEXT("square"), {-275,425,0}, {87.5,75,0});
             Park.Furniture.Add(Exterior.Place(TEXT("bench"), Park.Center + FVector(23,0,0), 84, 0, 153));
             Park.Furniture.Add(Exterior.Place(TEXT("B10"), Park.Center - FVector(49,0,0), 64, 170, 72));
+            Park.Delivery = Exterior.Place(TEXT("B10"), Park.Center, 64, 170, 72);
             auto& Yard = Setup(TEXT("yard"), {625,-875,0}, {62.5,50,0});
             Yard.Furniture.Add(Exterior.Place(TEXT("G03"), Yard.Center + FVector(0,26,0), 60, 95, 61));
             Yard.Furniture.Add(Exterior.Place(TEXT("B10"), Yard.Center - FVector(0,26,0), 74, 0, 64));
+            Yard.Delivery = Exterior.Place(TEXT("B10"), Yard.Center, 74, 0, 64);
             UpdateLots(Data);
         }
         Detail(Cube, Ocean, {0, 0, -101}, {80000, 80000, 10});
@@ -1140,6 +1212,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             if (!BindResidentMesh(Component, Mesh))
                 return false;
             Component->PlayAnimation(Clip, true);
+            if (!Data->HasField(TEXT("live_version")) && Row->GetStringField(TEXT("action")) == TEXT("carry"))
+                BindDelivery(Id, Avatar);
             bool Seated = false;
             if (Row->TryGetBoolField(TEXT("seated"), Seated) && Seated)
             {
@@ -1580,6 +1654,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLiveEnvelopeTest, "TrumanWorld.LiveEnvelope",
 bool FLiveEnvelopeTest::RunTest(const FString &Parameters)
 {
     FJsonObject Data;
+    const FVector Cafe(725,175,0);
+    TestTrue(TEXT("Legacy lot"), ProjectSite(TEXT("terrace"), Cafe, Data).Equals(Cafe));
+    Data.SetNumberField(TEXT("site"), 1);
+    Data.SetNumberField(TEXT("x"), 825);
+    Data.SetNumberField(TEXT("y"), 175);
+    TestTrue(TEXT("Alternate cafe"), ProjectSite(TEXT("terrace"), Cafe, Data).Equals(FVector(825,175,0)));
+    Data.SetNumberField(TEXT("y"), -999);
+    TestTrue(TEXT("Reject off-site coordinates"), ProjectSite(TEXT("terrace"), Cafe, Data).Equals(Cafe));
+    Data.SetNumberField(TEXT("x"), -275);
+    Data.SetNumberField(TEXT("y"), 325);
+    TestTrue(TEXT("Alternate square"), ProjectSite(TEXT("square"), FVector(-275,425,0), Data).Equals(FVector(-275,325,0)));
     Data.SetStringField(TEXT("run"), TEXT("run1"));
     Data.SetStringField(TEXT("map_id"), TEXT("town"));
     Data.SetStringField(TEXT("map_content_hash"), TEXT("hash"));
@@ -1750,6 +1835,11 @@ bool ASandboxGameMode::ConsumeLive()
         Motion->Wait = State.Wait;
         Motion->Jogging = State.Jogging;
         Motion->FacePeer = State.FacePeer;
+        if (State.Action == TEXT("carry") && Run->ResourceId.StartsWith(TEXT("project:")))
+        {
+            State.Upper = State.Clip;
+            BindDelivery(Pair.Key, Slot.Get());
+        }
         Motion->UseUpper = State.Upper != nullptr;
         if (State.Upper && Motion->Upper != State.Upper)
         {

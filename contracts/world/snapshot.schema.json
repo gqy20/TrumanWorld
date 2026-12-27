@@ -831,6 +831,11 @@
           "title": "Outdoor Sales",
           "type": "integer"
         },
+        "meal_sales": {
+          "default": 0,
+          "title": "Meal Sales",
+          "type": "integer"
+        },
         "id": {
           "title": "Id",
           "type": "string"

@@ -299,3 +299,40 @@ async def test_terrace_serves_extra_paying_customer_only_when_open(town, status)
     await advance(town)
     assert shop["lost"] == (0 if status == "active" else 1)
     assert shop["wait_minutes"] == shop["lost"] * town.world.tick_minutes
+
+
+@pytest.mark.asyncio
+async def test_meal_clearing_uses_actual_payment_once_only_when_staffed(town):
+    from app.sim.town_business import settle_meals
+
+    await advance(town)
+    await settle_meals(town, 20)
+    shop = town.business
+    assert shop["meal_sales"] == 0
+    town.tick += 1
+    event(town, "work", "barista")
+    await advance(town)
+    before = shop["balance"]
+    service = EconomicStateService(town.session)
+    for owner in ("customer", "barista"):
+        await service.process_tick_consumption(
+            town.world,
+            owner,
+            town.tick,
+            town.run.id,
+            daily_living_cost=2,
+            food_cost=0,
+            housing_cost=0,
+        )
+    paid = await town.refresh_residents()
+    assert paid == 2 * town.world.tick_minutes
+    await settle_meals(town, paid)
+    await settle_meals(town, paid)
+    assert shop["meal_sales"] == shop["sales"] == paid * 2 // 5
+    assert shop["balance"] == before + shop["sales"] - shop["sales"] // 5
+    assert town.residents["customer"]["spent"] == 200
+    town.tick += 1
+    event(town, "work", "barista")
+    await advance(town)
+    await settle_meals(town, 0)
+    assert shop["meal_sales"] == paid * 2 // 5

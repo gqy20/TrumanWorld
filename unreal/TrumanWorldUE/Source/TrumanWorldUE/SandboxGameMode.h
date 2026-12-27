@@ -129,11 +129,16 @@ class ASandboxGameMode : public AGameModeBase
         FVector Center = FVector::ZeroVector;
         FVector Size = FVector::ZeroVector;
         FString Phase;
-        bool Preview = false;
+        FString Worker;
+        FVector Origin = FVector::ZeroVector;
+        TWeakObjectPtr<AActor> Delivery;
+        TWeakObjectPtr<class USkeletalMeshComponent> Hands;
+        FDelegateHandle HandUpdate;
     };
     TMap<FString, FLotActors> Lots;
     TArray<FBox> LotBarriers;
     bool UpdateLots(const TSharedPtr<FJsonObject>& Scene);
+    void BindDelivery(const FString& Id, ASkeletalMeshActor* Avatar);
     void ShowLotLayer(const FString& Key, int32 Layer);
     FString SelectedLot;
     int32 LotLayer = 0;

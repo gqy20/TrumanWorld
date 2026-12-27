@@ -233,6 +233,10 @@ def public_society(snapshot, agents, locations):
                     )
                 ):
                     continue
+                if item.get("site", 0) not in (0, 1):
+                    continue
+                if "source" in item and item["source"] not in ("llm", "heuristic"):
+                    item.pop("source")
                 users = row.get("users")
                 item["users"] = (
                     list(
@@ -265,17 +269,26 @@ def public_society(snapshot, agents, locations):
             "wages",
             "arrears",
             "closing_hour",
+            "visitors",
+            "served",
+            "lost",
+            "wait_minutes",
+            "outdoor_sales",
+            "meal_sales",
         ),
     )
     business_ids = {row["id"] for row in businesses}
     projects = rows(
         source,
         "projects",
-        labels=("name", "rights", "reason", "status"),
+        labels=("name", "rights", "reason", "status", "source", "decision"),
         numbers=(
             "x",
             "y",
             "width",
+            "site",
+            "complaints",
+            "moves",
             "depth",
             "clearance",
             "seats",
@@ -334,6 +347,10 @@ def outdoor_actions(scene):
     by_id = {row["id"]: row for row in scene["items"] if row["kind"] == "agent"}
     for p in scene.get("town_society", {}).get("projects", []):
         (x, y), seats = anchors[p["id"]]
+        if p.get("site") == 1:
+            dx, dy = (0, -100) if p["id"] == "square" else (100, 0)
+            x, y = x + dx, y + dy
+            seats = [(sx + dx, sy + dy, yaw) for sx, sy, yaw in seats]
         building = p["status"] == "building"
         if building:
             targets = [(p["worker_id"], (x - 135, y, -90))]
@@ -352,7 +369,11 @@ def outdoor_actions(scene):
                 or row.get("seated")
             ):
                 continue
-            action = "use_object" if building else "sit"
+            action = (
+                ("carry" if "carry" in row["clips"] else "use_object")
+                if building
+                else "sit"
+            )
             if action not in row["clips"]:
                 continue
             row.update(

@@ -102,6 +102,18 @@ export function TownSocietyPanel({ society, locations, agentNames, tick }: Props
                 资金: shop.balance, [office ? "服务收入" : "销售额"]: shop.sales, 经营成本: shop.costs,
                 工资: shop.wages, 欠薪: shop.arrears,
               }} />
+              {!office && shop.visitors != null && (
+                <div className="mt-2 border-t border-slate-200 pt-2">
+                  <p className="flex flex-wrap gap-x-3 font-medium text-ink">
+                    <span>到店 {shop.visitors}</span>
+                    <span>接待 {shop.served ?? "—"}</span>
+                    <span>流失 {shop.lost ?? "—"}</span>
+                  </p>
+                  <p>累计等候 {shop.wait_minutes ?? "—"} 分钟</p>
+                  {!!shop.meal_sales && <p>其中配餐 {money(shop.meal_sales)}</p>}
+                  {shop.outdoor_sales != null && <p>销售额中含外摆 {money(shop.outdoor_sales)}</p>}
+                </div>
+              )}
             </article>
           );
         })}
@@ -154,7 +166,18 @@ export function TownSocietyPanel({ society, locations, agentNames, tick }: Props
             <h3>{p.name} · {Object.hasOwn(projectLabels, p.status) ? projectLabels[p.status] : "未知状态"}</h3>
             <p>{p.rights} · {person(p.proposer_id)} 提议</p>
             <p>第 {p.changed} 步 · {p.reason}</p>
+            {p.decision && (
+              <p className="my-2 rounded-lg bg-white px-2 py-1">
+                <strong className="mr-2 text-moss">
+                  {p.source === "llm" ? "模型建议" : p.source === "heuristic" ? "规则建议" : "公开建议"}
+                </strong>
+                {p.decision}
+              </p>
+            )}
             <p>{p.width} × {p.depth} cm · 通道 {p.clearance} cm</p>
+            {(p.site === 0 || p.site === 1) && (
+              <p>候选地 {p.site === 1 ? "B" : "A"} · 投诉 {p.complaints ?? "—"} 次 · 迁移 {p.moves ?? "—"} 次</p>
+            )}
             <Amounts values={{ 预算: p.cost, 已付: p.paid, 其中人工: p.labor }} />
             {p.worker_id && <p>施工人 {person(p.worker_id)}</p>}
             {p.seats > 0 && (
