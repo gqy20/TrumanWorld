@@ -40,7 +40,9 @@ def process_env():
     temp = build / "temp"
     temp.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
-    env.setdefault("UE-ZenDataPath", str(build / "zen"))
+    # Windows normalizes os.environ keys to uppercase, but the copied dict is case-sensitive.
+    if "UE-ZenDataPath" not in os.environ:
+        env["UE-ZenDataPath"] = str(build / "zen")
     return env
 
 

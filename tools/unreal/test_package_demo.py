@@ -38,6 +38,9 @@ class DemoTest(unittest.TestCase):
         expected = self.root / "build/automation/TrumanWorldUE"
         self.assertEqual(demo.user_dir(), expected)
         self.assertEqual(Path(ue.process_env()["TEMP"]), self.root / "build/temp")
+        with patch.dict(os.environ, {"UE-ZenDataPath": "shared-zen"}):
+            zen = [v for k, v in ue.process_env().items() if k.lower() == "ue-zendatapath"]
+            self.assertEqual(zen, ["shared-zen"])
         packaged = self.root / "dist/UE-Demo/Windows/Client/tools/unreal/ue.py"
         with patch.object(ue, "__file__", str(packaged)):
             self.assertEqual(demo.user_dir(), expected)
