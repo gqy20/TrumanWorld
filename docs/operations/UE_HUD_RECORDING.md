@@ -1,6 +1,10 @@
 # P1 原生 HUD 录制交接
 
-计划在 UE 5.9 Development 构建中给现有游戏进程追加以下参数。集成验证完成前，请保留现有录制入口。
+在 UE 5.9 Development 构建中，先设置 FFmpeg 实际可执行文件路径，再给现有游戏进程追加参数。
+
+```powershell
+$env:TW_FFMPEG = "C:/ProgramData/chocolatey/lib/ffmpeg/tools/ffmpeg/bin/ffmpeg.exe"
+```
 
 ```text
 -TWRecordHUD -TWEvidence=<本次唯一运行ID> -windowed -ResX=1280 -ResY=720 -ForceRes -ExecCmds="t.MaxFPS 30"
