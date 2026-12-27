@@ -8,6 +8,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResidentLabelsTest, "TrumanWorld.ResidentLabel
 bool FResidentLabelsTest::RunTest(const FString& Parameters)
 {
     using namespace ResidentLabels;
+    TestTrue(TEXT("Keep nearby and focused detail"), Overview(false, false, false, false, 0) == EOverview::Full &&
+        Overview(true, true, true, false, 2) == EOverview::Full);
+    TestTrue(TEXT("Keep extra conversations discoverable"), Overview(true, false, true, false, 1) == EOverview::Speaker &&
+        Overview(true, false, true, false, 2) == EOverview::Icon);
+    TestTrue(TEXT("Only distant feedback gets an icon"), Overview(true, false, false, true, 0) == EOverview::Icon &&
+        Overview(true, false, false, false, 0) == EOverview::Dot);
     TestTrue(TEXT("Invalid line count"), Pages(TEXT("Hi"), 5, 0).IsEmpty());
     TestTrue(TEXT("No empty labels"), Pages(TEXT(" \r\n "), 2, 1).IsEmpty());
     TestEqual(TEXT("Avoid leading punctuation and respect page height"),

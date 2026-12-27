@@ -5,6 +5,17 @@
 
 namespace ResidentLabels
 {
+enum class EOverview { Full, Speaker, Icon, Dot };
+
+inline EOverview Overview(bool Distant, bool Expanded, bool Speaking, bool Feedback, int32 NamedSpeakers)
+{
+    if (!Distant || Expanded)
+        return EOverview::Full;
+    if (Speaking && NamedSpeakers < 2)
+        return EOverview::Speaker;
+    return Speaking || Feedback ? EOverview::Icon : EOverview::Dot;
+}
+
 // Columns are full-width glyphs. Split only at grapheme boundaries, even for long words.
 inline TArray<FString> Pages(const FString& Text, int32 Columns, int32 Rows)
 {

@@ -7,7 +7,7 @@ import { speechPages, useActiveVoxelStageEvents } from "../use-stage-events";
 const snapshot = makeWorldSnapshot();
 const base = buildSceneWorld(snapshot);
 const projection = {
-  width: 340, height: 380, zoom: 1,
+  width: 340, height: 380, zoom: 1.38,
   points: [{ id: "agent-1", x: 160, y: 220 }, { id: "bob", x: 170, y: 220 }],
 };
 
@@ -64,6 +64,45 @@ it("shows only the latest speaker per conversation, including parallel conversat
     ...base.bubbles[0], id, speakerAgentId: id, conversationId: index > 1 ? "shared" : id,
   })) });
   expect(result.current.bubbles.map((b) => b.id)).toEqual(["a", "b", "c"]);
+});
+
+it("budgets overview tags by viewport and keeps the selection and speaker clickable", () => {
+  const agents = Array.from({ length: 8 }, (_, index) => ({
+    ...base.agents[0], id: String(index), name: `Agent ${index}`,
+  }));
+  const turn = { ...base.bubbles[0], speakerAgentId: "6", text: "咖啡好了" };
+  const world = { ...base, agents, bubbles: [turn] };
+  const props = { world, selected: "7", bubbles: [turn], mode: "观察" as const, prefersReducedMotion: true };
+  const view = { width: 1280, height: 720, zoom: 1,
+    points: agents.map(({ id }, i) => ({ id, x: 90 + i * 150, y: 330 })) };
+  const { rerender } = render(<ResidentOverlay {...props} projection={view} />);
+  expect(screen.getAllByRole("button")).toHaveLength(5);
+  expect(screen.getByRole("button", { name: /Agent 6，咖啡好了/ }).textContent).toContain("•••");
+  expect(screen.queryByText("咖啡好了")).toBeNull();
+  rerender(<ResidentOverlay {...props} projection={{ ...view, width: 440,
+    points: view.points.map((p) => ({ ...p, x: p.x / 3 })) }} />);
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: /Agent 7/ })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /Agent 6/ })).toBeEnabled();
+  rerender(<ResidentOverlay {...props} projection={{ ...view, zoom: 1.38 }} />);
+  expect(screen.getByText("咖啡好了")).toBeVisible();
+});
+
+it("disables departing bubbles immediately and skips exit animation for reduced motion", () => {
+  const props = { world: base, projection, mode: "沉浸" as const };
+  const { rerender } = render(<ResidentOverlay {...props} bubbles={base.bubbles} />);
+  const speaker = screen.getByRole("button", { name: /Good morning/ });
+  const dialog = document.querySelector("dialog")!;
+  dialog.showModal = jest.fn();
+  rerender(<ResidentOverlay {...props} bubbles={[]} />);
+  expect(speaker).toBeDisabled();
+  expect(speaker).toHaveAttribute("aria-hidden", "true");
+  fireEvent.click(speaker);
+  expect(dialog.showModal).not.toHaveBeenCalled();
+  rerender(<ResidentOverlay {...props} bubbles={base.bubbles} prefersReducedMotion />);
+  const still = screen.getByRole("button", { name: /Good morning/ });
+  rerender(<ResidentOverlay {...props} bubbles={[]} prefersReducedMotion />);
+  expect(still).not.toBeInTheDocument();
 });
 
 it("separates nearby speakers, opens only the public thread and gates director notes", () => {

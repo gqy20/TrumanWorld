@@ -77,15 +77,6 @@ body {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .resident-tag {
-    animation: resident-arrive 180ms ease-out;
-  }
-  @keyframes resident-arrive {
-    from { opacity: 0; transform: translateY(4px); }
-  }
-}
-
 .agent-token {
   animation: drift-float 4.8s ease-in-out infinite;
 }

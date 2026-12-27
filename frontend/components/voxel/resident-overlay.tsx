@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
+import { Fragment, type ComponentProps, useEffect, useRef, useState } from "react";
 import type { SceneBubble, SceneWorld } from "@/lib/world-scene-adapter";
 import { PAGE_DURATION_MS, speechPages } from "./use-stage-events";
 
@@ -13,6 +14,7 @@ type Props = {
   bubbles: SceneBubble[];
   selected?: string | null;
   mode: DisplayMode;
+  prefersReducedMotion?: boolean;
   onAgentClick?: (id: string) => void;
 };
 
@@ -24,6 +26,9 @@ type Box = { left: number; top: number; width: number; height: number };
 
 function layout({ projection, world, bubbles, selected, mode }: Props) {
   const { width, height, points, zoom } = projection;
+  // The whole island fits at zoom 1. Agent and location presets start at 1.38.
+  const overview = zoom <= 1.1;
+  const limit = overview ? Math.max(2, Math.min(5, Math.floor(width / 220), Math.floor(height / 115))) : Infinity;
   const candidates = points.flatMap((point) => {
     const agent = world.agents.find((a) => a.id === point.id);
     const turn = bubbles.find((b) => (agent ? b.speakerAgentId : b.id) === point.id);
@@ -32,24 +37,25 @@ function layout({ projection, world, bubbles, selected, mode }: Props) {
     const listens = bubbles.some((b) => b.listenerId === point.id);
     const reaction = agent?.reaction?.label;
     const note = mode === "导演" && world.directorAccess ? agent?.directorNote : undefined;
-    const priority = turn ? 6 : focus ? 5 : listens ? 4 : reaction ? 3 : agent?.activity ? 2 : 1;
+    const priority = focus ? 6 : turn ? 5 : reaction ? 4 : listens ? 3 : agent?.activity ? 2 : 1;
     if (mode === "电影" || (mode === "沉浸" && priority < 3)) return [];
-    const compact = zoom < 0.9 && !focus && !note;
+    const compact = overview && !focus;
     const speech = turn && !compact;
     const name = agent?.name ?? turn?.speakerName;
     const status = turn ? "交谈" : reaction ?? (listens ? "倾听" : undefined) ??
       agent?.activity?.label ?? (agent && actions[agent.status]);
     const progress = !turn && !listens && !reaction ? agent?.activity?.progress : undefined;
     return [{
-      point, name, priority, focus, turn, speech, note, status, progress, listens, reaction, compact,
+      point, name, priority, focus, turn, speech, note: compact ? undefined : note, status, progress, listens, reaction, compact,
       marker: agent?.activity?.marker,
-      width: Math.min(width - 16, speech ? 226 : note ? 194 : compact ? 98 : listens && !reaction ? 116 : 146),
-      height: (speech ? 94 : 34) + (note ? 19 : 0),
+      width: Math.min(width - 16, compact ? 100 : speech ? 226 : note ? 194 : listens && !reaction ? 116 : 146),
+      height: compact ? 28 : (speech ? 94 : 34) + (note ? 19 : 0),
     }];
   }).sort((a, b) => b.priority - a.priority);
 
   const placed: Box[] = [];
   return candidates.flatMap((item) => {
+    if (placed.length >= limit) return [];
     const { point, width: w, height: h } = item;
     // Keep the bottom toolbar and other residents' faces clear.
     for (const lift of [0, 42, 102, -h - 56]) {
@@ -86,8 +92,22 @@ function Speech({ text }: { text: string }) {
   );
 }
 
+function ResidentButton({ onClick, style, ...props }: ComponentProps<typeof motion.button>) {
+  const present = useIsPresent();
+  return <motion.button {...props} disabled={!present} aria-hidden={!present}
+    onClick={present ? onClick : undefined}
+    style={{ ...style, pointerEvents: present ? "auto" : "none", zIndex: present ? 1 : 0 }}
+    initial={{ opacity: 0, y: 5, scale: 0.97 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    transition={{ duration: 0.18, ease: "easeOut" }}
+    exit={{ opacity: 0, y: -4, transition: { duration: 0.14, ease: "easeIn" } }}
+  />;
+}
+
 export function ResidentOverlay(props: Props) {
-  const { world, onAgentClick } = props;
+  const { world, onAgentClick, prefersReducedMotion } = props;
+  const Presence = prefersReducedMotion ? Fragment : AnimatePresence;
+  const Tag = prefersReducedMotion ? "button" : ResidentButton;
   const [history, setHistory] = useState<SceneBubble[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const items = layout(props);
@@ -101,14 +121,15 @@ export function ResidentOverlay(props: Props) {
           </g>
         ))}
       </svg>
+      <Presence key={`${world.runId}:${props.mode}:${!!world.directorAccess}`}>
       {items.map(({ point, turn, speech, name, status, progress, listens, focus, compact,
         note, marker, reaction, left, top, width, height, pin }) => {
         const light = speech || focus;
         const label = [name, turn?.text ?? status, turn && reaction, note,
           progress != null && `进度 ${Math.round(progress * 100)}%`].filter(Boolean).join("，");
         return (
-          <button key={turn?.id ?? point.id} type="button" aria-label={label} title={label}
-            className={`resident-tag pointer-events-auto absolute flex cursor-pointer flex-col justify-center border border-[#e3c17f] px-3 shadow-lg hover:brightness-110 focus-visible:outline-2 focus-visible:outline-white ${
+          <Tag key={turn ? `turn:${turn.id}` : `agent:${point.id}`} type="button" aria-label={label} title={label}
+            className={`pointer-events-auto absolute flex cursor-pointer flex-col justify-center border border-[#e3c17f] shadow-lg hover:brightness-110 focus-visible:outline-2 focus-visible:outline-white ${compact ? "px-2" : "px-3"} ${
               speech ? "items-start rounded-2xl text-left" : "items-center rounded-full"
             } ${light ? "bg-[#fff5da] text-[#113c3c]" : "bg-[#103c40]/95 text-[#fff6df]"}`}
             style={{ left, top, width, height }}
@@ -122,7 +143,7 @@ export function ResidentOverlay(props: Props) {
             <span className={`flex max-w-full items-center gap-2 ${speech ? "pr-9 text-sm" : "text-xs"}`}>
               {!turn && !listens && !reaction && marker && <span aria-hidden="true">{marker}</span>}
               <b className="truncate">{name}</b>
-              {turn && reaction && <span className="truncate text-xs">{reaction}</span>}
+              {turn && reaction && !compact && <span className="truncate text-xs">{reaction}</span>}
               {!speech && <span className={`max-w-20 truncate ${light ? "text-[#79501d]" : "text-[#ffdb91]"}`}>
                 {turn || (listens && !reaction) ? "•••" : compact ? reaction?.[0] : status}
               </span>}
@@ -137,9 +158,10 @@ export function ResidentOverlay(props: Props) {
             {speech && <span aria-hidden="true" className={`absolute size-3 rotate-45 border-[#e3c17f] bg-[#fff5da] ${
               top > point.y ? "-top-1.5 border-l border-t" : "-bottom-1.5 border-r border-b"}`}
               style={{ left: pin - left - 6 }} />}
-          </button>
+          </Tag>
         );
       })}
+      </Presence>
       <dialog ref={dialog} aria-label="公开对话" onClose={() => setHistory([])}
         className="pointer-events-auto m-auto max-h-[70vh] w-[min(26rem,90vw)] rounded-2xl bg-[#fff5da] p-5 text-[#113c3c] shadow-xl backdrop:bg-black/40">
         <form method="dialog" className="flex items-center justify-between">

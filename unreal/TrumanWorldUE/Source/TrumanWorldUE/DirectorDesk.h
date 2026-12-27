@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "ResidentBubbleMotion.h"
 #include "DirectorDesk.generated.h"
 
 UCLASS()
@@ -40,6 +41,7 @@ class UDirectorDesk : public UUserWidget
     mutable int32 LabelTick = INDEX_NONE;
     mutable double LabelStart = 0;
     mutable TMap<FString, TArray<FString>> BubblePages;
+    mutable TMap<FString, FResidentBubbleMotion> BubbleMotion;
     FString SelectedId;
     int32 SelectedRoom = 0;
     int32 DurationTicks = 2;

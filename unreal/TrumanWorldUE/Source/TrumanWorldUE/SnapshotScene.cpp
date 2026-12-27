@@ -1762,7 +1762,8 @@ void ASandboxGameMode::StepLive()
         return;
     TickTownDoors();
     if (bFilm && LiveStep % 2 == 0 && !FScreenshotRequest::IsScreenshotRequested())
-        FScreenshotRequest::RequestScreenshot(EvidenceDir() / FString::Printf(TEXT("Motion%04d.png"), FilmFrame++), false, false);
+        FScreenshotRequest::RequestScreenshot(EvidenceDir() / FString::Printf(TEXT("Motion%04d.png"), FilmFrame++),
+            FParse::Param(FCommandLine::Get(), TEXT("TWDirector")), false);
     for (auto &Pair : WorldAgents)
     {
         auto *Actor = Pair.Value.Get();

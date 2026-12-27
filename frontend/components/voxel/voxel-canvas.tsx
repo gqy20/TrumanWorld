@@ -212,6 +212,7 @@ export function VoxelCanvas({
       </Canvas>
       {showStageEvents && (
         <ResidentOverlay key={sceneWorld.runId} world={sceneWorld} bubbles={eventPlan.bubbles}
+          prefersReducedMotion={prefersReducedMotion}
           projection={projection} mode={mode} selected={highlightedAgentId} onAgentClick={onAgentClick} />
       )}
       <select aria-label="居民信息显示模式" value={mode}

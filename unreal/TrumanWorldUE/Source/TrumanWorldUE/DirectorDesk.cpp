@@ -79,6 +79,9 @@ const UDirectorDesk::FTarget *UDirectorDesk::Hit(const FVector2D &Point) const
 int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const FSlateRect &,
                                  FSlateWindowElementList &Out, int32 Layer, const FWidgetStyle &, bool) const
 {
+    const FTarget* PreviousHit = Hit(Pointer);
+    const FString HoveredBubble = PreviousHit && PreviousHit->Action == EAction::Dialogue
+                                      ? PreviousHit->Id : FString();
     Targets.Reset();
     auto *PC = GetOwningPlayer();
     auto *D = PC ? PC->GetHUD<ATownDirector>() : nullptr;
@@ -215,7 +218,8 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         const float B = FMath::Clamp(float(FVector2D::Distance(Head, Feet) * .42), 14.f, 58.f);
         const bool Hover = Area(Head.X - B, Head.Y - 10, 2 * B, FMath::Max(26., Feet.Y - Head.Y + 10),
                                 EAction::Resident, I, D->CastList[I].Id);
-        Anchors.Add({I, Head, Hover, I == D->Selected, float(FVector2D::Distance(Head, Feet))});
+        Anchors.Add({I, Head, Hover || HoveredBubble == D->CastList[I].Id, I == D->Selected,
+                     float(FVector2D::Distance(Head, Feet))});
     }
     WorldTargets = false;
     Card(18, 16, 205, 42);

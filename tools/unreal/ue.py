@@ -917,6 +917,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={Streets}")
         markers.append("Result={Success} Name={RoomLayout}")
         markers.append("Result={Success} Name={ResidentLabels}")
+        markers.append("Result={Success} Name={ResidentBubbleMotion}")
     if name == "snapshot" and getattr(opts, "director_check", False):
         args.extend(["-TWDirector", "-TWDeskCheck", "-RenderOffscreen", f"-TWEvidence={RUN.name}"])
         markers.extend(["TW_DESK_READY", "TW_DESK_CHECK_OK"])
