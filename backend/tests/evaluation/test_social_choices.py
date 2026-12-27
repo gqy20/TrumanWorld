@@ -115,6 +115,14 @@ async def residents(db_session, archive_inserted_test_runs):
     await db_session.commit()
     service = SimulationService(db_session)
     await service.seed_demo_run(run.id)
+    # The cross-day relay and invitation require a venue open until midnight.
+    run = await db_session.get(SimulationRun, RUN)
+    town = run.metadata_json["town_society"]
+    cafe, office = town["businesses"]
+    run.metadata_json = {
+        **run.metadata_json,
+        "town_society": {**town, "businesses": [{**cafe, "closing_hour": 24}, office]},
+    }
     places = {loc.location_type: loc.id for loc in await db_session.scalars(select(Location))}
     pair = {f"{RUN}-alice", f"{RUN}-neighbor"}
     for agent in await db_session.scalars(select(Agent)):
