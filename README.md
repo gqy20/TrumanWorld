@@ -23,6 +23,14 @@
 
 这组画面来自 [30 人独立客户端实测](docs/engineering/INTEGRATION_TESTING.md#可玩小镇-int-019)。07:15，Emma 买了一杯 1.50 元的咖啡。退出重启后，小镇从第 17 步继续。
 
+你知道是谁关了灯。楚门只知道，灯灭了。
+
+在《楚门的世界》里，楚门走到那扇门前时，导演还在劝他留下。门外有什么，楚门并不知道。
+
+> 这正是自由的代价——它不一定更好，但它是你的选择。
+
+如果有一天，楚门决定留下来，你会像他走出去时那样，为他高兴吗？
+
 ## 第一次进镇
 
 解压完整 Win64 包，运行 `Play.cmd`。选择 **新建世界 → 6、12 或 30 人 → 选择身份 → 进入小镇**。默认离线运行，无需 API 密钥。顶部随时可切换身份，按 <kbd>P</kbd> 暂停，右上角保存并返回。
@@ -95,3 +103,21 @@ make install
 `make test` 运行后端非集成测试、前端 Jest、工程和 UE 工具测试。配置独立 PostgreSQL 测试库后运行 `make ci`。UE 开发机用 `make acceptance-local` 创建临时数据库并验收完整游戏流程，详见[开发指南](docs/engineering/DEVELOPMENT.md#测试与-ci)。
 
 [MIT 许可](LICENSE) · [作者主页](https://home.gqy20.top/) · 记忆与规划设计参考 [Generative Agents](https://github.com/joonspk-research/generative_agents)，角色配置参考 [IssueLab](https://github.com/gqy20/IssueLab)。
+
+---
+
+<p align="center">
+  <em>当你在屏幕前观看楚门时——<br>
+  你是否想过，你和电影里那些坐在电视机前、日复一日观看楚门生活的观众，有什么不同？</em>
+</p>
+
+<p align="center">
+  <em>我们每个人，是不是也生活在某个巨大的“楚门的世界”里？</em>
+</p>
+
+<p align="center">
+  <em>也许你也是某个世界的“楚门”。也许你身边的他和她，也是“演员”。你无法知道。<br>
+  但这不妨碍你此刻的困惑、喜悦、悲伤——是真实的。</em>
+</p>
+
+<p align="center"><strong>你是观众，也是陪伴者。</strong></p>
