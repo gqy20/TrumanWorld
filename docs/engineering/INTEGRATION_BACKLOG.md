@@ -45,3 +45,14 @@ INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录
 `site` 的 0 和 1 对应候选地 A 和 B。`complaints`、`moves` 分别累计投诉和移位。`decision`、`source` 记录建议和来源。企业 `visitors`、`served`、`lost` 统计来客、成交和流失，`wait_minutes` 累计等待分钟。`sales` 已含 `outdoor_sales` 和 `meal_sales`。旧快照缺字段时保持可读。
 
 公开事件为 `town_business`、`town_issue`、`town_contract`、`town_organization` 和 `town_project`。同一运行重发不重复记账或执行决议。按公开事件 ID 去重，使用 payload.issue_id、contract_id、organization_id 或 business_id 追踪。UE 不从气泡推断交易。经营成本与工资分列，成本不含工资。
+
+## INT-017 多身份控制（P0）
+
+后端提供，UE 由主线接入。受信任的宿主创建身份，游戏端只接收对应的随机 Bearer 令牌。启用 `TRUMANWORLD_PLAY_SESSIONS_ENABLED=true` 并配置 `TRUMANWORLD_DEMO_ADMIN_PASSWORD`。默认关闭，旧版行为不变。启用后旧 /api/runs 全部端点（包括完整快照、导演数据、列表）仅接受受信任宿主的 X-Demo-Admin-Password，不能把宿主密钥交给角色客户端。新接口挂在 /api/runs/{run_id}/play 下，除创建外都传 Authorization: Bearer <token>，禁止在 URL 或日志中传令牌。
+
+- POST /sessions（宿主口令）请求 `{"role":"truman"}`、`{"role":"resident","agent_id":"<居民ID>"}`、`{"role":"observer"}` 或 `{"role":"director"}`，返回 `{"token":"<仅此一次>","role":"truman","agent_id":"<主角ID>","ttl_seconds":60}`。主角由场景确定，居民不得指定主角。每个角色同一时间仅一个接管者，导演和观察者不占人物。
+- GET /view 返回 `{"tick":3,"role":"truman","agent_id":"a","agents":[{"id":"a","name":"楚门","location_id":"home"}],"locations":[{"id":"home","name":"住宅"}],"pending":false}`。角色只见自己与同地居民，以及地图地点目录。观察者和导演见全镇位置。无记忆、目标、角色秘密、导演指令、事件原文或全量世界。观察者只有读取和会话管理权限。
+- POST /actions 角色可提交 `{"tick":3,"action":"move","location_id":"cafe"}` 或 `{"tick":3,"action":"rest"}`、`{"tick":3,"action":"work"}`，返回 `{"status":"queued"}`。每个已观察 tick 仅接受一条，下次推进时进入原裁决链，排队不保证行动成功。无输入时该人不作 AI 决策，进行中的物理活动仍由世界推进。
+- POST /interventions 仅导演，`{"event_type":"power_outage","location_id":"cafe","duration_ticks":3}` 或 shutdown，返回 `{"status":"queued"}`。复用受信任导演的服务和世界锁。
+- POST /heartbeat 续期，返回 `{"ttl_seconds":60}`。DELETE /sessions/current 释放，返回 `{"status":"released"}`。释放或 60 秒无续期后下一 tick 恢复 AI，未执行输入作废。按真实时间计，读取不续期。
+- 401 缺凭据、过期或跨运行，403 身份无权，404 未启用或找不到运行/人物/地点，409 争用、过期 tick 或重复提交，422 无效参数。验收覆盖角色越权、绕读旧接口、双接管、跨运行、手动与调度执行、释放/断线、回滚、6/12/30 人旧版与受保护流程。新增私有会话表不参与检查点复制，不改旧世界快照格式。
