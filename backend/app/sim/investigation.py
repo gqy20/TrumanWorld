@@ -1,6 +1,7 @@
 """Local evidence only. Inspect pre-movement facts before committing this tick."""
 
 import asyncio
+from datetime import timedelta
 from uuid import uuid4
 from app.infra.settings import get_settings
 from app.sim.mental_state import read_needs
@@ -8,7 +9,7 @@ from app.store.repositories import RelationshipRepository
 from sqlalchemy import select
 from app.protocol.simulation import build_director_event_type
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
-from app.sim.context import get_run_world_effects
+from app.sim.context import get_run_world_effects, get_run_world_time
 from app.store.models import Agent, Event, Memory, SimulationRun, Location
 from app.sim import play_social as social
 from app.sim.play_plans import negotiate, request, CONFIRM
@@ -85,6 +86,7 @@ def describe(code, heard):
 def topic(text):
     for key, words in {
         "incident": ("停电", "电力", "异常", "灯", "封闭", "恢复", "线索", "真相", "关门"),
+        "recall": ("记得", "刚才聊", "聊过", "约好", "约的", "约在", "几点见", "约定", "哪天见"),
         "food": ("吃", "喝", "咖啡", "饿", "餐"),
         "job": ("工作", "职业", "上班"),
         "place": ("哪", "这里", "地方"),
@@ -158,14 +160,93 @@ def purchase_feedback(session, run, controls, tick, agents):
         )
 
 
-async def dialogue_action(text):
+TOPICS = {
+    "greet": "问候",
+    "job": "工作",
+    "food": "饮食",
+    "place": "地点",
+    "chat": "闲聊",
+    "rain": "雨天",
+    "walk": "散步",
+    "music": "音乐",
+    "visit": "咖啡邀约",
+}
+
+
+def recent_topics(state, actor, peer):
+    labels = []
+    for row in reversed(state.get("history", {}).get(actor, [])):
+        text = row["text"]
+        if (
+            row["agent_id"] != peer
+            or not text
+            or text.startswith(("大家，", "大家,"))
+            or text.rstrip("。！! ") in CONFIRM
+        ):
+            continue
+        key = topic(text)
+        if key in {"incident", "recall"}:
+            continue
+        key = request(text) or key
+        if key == "chat":
+            key = next(
+                (k for k, w in (("rain", "雨"), ("walk", "散步"), ("music", "音乐")) if w in text),
+                key,
+            )
+        label = TOPICS.get(key)
+        if label:
+            labels.append(label)
+            if len(labels) == 4:
+                break
+    return list(reversed(labels))
+
+
+def recall(run, state, actor, peer, text):
+    if any(word in text for word in ("约", "咖啡", "几点", "见面", "时间", "哪天")):
+        visit = next(
+            (
+                v
+                for v in reversed(state.get("visits", []))
+                if {v["actor"], v["peer"]} == {actor, peer}
+            ),
+            None,
+        )
+        if visit:
+            if visit["status"] == "active":
+                due = get_run_world_time(run) + timedelta(
+                    minutes=(visit["due"] - run.current_tick) * run.tick_minutes
+                )
+                return (
+                    "改约后，" if visit["moves"] else ""
+                ) + f"我们约在{due.month}月{due.day}日下午三点，咖啡馆见。"
+            return {"fulfilled": "我们已经在咖啡馆见过面了。", "missed": "那次我们没能碰面。"}.get(
+                visit["status"], "那次约定取消了。"
+            )
+        offer = state.get("offers", {}).get(actor)
+        if (
+            offer
+            and offer["peer"] == peer
+            and offer["kind"] == "visit"
+            and offer["expires"] >= run.current_tick
+        ):
+            return "明天下午三点喝咖啡的提议还没确认。"
+        return "我们还没有确认咖啡馆的约定。"
+    labels = recent_topics(state, actor, peer)
+    return (
+        "刚才我们聊过" + "、".join(dict.fromkeys(labels)) + "。"
+        if labels
+        else "我还不确定你指的是哪件事。"
+    )
+
+
+async def dialogue_action(text, topics=()):
     subject = topic(text)
     action = {"topic": subject}
     settings = get_settings()
     if (
         not settings.play_dialogue_llm_enabled
         or settings.agent_backend != "langgraph"
-        or subject == "incident"
+        or subject in {"incident", "recall", "job", "place"}
         or request(text)
         or text.rstrip("。！! ") in CONFIRM
     ):
@@ -185,12 +266,14 @@ async def dialogue_action(text):
                 and settings.llm_model == "deepseek/deepseek-v4.1-flash"
             ):
                 options["thinking"] = {"type": "disabled"}
+            context = "双方最近聊过" + "、".join(topics) + "，自然承接相关话题。" if topics else ""
             result = await asyncio.wait_for(
                 model.ainvoke(
                     [
                         (
                             "system",
-                            "你是散步的小镇居民。仅用一句自然中文接话，回应感受或提问，限60字。不要复述输入、透露隐私、声称已行动、编造经历、事实、人物或幕后原因。",
+                            context
+                            + "你是散步的小镇居民。仅用一句自然中文接话，回应感受或提问，限60字。不要复述输入、透露隐私、声称已行动、编造经历、事实、人物或幕后原因。",
                         ),
                         ("human", text),
                     ],
@@ -363,6 +446,8 @@ async def record_inquiries(session, run, controls, new_tick):
                         actor,
                         clue.source_event_id,
                     )
+        elif kind == "talk" and subject == "recall":
+            code, reply = "recall", recall(run, state, actor, peer, text)
         elif kind == "talk" and subject != "incident":
             reply = await negotiate(
                 session, run, state, actor, peer, text, relation, controls, new_tick
