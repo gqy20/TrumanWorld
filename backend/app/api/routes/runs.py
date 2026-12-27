@@ -140,6 +140,15 @@ async def create_run(
         tick_minutes=payload.tick_minutes,
         world_seed=get_settings().world_seed,
     )
+    if payload.ordinary_residents:
+        if scenario_type != "narrative_world" or not payload.seed_demo:
+            raise api_error(
+                status_code=400,
+                detail="Extra residents require the seeded town",
+                code="INVALID_POPULATION",
+                context={"scenario_type": scenario_type},
+            )
+        run.metadata_json = {"ordinary_residents": payload.ordinary_residents}
     freeze_configuration(run, scenario_bundle.root)
     created = await repo.create(run)
     logger.info(

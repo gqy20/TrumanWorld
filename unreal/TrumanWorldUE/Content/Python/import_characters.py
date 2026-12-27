@@ -151,7 +151,33 @@ def build_lods(result):
 
 
 args = ue.SystemLibrary.get_command_line().split()
-if "-TWStudioCast" in args:
+if "-TWTownResidents" in args:
+    root = OUT / "StudioCast"
+    expected = json.loads((root / "imported.json").read_text())["alice"]["clips"]
+    residents = {}
+    for index in range(1, 25):
+        key = f"resident-{index:02d}"
+        sample = root / key / "optimized"
+        manifest = sample / "manifest.json"
+        if not manifest.exists():
+            continue
+        if json.loads(manifest.read_text())["resident"] != key:
+            raise ValueError(key)
+        saved = sample / "imported.json"
+        result = json.loads(saved.read_text()) if saved.exists() else None
+        if (not result or saved.stat().st_mtime < manifest.stat().st_mtime
+            or not all(LIB.does_asset_exist(asset) for asset in [result["mesh"], *result["clips"].values()])):
+            result = import_one("studio_" + key.replace("-", "_"), sample)
+            build_lods(result)
+            saved.write_text(json.dumps(result, indent=2))
+        if result["clips"].keys() != expected.keys():
+            raise ValueError(key)
+        residents[key] = result
+    if not residents:
+        raise ValueError("No baked residents")
+    (root / "ordinary.json").write_text(json.dumps(residents, indent=2))
+    ue.log(f"TW_ORDINARY_IMPORTED count={len(residents)}")
+elif "-TWStudioCast" in args:
     cast = {"alice": json.loads((OUT / "Alice-C/optimized/imported.json").read_text())}
     for name in ("bob", "neighbor", "friend", "spouse", "truman"):
         sample = OUT / "StudioCast" / name / "optimized"

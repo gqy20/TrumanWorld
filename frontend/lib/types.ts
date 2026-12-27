@@ -247,6 +247,7 @@ export type TownSociety = {
     positions: Array<{ id: string; stance: string; reason: string }>;
   }> | null;
   residents?: Array<{
+    tier?: "core" | "ordinary";
     id: string;
     cash: number;
     income: number;

@@ -760,7 +760,12 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
             status=agent.status or {},
             profile=agent.profile or {},
             config_id=config_id,
-            visual_asset_id=resolve_visual_asset_id_for_scenario(run.scenario_type, config_id),
+            visual_asset_id=resolve_visual_asset_id_for_scenario(
+                run.scenario_type,
+                (agent.profile or {}).get("appearance", config_id)
+                if (agent.profile or {}).get("tier") == "ordinary"
+                else config_id,
+            ),
         )
 
     activities_by_agent_id = {

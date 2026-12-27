@@ -14,6 +14,7 @@ export function CreateRunForm() {
   const [name, setName] = useState("demo-run");
   const [scenarioType, setScenarioType] = useState("");
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
+  const [ordinary, setOrdinary] = useState(0);
   const [tickMinutes, setTickMinutes] = useState(5);
   const [message, setMessage] = useState<string>("");
   const [enteringRunName, setEnteringRunName] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export function CreateRunForm() {
           return;
         }
         startTransition(async () => {
-          const result = await createRunResult(name, scenarioType, true, tickMinutes);
+          const result = await createRunResult(name, scenarioType, true, tickMinutes, scenarioType === "narrative_world" ? ordinary : 0);
           const createdRun = result.data;
           if (createdRun) {
             setEnteringRunName(createdRun.name);
@@ -105,6 +106,17 @@ export function CreateRunForm() {
 
       {/* 第二行：场景 + 时间速度 + 推荐命名（次级配置） */}
       <div className="flex flex-wrap items-center gap-3">
+        {scenarioType === "narrative_world" && (
+          <label className="text-xs text-slate-600">
+            常住人口
+            <select value={ordinary} onChange={(e) => setOrdinary(Number(e.target.value))}
+              className="ml-2 rounded-lg border border-slate-200 bg-white p-1">
+              <option value={0}>6 人 · 核心居民</option>
+              <option value={6}>12 人 · 含 6 名普通居民</option>
+              <option value={24}>30 人 · 含 24 名普通居民</option>
+            </select>
+          </label>
+        )}
         {/* 场景选择器 */}
         <div className="flex items-center gap-1.5">
           <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-slate-400">场景</span>

@@ -117,6 +117,7 @@ class RunCreateRequest(BaseModel):
         description="运行场景类型；未提供时使用系统默认场景",
         examples=["hero_world", "open_world"],
     )
+    ordinary_residents: Literal[0, 6, 24] = 0
     seed_demo: bool = Field(
         default=True,
         description="是否自动填充演示数据（agent、地点等）",
@@ -1028,6 +1029,7 @@ class DirectorDirectivesResponse(BaseModel):
 
 
 class TownResident(BaseModel):
+    tier: Literal["core", "ordinary"] = "core"
     id: str
     cash: int
     income: int

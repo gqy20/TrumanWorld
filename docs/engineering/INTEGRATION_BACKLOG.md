@@ -36,6 +36,8 @@ F1–F7 的检查点、社交评分和参数审核是后端离线能力。接口
 }
 ```
 
+`town_society.residents[].tier` 为 `core` 或 `ordinary`，旧数据按核心居民处理。普通居民的 `config_id` 是独立编号，`visual_asset_id` 可共享。使用居民 ID 关联投票、账户、记忆和画面，禁止用外观资源标识人物。
+
 雇佣契约的 `from_id` 指向企业，`amount` 是每模拟分钟的工资（分）。借款与合作的金额是总额。通过 `location_id` 关联地点类型，办公室显示服务收入，咖啡馆显示库存和单价。
 
 INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录含位置与占地（UE 厘米）、预算与实付（分，人工已含在实付内）、立场、施工人、使用者及更新时间。ID 对应 UE 预先标定的资源和接触点，客户端不加载提案传入的模型路径。具体字段见[快照协议](../../contracts/world/snapshot.schema.json)。项目事件按 `project_id` 追踪。

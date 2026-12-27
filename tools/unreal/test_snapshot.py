@@ -19,6 +19,21 @@ class SnapshotTest(unittest.TestCase):
     def plan(self):
         return project(self.source, self.map, {v: v for v in VISUALS.values()}, self.characters)
 
+    def test_ordinary_resident_reuses_a_mesh_without_reusing_identity(self):
+        original=self.source["agents"][0]
+        extra=dict(original,id="run-resident-01",config_id="resident-01",name="David")
+        self.source["agents"].append(extra)
+        rows={row["id"]:row for row in self.plan()["items"]}
+        self.assertEqual(rows[extra["id"]]["mesh"],rows[original["id"]]["mesh"])
+        self.assertEqual(rows[extra["id"]]["name"],"David")
+        self.characters["resident-01"] = dict(self.characters[original["config_id"]], mesh="david")
+        rows = {row["id"]: row for row in self.plan()["items"]}
+        self.assertEqual(rows[extra["id"]]["mesh"], "david")
+        self.assertEqual(rows[original["id"]]["mesh"], "mesh")
+        extra["visual_asset_id"]="narrative_world/missing"
+        with self.assertRaises(ValueError):
+            self.plan()
+
     def test_construction_and_indoor_claims_do_not_compete(self):
         from snapshot import outdoor_actions
 

@@ -35,6 +35,7 @@ def read(path):
 def build():
     models = read(ue.OUT / "models.json")
     cast = read(ue.OUT / "StudioCast/imported.json")
+    snapshot.add_resident_cast(cast, ue.OUT)
     scene = snapshot.project(read(snapshot.FIXTURE), read(snapshot.MAP), models, cast)
     if "reef" not in scene.get("street_props", {}):
         raise ValueError("Run the street LOD import before packaging")

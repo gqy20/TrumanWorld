@@ -50,7 +50,9 @@ async def frame(db, key):
     return data
 
 
-async def run(output, steps, controlled=False, tick_minutes=5, *, without_projects=False):
+async def run(
+    output, steps, controlled=False, tick_minutes=5, *, without_projects=False, ordinary=0
+):
     if controlled:
         from unittest.mock import patch
         from app.sim import town_org
@@ -64,15 +66,33 @@ async def run(output, steps, controlled=False, tick_minutes=5, *, without_projec
 
         with patch.object(town_org, "advance", with_control):
             return await capture(
-                output, steps, tick_minutes, controlled=True, without_projects=without_projects
+                output,
+                steps,
+                tick_minutes,
+                controlled=True,
+                without_projects=without_projects,
+                ordinary=ordinary,
             )
     return await capture(
-        output, steps, tick_minutes, controlled=False, without_projects=without_projects
+        output,
+        steps,
+        tick_minutes,
+        controlled=False,
+        without_projects=without_projects,
+        ordinary=ordinary,
     )
 
 
 async def capture(
-    output, steps, tick_minutes, *, controlled, without_projects=False, ask=None, through=None
+    output,
+    steps,
+    tick_minutes,
+    *,
+    controlled,
+    without_projects=False,
+    ask=None,
+    through=None,
+    ordinary=0,
 ):
     from app.sim.town_deliberation import consult, pending
 
@@ -87,6 +107,7 @@ async def capture(
             created = await create_run(
                 RunCreateRequest(
                     name="Town",
+                    ordinary_residents=ordinary,
                     scenario_type="narrative_world",
                     auto_start=False,
                     tick_minutes=tick_minutes,
@@ -197,7 +218,10 @@ if __name__ == "__main__":
         type=Path,
         help="Offline five-day replay of validated choices by tick and role",
     )
+    parser.add_argument("--ordinary", type=int, choices=(0, 6, 24), default=0)
     args = parser.parse_args()
+    if args.ordinary and (args.decisions or args.paid_five_days):
+        parser.error("Population trials are offline only")
     if args.decisions:
         asyncio.run(replay_choices(args))
         raise SystemExit
@@ -211,5 +235,6 @@ if __name__ == "__main__":
             args.controlled,
             args.tick_minutes,
             without_projects=args.without_projects,
+            ordinary=args.ordinary,
         )
     )

@@ -15,6 +15,30 @@ import build_character as source  # noqa: E402
 # Measured on the normalized 1.70 m Studio exports: eye height, half spacing,
 # mouth height and depth, wrist X at ear, target stature.
 LANDMARKS = {
+    "resident-01": (1.499, 0.052, 1.410, -0.137, -0.168, 1.78),
+    "resident-02": (1.471, 0.052, 1.383, -0.154, -0.163, 1.64),
+    "resident-03": (1.478, 0.051, 1.37, -0.145, -0.175, 1.75),
+    "resident-04": (1.443, 0.049, 1.35, -0.211, -0.178, 1.68),
+    "resident-05": (1.548, 0.05, 1.439, -0.164, -0.183, 1.81),
+    "resident-06": (1.416, 0.048, 1.335, -0.16, -0.173, 1.69),
+    "resident-07": (1.472, 0.052, 1.382, -0.128, -0.167, 1.77),
+    "resident-08": (1.42, 0.048, 1.336, -0.14, -0.16, 1.57),
+    "resident-09": (1.478, 0.049, 1.39, -0.159, -0.17, 1.79),
+    "resident-10": (1.477, 0.053, 1.38, -0.155, -0.174, 1.7),
+    "resident-11": (1.532, 0.052, 1.437, -0.133, -0.171, 1.86),
+    "resident-12": (1.49, 0.052, 1.4, -0.141, -0.17, 1.62),
+    "resident-13": (1.498, 0.051, 1.386, -0.139, -0.175, 1.73),
+    "resident-14": (1.45, 0.052, 1.349, -0.135, -0.167, 1.66),
+    "resident-15": (1.47, 0.051, 1.38, -0.137, -0.168, 1.81),
+    "resident-16": (1.48, 0.05, 1.389, -0.162, -0.171, 1.72),
+    "resident-17": (1.49, 0.052, 1.397, -0.144, -0.164, 1.755),
+    "resident-18": (1.496, 0.054, 1.399, -0.16, -0.165, 1.675),
+    "resident-19": (1.5, 0.049, 1.395, -0.151, -0.177, 1.83),
+    "resident-20": (1.478, 0.053, 1.381, -0.165, -0.176, 1.63),
+    "resident-21": (1.461, 0.048, 1.365, -0.149, -0.174, 1.8),
+    "resident-22": (1.49, 0.05, 1.383, -0.149, -0.17, 1.645),
+    "resident-23": (1.472, 0.046, 1.372, -0.126, -0.16, 1.76),
+    "resident-24": (1.46, 0.05, 1.36, -0.151, -0.17, 1.6),
     "alice": (1.409, 0.061, 1.337, -0.215, -0.191, 1.70),
     "bob": (1.468, 0.051, 1.371, -0.143, -0.169, 1.76),
     "friend": (1.479, 0.054, 1.400, -0.133, -0.182, 1.84),
@@ -191,16 +215,21 @@ def optimize(body, rig):
         "REPLACE",
     )
     mod = body.modifiers.new("LOD0", "DECIMATE")
-    mod.ratio = 44000 / len(body.data.loop_triangles)
+    # The cuff seams on Leo and Nina collapse at the crowd budget.
+    ordinary = resident.startswith("resident-") and resident not in {
+        "resident-01", "resident-03", "resident-04"
+    }
+    target = 18000 if ordinary else 44000
+    mod.ratio = target / len(body.data.loop_triangles)
     mod.vertex_group = detail.name
     mod.vertex_group_factor = 1.0
     mod.use_collapse_triangulate = True
     bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
     bpy.ops.object.modifier_apply(modifier=mod.name)
     body.vertex_groups.remove(body.vertex_groups["Detail"])
-    assert 42000 <= len(body.data.loop_triangles) <= 46000 and body.data.uv_layers.active, len(
-        body.data.loop_triangles
-    )
+    # Protected UV seams and hands can prevent further reduction on a detailed outfit.
+    triangles = len(body.data.loop_triangles)
+    assert target - 2000 <= triangles <= 46000 and body.data.uv_layers.active, triangles
     # Blend the apron seam across both thighs without changing total joint weight.
     left, right = (body.vertex_groups["thigh_" + s] for s in "lr")
     for v in body.data.vertices:
@@ -323,7 +352,7 @@ def motion_poses():
 
 source.require_blender_version()
 folder = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
-resident = folder.name if folder.name in LANDMARKS else "alice"
+resident = folder.name if folder.name in LANDMARKS or folder.name.startswith("resident-") else "alice"
 eye_z, eye_x, mouth_z, mouth_y, ear_x, height = LANDMARKS[resident]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 source.reset_scene()

@@ -1,0 +1,173 @@
+"""Regular residents use a reproducible rota and the same resolver as core agents."""
+
+from datetime import datetime
+
+from app.sim.action_resolver import ActionIntent
+from app.sim.town_civic import cafe_closed
+from app.store.models import Agent
+
+NAMES = [
+    "David",
+    "Emma",
+    "Leo",
+    "Nina",
+    "Owen",
+    "Iris",
+    "Sam",
+    "Lily",
+    "Max",
+    "Zoe",
+    "Adam",
+    "Ruby",
+    "Ian",
+    "Mia",
+    "Noah",
+    "Eva",
+    "Luis",
+    "Jade",
+    "Jack",
+    "Rosa",
+    "Ben",
+    "Amy",
+    "Eric",
+    "Lucy",
+]
+LOOKS = ("bob", "alice", "friend", "neighbor", "truman", "spouse")
+
+
+def populate(run, agents, locations):
+    today = datetime.fromisoformat(run.metadata_json["world_start_time"]).date()
+    for i, name in enumerate(NAMES[: run.metadata_json["ordinary_residents"]]):
+        key = f"resident-{i + 1:02d}"
+        home = locations["apartment" if i % 2 else "bachelor-apt"]
+        # Each apartment building represents multiple households.
+        home.capacity += 1
+        job = "cafe" if i in (0, 13) else "office" if i % 4 in (1, 2) else None
+        profile = dict(
+            agent_config_id=key,
+            tier="ordinary",
+            number=i,
+            appearance=LOOKS[i % len(LOOKS)],
+            world_role="resident",
+            workplace_location_id=locations[job].id if job else None,
+            cafe=locations["cafe"].id,
+            plaza=locations["plaza"].id,
+            shop=locations["mall"].id,
+        )
+        agents[key] = Agent(
+            id=f"{run.id}-{key}",
+            run_id=run.id,
+            name=name,
+            occupation={"cafe": "咖啡店员", "office": "港务职员", None: "自由职业者"}[job],
+            home_location_id=home.id,
+            current_location_id=home.id,
+            current_goal="rest",
+            personality={},
+            profile=profile,
+            status={"energy": 90},
+            current_plan=daily_plan(profile, today),
+        )
+
+
+def rota(profile, today):
+    i = profile["number"]
+    start = 7 + (i % 3) * 4
+    coffee = (12 if start == 7 else 8 if start == 11 else 13) + (i + today.toordinal()) % 2
+    leisure = "plaza" if (i + today.toordinal()) % 3 else "shop"
+    return start, coffee, leisure, 5 * ((i * 7 + today.toordinal()) % 6)
+
+
+def daily_plan(profile, today):
+    start, coffee, leisure, offset = rota(profile, today)
+    shift = (
+        f"{start:02}:{offset:02}–{start + 4:02}:{offset:02} 上班"
+        if profile["workplace_location_id"]
+        else "自由安排"
+    )
+    if profile["workplace_location_id"] != profile["cafe"]:
+        shift += f"，{coffee:02}:{offset:02} 考虑喝咖啡"
+    return dict(
+        morning="在家休息，按班表出门",
+        daytime=shift,
+        evening=("广场散步" if leisure == "plaza" else "逛商场") + "，随后回家",
+    )
+
+
+def routine(world, agent_id, profile, home):
+    actor = world.agents[agent_id]
+    now = world.current_time
+    start, coffee, leisure, offset = rota(profile, now.date())
+    # Round down to the simulation step, so coarse replays do not lose the first hour.
+    minute = now.hour * 60 + now.minute - offset // world.tick_minutes * world.tick_minutes
+    hour = minute // 60
+    job = profile["workplace_location_id"]
+    i = profile["number"]
+    shop = world.town_business
+    target = home
+    if job and start <= hour < start + 4:
+        target = job
+    elif (
+        coffee <= hour < coffee + 2
+        and shop
+        and job != profile["cafe"]
+        and not cafe_closed(world, profile["cafe"])
+        and world.economic_balances.get(agent_id, 0) >= shop["price"] + 60
+        and shop["price"] <= 150 + 30 * (i % 3)
+    ):
+        target = profile["cafe"]
+    elif 17 + i % 3 <= hour < 20 + i % 2 or (not job and 9 <= hour < 12):
+        target = profile[leisure]
+    if target != actor.location_id:
+        place = world.locations[target]
+        if len(place.occupants) < place.capacity:
+            return ActionIntent(agent_id, "move", target_location_id=target)
+        return ActionIntent(agent_id, "rest")
+    if target == job:
+        return ActionIntent(agent_id, "work")
+    for chat in world.active_conversations.values():
+        if agent_id not in chat.participant_ids or chat.location_id != target:
+            continue
+        speaker = world.agents.get(chat.active_speaker_id)
+        if (
+            speaker
+            and speaker.id != agent_id
+            and speaker.location_id == target
+            and not speaker.movement
+            and chat.phase != "closing"
+            and chat.turn_count <= 1
+            and not chat.repeat_count
+        ):
+            topic = chat.last_message_summary or ""
+            if "咖啡" in topic:
+                reply = (
+                    "我想先看看价格。"
+                    if world.economic_balances.get(agent_id, 0) > 0
+                    else "今天先不买了。"
+                )
+            elif "广场" in topic:
+                reply = "我想找个空位歇一会儿。"
+            elif "买" in topic:
+                reply = "我还在挑，得看预算。"
+            else:
+                reply = "我得先忙自己的事，回头聊。"
+            return ActionIntent(
+                agent_id, "talk", target_agent_id=speaker.id, payload={"message": reply}
+            )
+        return ActionIntent(agent_id, "rest")
+    if target in (profile["plaza"], profile["shop"]) and minute % 60 < world.tick_minutes:
+        peers = sorted(
+            a.id for a in world.agents.values() if a.location_id == target and not a.movement
+        )
+        if agent_id in peers:
+            pos = peers.index(agent_id)
+            if pos % 2 == 0 and pos + 1 < len(peers):
+                lines = (
+                    ("散步后一起喝杯咖啡吗？", "要不要在广场坐一会儿？", "今天广场上挺热闹的。")
+                    if leisure == "plaza"
+                    else ("今天买到需要的东西了吗？", "这边逛完去广场吗？", "今天打算买些什么？")
+                )
+                line = lines[(i + now.hour + now.day) % len(lines)]
+                return ActionIntent(
+                    agent_id, "talk", target_agent_id=peers[pos + 1], payload={"message": line}
+                )
+    return ActionIntent(agent_id, "rest")

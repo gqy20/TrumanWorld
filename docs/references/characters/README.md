@@ -12,6 +12,14 @@
 
 本批使用国内 Studio 会员，私有、H3.5 超清几何、目标 10 万面、PBR。每人建模 60 积分，UE5 Mannequin 人形绑定 20 积分。余额从 9,475 降至 9,075，五人共用 400 积分。未调用 CLI 的 API 账户。
 
+## 普通常住居民
+
+[Blender 成品预览](ordinary/preview.png) · [24 个 Studio 任务与原件哈希](ordinary/studio.json)逐一对应 `resident-01` 至 `resident-24`。本批每人一张正面 A 姿参考图，私有 H3.5 建模 60 积分，UE5 Mannequin 绑骨 20 积分，GLB 2K。4,215 → 2,295，共 1,920 积分。原始模型 95,032–99,882 个三角面，65 或 66 根骨骼。
+
+将每人的绑定文件放在 `Saved/Automation/StudioCast/resident-NN/rig.glb`，使用下方相同的 Blender 命令。David 沿用核心角色的减面目标，Leo 和 Nina 也使用该目标以保留小腿轮廓。其余人物优先保留手指、脸部和 UV 接缝。成品含道具、18 段动作和 6 个表情。面部参数按各人贴图与深度估算，近景需另验。
+
+导入普通居民时只运行 `import_characters.py`，用 `-TWTownResidents` 替换 `-TWStudioCast`。先导入六名核心居民。导入器复用已完成的角色，按编号写入 `StudioCast/ordinary.json`。编辑器 `--studio-cast` 和 Win64 构建均读取这份清单，未导入时继续使用角色的备用外观。
+
 ## 复验
 
 在仓库根执行，先完成 [基础资产导入](../../engineering/UNREAL_AUTOMATION.md) 和 Alice C 的导入。下载的绑定模型放入 `Saved/Automation/StudioCast/<角色 ID>/rig.glb`，路径相对于 UE 工程。原始模型和优化工程只保存在本机，清理 Saved 前请备份。已有优化模型和 manifest 时可以跳过 Blender 步骤。

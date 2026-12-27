@@ -120,6 +120,7 @@ export function TownSocietyPanel({ society, locations, agentNames, tick }: Props
         {section === "residents" && society.residents?.map((resident) => (
           <article key={resident.id}>
             <h3>{person(resident.id)}</h3>
+            <p>{resident.tier === "ordinary" ? "普通居民" : "核心居民"}</p>
             <Amounts values={{ 现金: resident.cash, 收入: resident.income, 支出: resident.spent, 欠薪: resident.arrears }} />
           </article>
         ))}

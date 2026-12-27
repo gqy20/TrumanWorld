@@ -54,3 +54,26 @@ async def test_town_public_fields_hide_private_state_and_allow_old_runs(client, 
     await db_session.commit()
     WORLD_READ_CACHE.invalidate_prefix("world:")
     assert (await client.get(path)).raise_for_status().json().get("town_society") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [6, 24])
+async def test_optional_residents_share_rights_but_keep_unique_identities(client, extra):
+    body = dict(
+        name="population",
+        scenario_type="narrative_world",
+        auto_start=False,
+        ordinary_residents=extra,
+    )
+    created = (await client.post("/api/runs", json=body)).raise_for_status().json()
+    data = (await client.get(f"/api/runs/{created['id']}/world")).raise_for_status().json()
+    town = data["town_society"]
+    ordinary = {r["id"] for r in town["residents"] if r["tier"] == "ordinary"}
+    assert len(ordinary) == extra
+    assert len({a["config_id"] for a in data["agents"]}) == extra + 6
+    assert all(a["visual_asset_id"] for a in data["agents"] if a["id"] in ordinary)
+    assert any(j["to_id"] in ordinary for j in town["contracts"])
+    assert (await client.post("/api/runs", json=dict(body, seed_demo=False))).status_code == 400
+    assert (
+        await client.post("/api/runs", json=dict(body, ordinary_residents=25))
+    ).status_code == 422

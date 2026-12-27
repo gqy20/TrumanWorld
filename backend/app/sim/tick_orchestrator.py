@@ -422,6 +422,10 @@ class TickOrchestrator:
         relationship_context: dict[str, dict[str, object]] | None = None,
         director_directives: list[dict] | None = None,
     ) -> ActionIntent:
+        if profile.get("tier") == "ordinary":
+            from app.sim.town_population import routine
+
+            return routine(world, agent_id, profile, home_location_id)
         nearby_agent_id = (
             find_recent_conversation_partner(
                 world,

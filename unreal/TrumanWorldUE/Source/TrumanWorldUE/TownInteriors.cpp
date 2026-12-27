@@ -539,8 +539,10 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         if (!SameFloor)
             Steps(*To, true, OnSteps && From == To);
         const FVector A = SameFloor ? Start : To->Entry();
-        Avoid = To->Furniture(A, Goal);
-        Valid = Append(A, Goal, Destination, Avoid, SameFloor ? TEXT("inside") : TEXT("to_station"));
+        const auto Arrival = To->Furniture(A, Goal);
+        Valid = Append(A, Goal, Destination, Arrival, SameFloor ? TEXT("inside") : TEXT("to_station"));
+        // Keep departure furniture for pedestrian sidesteps until the whole trip ends.
+        Avoid.Append(Arrival);
     }
     if (!Valid)
     {

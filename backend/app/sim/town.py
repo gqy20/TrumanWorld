@@ -68,7 +68,14 @@ def seed_town(run, agents, locations):
                     )
                 )
     residents = {
-        a.id: dict(id=a.id, cash=DEFAULT_SEED_CAPITAL_CENTS, income=0, spent=0, arrears=0)
+        a.id: dict(
+            id=a.id,
+            tier=(a.profile or {}).get("tier", "core"),
+            cash=DEFAULT_SEED_CAPITAL_CENTS,
+            income=0,
+            spent=0,
+            arrears=0,
+        )
         for a in agents
     }
     run.metadata_json = {

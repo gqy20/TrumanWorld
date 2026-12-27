@@ -237,6 +237,18 @@ uv run --project backend --frozen python tools/unreal/live_demo.py --duration 14
 
 只录 UE 画面与界面，无声音。MP4 按实际采集时间编码，24 fps 输出会重复帧。旁边的 `.timeline.json` 记录帧数、采集时长和最大间隔，按步索引时间，归档回放另有项目变化。原始 PNG 在启动时打印的运行目录中。
 
+## 常住人口
+
+Web 新建运行时选择海湾小镇的常住人口。默认 6 人，可改为 12 或 30 人。对应 `POST /api/runs` 的 `ordinary_residents` 为 0、6 或 24，扩容仅支持开启 `seed_demo` 的 `narrative_world`。现有运行不变。
+
+```powershell
+uv run --directory backend --frozen python -m scripts.town_replay --ordinary 6 --steps 60 --tick-minutes 15 --output ../tmp/town12
+uv run --directory backend --frozen python -m scripts.town_replay --ordinary 24 --steps 23 --tick-minutes 60 --output ../tmp/town30
+uv run --project backend --frozen python tools/unreal/package_demo.py launch --archive-frames tmp/town30 --record tmp/residents.mp4 --director
+```
+
+两组分别检查分时行动和跨日恢复。比较人口影响时，固定步长、步数和种子，仅改变 `--ordinary`。输出目录和录像均须使用新名称。
+
 ## 小镇社会
 
 在仓库根启动本机六人 Live。默认进入经营页，关闭窗口即清理本轮临时数据库。

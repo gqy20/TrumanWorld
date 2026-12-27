@@ -272,6 +272,15 @@ describe('API', () => {
   })
 
   describe('createRunResult', () => {
+    it('sends the extra population for the seeded town', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'town' }),
+      } as unknown as Response)
+      await createRunResult('Town', 'narrative_world', true, 5, 24)
+      expect(JSON.parse(mockFetch.mock.calls[0][1]?.body as string).ordinary_residents).toBe(24)
+    })
+
     it('posts with correct body and returns result payload', async () => {
       const mockResponse = { id: '1', name: 'Test', status: 'created', scenario_type: 'open_world' }
       mockFetch.mockResolvedValueOnce({

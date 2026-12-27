@@ -223,6 +223,10 @@ class BundleWorldSeedBuilder:
 
         from app.sim.town import seed_town
 
+        if (run.metadata_json or {}).get("ordinary_residents"):
+            from app.sim.town_population import populate
+
+            populate(run, agents, locations)
         seed_town(run, agents.values(), locations.values())
         assets = self._build_assets(run_id, locations, agents)
 

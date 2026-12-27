@@ -1,0 +1,194 @@
+[
+  {
+    "id": "resident-01",
+    "name": "David",
+    "job": "36b0ff72-ad99-4898-8ae8-364fb233d2fa",
+    "sha256": "07f347aae85fec6b512e32edd1cbc0b981a112b15dc7f45f6fd80f22918677af",
+    "joints": 65,
+    "triangles": 96402
+  },
+  {
+    "id": "resident-02",
+    "name": "Emma",
+    "job": "581a0be4-27e6-496c-84b2-7da27619299a",
+    "sha256": "318c1095620fe0b1bc4051de27ce4548704bfee561289d375255efe6e61482f9",
+    "joints": 66,
+    "triangles": 99408
+  },
+  {
+    "id": "resident-03",
+    "name": "Leo",
+    "job": "8ecb37f6-bb3e-4c71-83ec-e025fc5eaa02",
+    "sha256": "21878ed9aeef6a1e76db68a6156f7c472a92fe92572b502d5e55e43d1847df02",
+    "joints": 65,
+    "triangles": 99636
+  },
+  {
+    "id": "resident-04",
+    "name": "Nina",
+    "job": "ec7c982b-f8fc-42fd-9d2c-b80f2c48608f",
+    "sha256": "cb09250227457eef12b6577fa145060bdffe408ef6d112484d9eff08483848c0",
+    "joints": 66,
+    "triangles": 95032
+  },
+  {
+    "id": "resident-05",
+    "name": "Owen",
+    "job": "a7eaa687-a107-42e4-a472-a6037db4f4ab",
+    "sha256": "a38f7a91225d04ca5d927d960006e43dbb2fe1ffb7be1715bfd074d40c70ec64",
+    "joints": 65,
+    "triangles": 99042
+  },
+  {
+    "id": "resident-06",
+    "name": "Iris",
+    "job": "2e4042e2-f10c-46a7-89fa-3dc95ae6e4a3",
+    "sha256": "938d8b3907ed23967530ae36a511d89a6f572bd5de167a27c9006ce64b41ccf2",
+    "joints": 66,
+    "triangles": 99838
+  },
+  {
+    "id": "resident-07",
+    "name": "Sam",
+    "job": "d794d78a-e556-44bb-926a-5bdc240f05f7",
+    "sha256": "97924b7912f41705d9cbe726152ed29bd1daa91076bc47913573476ffa365b98",
+    "joints": 66,
+    "triangles": 99224
+  },
+  {
+    "id": "resident-08",
+    "name": "Lily",
+    "job": "0e300f83-5222-4259-9a32-24f613e69d49",
+    "sha256": "82aaf34dbcdbd4e9f1b78a2ea6387fdcfd280f82504c0a24cac63e8ba7788667",
+    "joints": 66,
+    "triangles": 98024
+  },
+  {
+    "id": "resident-09",
+    "name": "Max",
+    "job": "becfb036-1be0-4c66-a402-c5a349dd4c47",
+    "sha256": "97ce5b710164e8a5d71828df42beecd239e1472d2d60c2e775a00ca71f0db0d2",
+    "joints": 65,
+    "triangles": 99052
+  },
+  {
+    "id": "resident-10",
+    "name": "Zoe",
+    "job": "f37f9587-4e24-4803-9379-bb925c2072d7",
+    "sha256": "9f29e74214fb922bf1c37361bf64349ba8b45f6af56c3a70d9e634b6fe46ca5a",
+    "joints": 65,
+    "triangles": 99744
+  },
+  {
+    "id": "resident-11",
+    "name": "Adam",
+    "job": "06c46c46-0d38-421f-9338-412a67d30384",
+    "sha256": "8032b8fb472a5bf8658b95a40dc71767895c7bb20e7b59a3583ccaf68b55a8bb",
+    "joints": 66,
+    "triangles": 98618
+  },
+  {
+    "id": "resident-12",
+    "name": "Ruby",
+    "job": "91d28f27-83ae-49ad-93f7-2ceb41abcfff",
+    "sha256": "4a7e0e4d7b7875357ba0021dfad024122a3f510cf49cb15e24765f2e6b47fdcf",
+    "joints": 65,
+    "triangles": 99628
+  },
+  {
+    "id": "resident-13",
+    "name": "Ian",
+    "job": "1f56ba0c-6689-4cec-90a1-fa94c1e5d340",
+    "sha256": "afad32baf8e12bc69f76521977129173602d16509da7b94eba5d5553395f5632",
+    "joints": 66,
+    "triangles": 99032
+  },
+  {
+    "id": "resident-14",
+    "name": "Mia",
+    "job": "cf54bdbc-a037-49b6-bc79-cbe1cdd90529",
+    "sha256": "c5d8704f78f48526e54bfe56367935f01bf86b587d1341acf7f6ddf23758fd8a",
+    "joints": 65,
+    "triangles": 99774
+  },
+  {
+    "id": "resident-15",
+    "name": "Noah",
+    "job": "f14d9d78-439a-4325-8835-7a4540d6f040",
+    "sha256": "0eb5131f672cb24c8b4a30ba1bfee8459883967094ec0c5873b1afcb2392da9c",
+    "joints": 65,
+    "triangles": 99234
+  },
+  {
+    "id": "resident-16",
+    "name": "Eva",
+    "job": "f84a97e9-d8ff-4768-acec-37b08aec758d",
+    "sha256": "901c85fabf2e8b8a6befff457cfc3ae856894f749a31e3728e3d5969a2ee48d1",
+    "joints": 65,
+    "triangles": 99478
+  },
+  {
+    "id": "resident-17",
+    "name": "Luis",
+    "job": "0511e1f7-80b6-4710-a103-4eaca9165daa",
+    "sha256": "87743cc96ea409d835a0ecbdf9dc3abd0271fa632a574facee44eb66bc224f45",
+    "joints": 65,
+    "triangles": 99588
+  },
+  {
+    "id": "resident-18",
+    "name": "Jade",
+    "job": "176dbfad-4c1e-4405-b474-ed1b7d42f3b5",
+    "sha256": "5663ec7eed4072543d91fc9ba7b5d2c2cc5536b057bcdadcb0111abf08e4a4f7",
+    "joints": 65,
+    "triangles": 97508
+  },
+  {
+    "id": "resident-19",
+    "name": "Jack",
+    "job": "af446f54-0000-4e2d-84e6-91e29425b22b",
+    "sha256": "6d027b89de8a44eb7cc88501b76cab93a39b1794189a9c8b1b6074c559158fe2",
+    "joints": 65,
+    "triangles": 98522
+  },
+  {
+    "id": "resident-20",
+    "name": "Rosa",
+    "job": "a9687277-3f86-481e-a215-2e51754eab16",
+    "sha256": "163a9293cbe834ffd93204233b46c9a9aa669341abbce722fee96f883dd84176",
+    "joints": 66,
+    "triangles": 99882
+  },
+  {
+    "id": "resident-21",
+    "name": "Ben",
+    "job": "92ddb664-c381-44cb-b59f-d83ce6fb202d",
+    "sha256": "587d0840940bff148ccabfe56f19ba7b4b9dcbe7dd3faf2d0af21015d1addbe4",
+    "joints": 66,
+    "triangles": 99392
+  },
+  {
+    "id": "resident-22",
+    "name": "Amy",
+    "job": "e92cf187-1cc0-4ec0-9151-6fe428621489",
+    "sha256": "26a8a2d13dfbbb62e019f37ab5354550b13d44873b7d30621f895741c94a0ca3",
+    "joints": 65,
+    "triangles": 98398
+  },
+  {
+    "id": "resident-23",
+    "name": "Eric",
+    "job": "1c21d8b6-92e6-45b4-9b78-9f32df333979",
+    "sha256": "0e37dde81c6bd44aecdfd8f5a6d1db32d32f5c5c420fe58b706e683419a83374",
+    "joints": 65,
+    "triangles": 96162
+  },
+  {
+    "id": "resident-24",
+    "name": "Lucy",
+    "job": "b0a6398d-79ab-49bc-b8a8-8aca74a34833",
+    "sha256": "920a6dfa5d84044abbee7eda7ce4b474eeca60126ea4a6b0290d461783ca76cb",
+    "joints": 66,
+    "triangles": 98940
+  }
+]

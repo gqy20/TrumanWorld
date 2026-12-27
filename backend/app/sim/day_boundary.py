@@ -357,6 +357,10 @@ async def run_morning_planning(
     settings = get_settings()
 
     async def plan_one(agent: Agent) -> tuple[str, str, dict | None]:
+        if (agent.profile or {}).get("tier") == "ordinary":
+            from app.sim.town_population import daily_plan
+
+            return agent.id, agent.name, daily_plan(agent.profile, today)
         config_id = (agent.profile or {}).get("agent_config_id") or agent.id
         yesterday_execution = yesterday_execution_by_agent.get(agent.id, "")
 
@@ -490,6 +494,7 @@ async def run_evening_reflection(
     async with AsyncSession(engine, expire_on_commit=False) as read_session:
         agent_repo = AgentRepository(read_session)
         agents = list(await agent_repo.list_for_run(run_id))
+        agents = [a for a in agents if (a.profile or {}).get("tier") != "ordinary"]
         pending, events_by_agent = await _load_evening_inputs(
             read_session,
             run_id=run_id,

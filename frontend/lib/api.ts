@@ -400,12 +400,14 @@ export async function createRunResult(
   scenarioType?: string,
   seedDemo = true,
   tickMinutes = 5,
+  ordinaryResidents = 0,
 ): Promise<ApiResult<CreateRunResponse>> {
   const payload: Record<string, unknown> = {
     name,
     seed_demo: seedDemo,
     tick_minutes: tickMinutes,
   };
+  if (ordinaryResidents) payload.ordinary_residents = ordinaryResidents;
   if (scenarioType) {
     payload.scenario_type = scenarioType;
   }

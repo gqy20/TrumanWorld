@@ -19,6 +19,18 @@ VISUALS = {
 }
 
 
+def add_resident_cast(characters, folder):
+    path = folder / "StudioCast/ordinary.json"
+    if path.is_file():
+        extra = json.loads(path.read_text(encoding="utf-8"))
+        allowed = {f"resident-{i:02d}" for i in range(1, 25)}
+        if not extra.keys() <= allowed or any(
+            row["clips"].keys() != characters["alice"]["clips"].keys() for row in extra.values()
+        ):
+            raise ValueError("Invalid resident cast")
+        characters.update(extra)
+
+
 def centimeters(position):
     if (
         not isinstance(position, list)
@@ -308,7 +320,7 @@ def public_society(snapshot, agents, locations):
     return dict(
         **({"projects": projects} if isinstance(source.get("projects"), list) else {}),
         residents=rows(
-            source, "residents", numbers=("cash", "income", "spent", "arrears")
+            source, "residents", labels=("tier",), numbers=("cash", "income", "spent", "arrears")
         ),
         businesses=businesses,
         issues=rows(
@@ -563,8 +575,15 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
     slots = Counter()
     for key, a in sorted(agents.items()):
         config = a["config_id"]
-        if a["visual_asset_id"] != f"narrative_world/{config}" or config not in characters:
-            raise ValueError(f"{key}: 未导入的角色 {config}")
+        appearance = config
+        if isinstance(config, str) and config.startswith("resident-"):
+            if not key.endswith("-" + config) or not isinstance(a["visual_asset_id"], str):
+                raise ValueError(f"{key}: 无效居民身份")
+            appearance = a["visual_asset_id"].removeprefix("narrative_world/")
+            if config not in characters:
+                config = appearance
+        if a["visual_asset_id"] != f"narrative_world/{appearance}" or appearance not in characters:
+            raise ValueError(f"{key}: 未导入的角色 {appearance}")
         info = characters[config]
         move = a.get("movement") or {}
         action = (a.get("activity") or {}).get("visual_state") or "idle"

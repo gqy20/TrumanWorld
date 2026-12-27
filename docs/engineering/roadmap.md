@@ -17,6 +17,10 @@
 
 [场景与验收](../product/FEATURE_TOWN_SOCIETY.md) · [跨端字段](INTEGRATION_BACKLOG.md#int-016-小镇社会)
 
+### 人口分层 · P1–P2
+
+已支持 6、12、30 人。普通居民按日程行动，与核心居民共用工资、购买、交谈和表决规则。[验收结果](INTEGRATION_TESTING.md#常住人口-p1p2)。[24 名普通居民](../references/characters/README.md#普通常住居民)已有独立模型。游客、动态升级、换装与长期压测留到 P3–P6。
+
 **后续顺序**　先用高峰客流、单独开关外摆和多种子长跑，验证移位前后通行时间、排队流失、外摆增收与居民现金。五日样本中外摆没有增加成交。T5 验证制度修订与撤权，T6 追踪技能和文化传播，T7 比较长期社会历史。阶段仅表示研发顺序。
 
 [社会演化研究](../product/FEATURE_SOCIAL_EVOLUTION.md)提供观察标准。[公共林地实验](SOCIAL_EVOLUTION_PILOT.md)暂缓，保留独立参数预检，避免把现代小镇已有的产权与职业误计为自主创造。

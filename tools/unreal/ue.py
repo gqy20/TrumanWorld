@@ -726,6 +726,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 studio[k]["clips"].keys() != characters[k]["clips"].keys() for k in characters
             ):
                 raise ValueError("Studio 居民或动作清单不匹配")
+            snapshot.add_resident_cast(studio, OUT)
             characters = studio
         elif getattr(opts, "alice_sample", False):
             sample = json.loads((OUT / "Alice-C/optimized/imported.json").read_text(encoding="utf-8"))
@@ -971,7 +972,7 @@ def main():
     parser.add_argument("--run-id", help="live: 仿真 UUID；logs: 历史运行目录名")
     parser.add_argument("--lod-run", help="snapshot/live: 使用 lod 运行目录中的咖啡馆道具")
     parser.add_argument("--alice-sample", action="store_true", help="snapshot/live: 使用单独导入的 Alice C 样板")
-    parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用六位 Studio 居民")
+    parser.add_argument("--studio-cast", action="store_true", help="snapshot/live: 使用 Studio 核心角色和已导入的普通居民")
     parser.add_argument("--director-check", action="store_true", help="snapshot: 离屏验证导演面板、鼠标与镜头")
     parser.add_argument("--town-view", choices=("Island", "Garden", "Coast", "Lane", "Pier",
                                                "Home", "Flat", "Cafe", "Office", "Clinic", "Mall"),
