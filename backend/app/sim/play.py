@@ -81,10 +81,9 @@ def walk(person, coords, xyz):
     x, _, z = xyz
     if dist(here, (x, here[1], z)) > limit:
         return None
-    for i in (0, 2):
-        axis = [p[i] for p in coords.values()]
-        if not min(axis) - RADIUS <= xyz[i] <= max(axis) + RADIUS:
-            return None
+    # UE street bounds in metres (UE Y, -UE X). Building centres omit the waterfront.
+    if not (-19.4 <= x <= 19.4 and -17.9 <= z <= 14.7):
+        return None
     nearest = min(coords, key=lambda key: dist((x, z), coords[key][::2]))
     anchor = coords[nearest]
     if dist((x, z), anchor[::2]) <= RADIUS:

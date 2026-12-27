@@ -670,3 +670,15 @@ async def test_dialogue_provider_is_opt_in_and_private(monkeypatch, caplog):
     assert await dialogue_action(text) == {"topic": "chat"}
     assert await dialogue_action("停电了吗？") == {"topic": "incident"} and len(calls) == 2
     assert text not in caplog.text
+
+
+def test_apartment_walk_reaches_street_but_stays_on_island(monkeypatch):
+    from types import SimpleNamespace
+    from app.sim import play
+
+    person = SimpleNamespace(current_location_id="home", status={}, movement=None, activity=None)
+    coords = {"home": (-12.0, 0.0, 2.6)}
+    for step, z in enumerate([4.85, 6.5, 7.0, 9, 11, 13, 14.7, 14.8]):
+        monkeypatch.setattr(play, "time", lambda t=step: t + 100)
+        assert bool(play.walk(person, coords, [-12, 0, z])) == (z <= 14.7)
+    assert not play.close_enough(person, coords)
