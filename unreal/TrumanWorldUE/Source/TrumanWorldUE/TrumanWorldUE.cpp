@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
+#include "Misc/CoreDelegates.h"
 #include "UnrealClient.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
@@ -31,11 +32,22 @@ void ASandboxGameMode::StartPlay()
 #if !UE_BUILD_SHIPPING
     if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
     {
+        FParse::Value(FCommandLine::Get(), TEXT("TWArchiveFrames="), ArchiveFrames);
         if (!ConsumeLive())
         {
             UE_LOG(LogTrumanWorld, Error, TEXT("TW_LIVE_FAILED reason=initial_scene"));
             FGenericPlatformMisc::RequestExitWithStatus(false, 1);
             return;
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("TWFrameTimes")))
+        {
+            // The simulation clock is fixed during archive export. Sample real engine frames.
+            FCoreDelegates::OnEndFrame.AddWeakLambda(this, [Last = 0.0]() mutable {
+                const double Now = FPlatformTime::Seconds();
+                if (Last > 0)
+                    UE_LOG(LogTrumanWorld, Display, TEXT("TW_FRAME_TIME ms=%.3f"), (Now - Last) * 1000);
+                Last = Now;
+            });
         }
         GetWorldTimerManager().SetTimer(LiveTimer, this, &ASandboxGameMode::StepLive, 1.f / 30.f, true);
     }

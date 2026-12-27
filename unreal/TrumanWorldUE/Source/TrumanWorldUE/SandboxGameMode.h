@@ -118,7 +118,7 @@ class ASandboxGameMode : public AGameModeBase
     bool BuildWorld(const TSharedPtr<FJsonObject> &Scene,
                     TMap<FString, ASkeletalMeshActor *> &OutAgents);
     bool LoadSnapshot();
-    bool ConsumeLive();
+    bool ConsumeLive(const FString &File = TEXT("live.json"));
     void StepLive();
     FTimerHandle LiveTimer;
     TArray<FBox> Footprints;
@@ -167,6 +167,7 @@ class ASandboxGameMode : public AGameModeBase
     FTimerHandle ReplayTimer;
     int32 ReplayFrameIndex = 0;
     int32 ReplayShotIndex = 0;
+    int32 ArchiveFrames = 0;
     double ReplayTime = 0.0;
     bool bShotPending = false;
     bool bReplayFinished = false;

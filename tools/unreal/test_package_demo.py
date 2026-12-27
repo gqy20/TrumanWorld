@@ -127,6 +127,23 @@ class DemoTest(unittest.TestCase):
         self.assertIn("-TWSociety=1", args)
         self.assertFalse(demo.parse_args(["launch", "--society", "issues"]).allow_control)
 
+    def test_archive_has_no_wall_clock_polling(self):
+        (self.package / "bridge.json").write_text("[{},{}]")
+        with (
+            patch("recording.ArchivePlayback") as archive,
+            patch("recording.encode_archive", return_value={}),
+            patch("recording.output_check"),
+            patch("package_demo.shutil.which", return_value="ffprobe"),
+            patch.object(ue, "check_png"),
+        ):
+            archive.return_value.run = "demo"
+            archive.return_value.frame_count = 183
+            self.run_cli("launch", "--package", str(self.package), "--archive-frames", "frames",
+                         "--record", "out.mp4")
+        args = self.execute.call_args.args[1]
+        self.assertTrue({"-TWArchiveFrames=183", "-FPS=30", "-UseFixedTimeStep"} <= set(args))
+        self.assertIsNone(self.execute.call_args.kwargs["live"])
+
     def test_live_polls_before_launch(self):
         (self.package / "bridge.json").write_text("[{},{}]")
         with patch.object(demo, "Live") as bridge:

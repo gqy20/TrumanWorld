@@ -100,6 +100,7 @@ def stage_client(root):
         "client",
         "package_demo",
         "recording",
+        "project_cache",
         "device_check",
         "director_benchmark",
         "ue",

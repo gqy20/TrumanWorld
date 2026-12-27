@@ -145,14 +145,22 @@ def run_game(opts, root, exe, user, run, password):
     if opts.record:
         from recording import output_check
         output_check(opts.record)
-        args.extend(["-TWFilm","-ExecCmds=t.MaxFPS 30"])
+        args.extend(["-TWFilm", "-TWFrameTimes"])
+        if not opts.archive_frames:
+            args.append("-ExecCmds=t.MaxFPS 30")
     if opts.archive_frames:
-        from recording import ArchivePlayback
-        models,cast=read(root/"bridge.json")
-        bridge=ArchivePlayback(run,opts.archive_frames,[read(snapshot.MAP),models,cast,None],ue.event)
-        bridge.poll()
-        args.append("-TWLive")
-        markers=["TW_LIVE_APPLIED","TW_LIVE_DONE"]
+        from recording import FPS, ArchivePlayback
+
+        if not shutil.which("ffprobe"):
+            raise RuntimeError("ffprobe not found")
+        models, cast = read(root / "bridge.json")
+        bridge = ArchivePlayback(
+            run, opts.archive_frames, [read(snapshot.MAP), models, cast, None], ue.event
+        )
+        args.extend(
+            ["-TWLive", "-UseFixedTimeStep", f"-FPS={FPS}", f"-TWArchiveFrames={bridge.frame_count}"]
+        )
+        markers = ["TW_LIVE_APPLIED", "TW_LIVE_DONE"]
     elif opts.run_id:
         models, cast = read(root / "bridge.json")
         bridge = Live(
@@ -218,18 +226,22 @@ def run_game(opts, root, exe, user, run, password):
     smoke = opts.capture or opts.duration or opts.verify_story or opts.record
     if smoke:
         args.extend(["-RenderOffscreen", "-unattended", "-nosound"])
+    seconds = bridge.frame_count * 2 if opts.archive_frames else opts.duration + (opts.story or 0)
     result = ue.execute(
         "packaged",
         args,
         markers,
-        timeout=(len(bridge.files)*8+180 if opts.archive_frames else opts.duration+(opts.story or 0)+180) if smoke else None,
+        timeout=seconds + 180 if smoke else None,
         cwd=root / "TrumanWorldUE",
-        live=bridge,
+        live=None if opts.archive_frames else bridge,
         context={"simulation_run_id": bridge.run} if bridge else None,
     )
-    if opts.record:
+    if opts.archive_frames:
+        from recording import encode_archive
+        result["recording"] = encode_archive(run, opts.record, bridge)
+    elif opts.record:
         from recording import encode
-        result["recording"]=encode(run,opts.record,getattr(bridge,"chapters",[]))
+        result["recording"] = encode(run, opts.record)
     if opts.capture or opts.duration or opts.archive_frames:
         ue.check_png(run / ("Live.png" if bridge else "Snapshot.png"))
     return result

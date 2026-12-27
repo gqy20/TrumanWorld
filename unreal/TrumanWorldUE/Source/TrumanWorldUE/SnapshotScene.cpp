@@ -1691,10 +1691,10 @@ bool FLiveEnvelopeTest::RunTest(const FString &Parameters)
 #endif
 
 // The CLI publishes a single validated scene and waits for deletion before publishing again.
-bool ASandboxGameMode::ConsumeLive()
+bool ASandboxGameMode::ConsumeLive(const FString &File)
 {
     FRow Data;
-    if (!ReadScene(TEXT("live.json"), Data))
+    if (!ReadScene(File, Data))
         return false;
     if (const TCHAR *Reason = LiveEnvelopeError(*Data, LiveTick, LiveRunId, LiveMapId, LiveMapHash))
     {
@@ -1946,16 +1946,30 @@ bool ASandboxGameMode::ConsumeLive()
     UE_LOG(LogTrumanSnapshot, Display,
            TEXT("TW_LIVE_APPLIED tick=%d request_id=%s status=%s speed=%.2f agents=%d"),
            Tick, *Data->GetStringField(TEXT("request_id")), *Status, Speed, States.Num());
-    return IFileManager::Get().Delete(*(EvidenceDir() / TEXT("live.json")), true);
+    return IFileManager::Get().Delete(*(EvidenceDir() / File), true);
 }
 
 void ASandboxGameMode::StepLive()
 {
-    if (++LiveStep % 6 == 0)
+    // Startup can tick before the first viewport draw. Do not advance past a pending capture.
+    if (ArchiveFrames > 0 && FScreenshotRequest::IsScreenshotRequested())
+        return;
+    ++LiveStep;
+    if (ArchiveFrames > 0 && FilmFrame < ArchiveFrames)
+    {
+        const FString Next = FString::Printf(TEXT("archive-%d.json"), FilmFrame);
+        if (IFileManager::Get().FileExists(*(EvidenceDir() / Next)) && !ConsumeLive(Next))
+        {
+            UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_ARCHIVE_FAILED frame=%d"), FilmFrame);
+            FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+    }
+    else if (ArchiveFrames > 0 || LiveStep % 6 == 0)
     {
         const FString Dir = EvidenceDir();
         auto &Files = IFileManager::Get();
-        if (Files.FileExists(*(Dir / TEXT("stop"))))
+        if (ArchiveFrames > 0 || Files.FileExists(*(Dir / TEXT("stop"))))
         {
             GetWorldTimerManager().ClearTimer(LiveTimer);
             FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([Tick = LiveTick] {
@@ -1995,7 +2009,7 @@ void ASandboxGameMode::StepLive()
     if (bLiveStale)
         return;
     TickTownDoors();
-    if (bFilm && LiveStep % 2 == 0 && !FScreenshotRequest::IsScreenshotRequested())
+    if (bFilm && (ArchiveFrames > 0 || LiveStep % 2 == 0) && !FScreenshotRequest::IsScreenshotRequested())
         FScreenshotRequest::RequestScreenshot(EvidenceDir() / FString::Printf(TEXT("Motion%04d.png"), FilmFrame++),
             FParse::Param(FCommandLine::Get(), TEXT("TWDirector")), false);
     for (auto &Pair : WorldAgents)
