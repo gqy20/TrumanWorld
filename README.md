@@ -1,22 +1,71 @@
-# Truman World
+<h1 align="center">Truman World</h1>
 
-海滨小镇里有六名居民。你可以让咖啡馆临时停业，跟拍原本要去喝咖啡的人，再到时间线查看他们去了哪里、和谁交谈。导演能改变环境，居民自行决定下一步。
+<p align="center"><strong>你让公寓停了电。走到街上，居民会告诉你什么？</strong></p>
 
-[在线体验](https://home.gqy20.top/projects/trumanworld/) · [Windows 演示](docs/operations/TOWN_DEMO.md) · [文档](docs/README.md) · [路线图](docs/engineering/roadmap.md) · [更新记录](CHANGELOG.md)
+<p align="center">
+  <a href="docs/operations/UE_OFFLINE_GAME.md">Windows 试玩指南</a> ·
+  <a href="https://home.gqy20.top/projects/trumanworld/">在线体验</a> ·
+  <a href="docs/README.md">文档</a> ·
+  <a href="docs/engineering/roadmap.md">路线图</a> ·
+  <a href="CHANGELOG.md">更新记录</a>
+</p>
+
+![海滨小镇实机主菜单，海岛中央的广场连接住宅、商店和办公区](docs/images/ue-town.jpg)
+
+在这座 UE5 海滨小镇，6 位核心居民和最多 24 位普通居民有自己的日程。你可以给他们制造一点麻烦，也可以走进街区，亲自问问刚才发生了什么。
+
+## 同一次停电，两本笔记
+
+| 06:15 · 楚门在公寓门口遇见 Emma | 07:10 · 换成 Emma，走进咖啡馆 |
+|---|---|
+| ![楚门按 T 向 Emma 输入中文问题，右侧显示两条调查笔记](docs/images/ue-talk.jpg) | ![Emma 在咖啡馆查看自己的余额和一条转述记录](docs/images/ue-cafe.jpg) |
+| **你看到的，和别人告诉你的。** 楚门调查现场，再询问 Emma。两条记录指向同一次停电。他把亲历的那条分享给了 Emma。 | **同一局，每个人知道的事不同。** 接管 Emma 后，只能翻到她收到的那条转述。 |
+
+这组画面来自 [30 人独立客户端实测](docs/engineering/INTEGRATION_TESTING.md#可玩小镇-int-019)。07:15，Emma 买了一杯 1.50 元的咖啡。退出重启后，小镇从第 17 步继续。
+
+## 第一次进镇
+
+解压完整 Win64 包，运行 `Play.cmd`。选择 **新建世界 → 6、12 或 30 人 → 选择身份 → 进入小镇**。默认离线运行，无需 API 密钥。顶部随时可切换身份，按 <kbd>P</kbd> 暂停，右上角保存并返回。
+
+- **导演**　选海滨公寓，点「断电 3 步」。等世界推进，再切到楚门。
+- **楚门**　用 <kbd>WASD</kbd> 步行，按 <kbd>E</kbd> 调查。靠近居民，点「换人」选交谈对象，按 <kbd>T</kbd> 输入中文，回车发送。等下一步看回应。
+- **居民**　从名单接管另一人。按 <kbd>J</kbd> 翻笔记，选一条后按 <kbd>F</kbd> 追问或点击分享。到咖啡馆按 <kbd>B</kbd> 购买，等结算确认。
+- **观察者**　交还角色，看居民如何继续生活。按 <kbd>1</kbd> 看全岛，<kbd>Tab</kbd> 换人，<kbd>8</kbd> 自动跟拍。
+
+[完整按键与镜头](docs/operations/TOWN_DEMO.md#本地多身份游戏) · [存档位置与备份](docs/operations/UE_OFFLINE_GAME.md) · [本地录制一局](docs/operations/UE_HUD_RECORDING.md)
+
+## 换个视角看小镇
+
+**Web 导演台**可以创建长期运行的世界，查看人物关系、地点状态和事件时间线。适合追查居民改变计划的原因。
+
+<details>
+<summary>浏览 Web 导演台的五个界面</summary>
 
 ![Web 导演控制台的世界视图](docs/images/world-view.jpg)
 
-## 选择演示方式
+| 人物详情 | 地点详情 |
+|---|---|
+| ![人物详情](docs/images/agent-detail.png) | ![地点详情](docs/images/location-detail.png) |
+| **导演干预** | **事件回放** |
+| ![导演干预](docs/images/director-console.png) | ![事件回放](docs/images/event-timeline.png) |
 
-| 目标 | 入口 | 运行条件 |
-|---|---|---|
-| 看一天的编排剧情 | `StartDemo.cmd` | 解压完整 Win64 包，无需后端 |
-| 自由切换镜头、查看室内 | `Director.cmd` | 同一份离线快照，世界时间不推进 |
-| 跟拍自主行动的居民 | `make ue-live` | 本机已有 `dist/UE-Demo/Windows/` 和后端依赖。每次建立临时世界 |
-| 在导演、楚门和观察者间切换 | `make ue-build ue-play` | UE 5.9 开发机，需[小镇与角色资产](docs/operations/TOWN_DEMO.md) |
-| 创建长期运行的世界、查询人物和事件 | Web 导演控制台 | 启动下方服务，数据保存在所选数据库 |
+</details>
 
-## 本地启动 Web 控制台
+<details>
+<summary>选择 UE 启动方式 · 本地游戏、编排剧情、自由镜头与实时跟拍</summary>
+
+| 入口 | 用途 |
+|---|---|
+| `Play.cmd` | 完整 Win64 包，自主模拟、四种身份与本地存档 |
+| `StartDemo.cmd` | 观看一天的编排剧情 |
+| `Director.cmd` | 自由取景、查看室内，快照时间固定 |
+| `make ue-live` | 已打包客户端和本机后端依赖，每次创建临时世界 |
+| `make ue-build ue-play` | UE 5.9 开发机，需[小镇与角色资产](docs/operations/TOWN_DEMO.md) |
+
+</details>
+
+<details>
+<summary>从源码启动 Web 控制台</summary>
 
 需要 Python 3.13、uv、Node.js 24、pnpm 和 GNU Make 4.4。以下命令可在 PowerShell 或 Bash 中执行。已有配置时跳过对应的复制命令。
 
@@ -36,15 +85,6 @@ make install
 - **使用已有 PostgreSQL 或 Neon**　核对 `.env` 中的 `TRUMANWORLD_DATABASE_URL` 后执行 `make dev`。此命令会迁移目标数据库。
 
 打开 [Web 控制台](http://127.0.0.1:13000)，创建 `narrative_world` 并启动。后端 API 地址为 `http://127.0.0.1:18080/api`。也可以在仓库根目录执行 `make cli CLI_ARGS="run list"` 查看运行列表。
-
-<details>
-<summary>查看人物、地点、干预和回放界面</summary>
-
-| 人物详情 | 地点详情 |
-|---|---|
-| ![人物详情](docs/images/agent-detail.png) | ![地点详情](docs/images/location-detail.png) |
-| **导演干预** | **事件回放** |
-| ![导演干预](docs/images/director-console.png) | ![事件回放](docs/images/event-timeline.png) |
 
 </details>
 
