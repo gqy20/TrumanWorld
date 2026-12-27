@@ -68,3 +68,12 @@ INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录
 - 坐标为世界米制 [x, 高度, z]。角色位置只加在 agents 里的本人，移动按当前路线进度，驻留按地点锚点，无法定位为 null。地图 x/y 为旧地点平面坐标，优先使用 position_meters。在途者不参与同地问话。旧客户端忽略新增字段，旧服务缺字段时按空数组、空文本和无坐标处理。
 - POST /play/actions 新增 `{"tick":3,"action":"investigate"}` 和 `{"tick":4,"action":"ask","agent_id":"b"}`，agent_id 仅为问话对象。沿用 queued 回执，推进后读 feedback 及本人 clues。仅楚门和居民可操作。目标非同地、本人、跨运行或在途统一 409，不披露身份；参数不符 422。观察者及导演无角色线索。
 - 以推进开始时的现场有效停电或封闭为依据，调查记录亲历，问话按同地居民的信任决定告知或保留。没有证据不得虚构原因。只向本人返回近期线索及最近调查反馈，禁止原始指令、干预者、内部信任值或私人记忆。验收覆盖无异常、到场、过期恢复、协助/隐瞒、越权、重复与分支隔离。
+
+## INT-019 居民生活与空间交互
+
+沿用 INT-017 租约和 INT-018 证据。以下路径相对 `/play`。仅受控本人可见新增个人字段。
+
+- `GET view` 增加 `profile`（name、job、cash、energy、hunger、social、schedule），`reply` 文本、`nearby_ids` 和 `can_investigate`。需求为 0–100，金额采用经济系统单位。clues 可附 source、tick 和关联信息。
+- `POST position` 提交 tick、position_meters 三元组，返回校准后 position_meters。频率与仿真步长解耦，不消耗行动。换人、在途或纠正时以宿主回读为准。
+- `POST actions` 新增 talk（agent_id、text）、buy（按当前地点）、share（agent_id、clue_id）。沿用每步一次和 queued 回执。禁止日志记录问话正文、身份令牌或私有记忆。
+- 接管目标仅来自宿主的本局名单，角色端仅获得必要的公开名字与 ID。旧存档字段缺失时不得伪造余额、证词或交易结果。
