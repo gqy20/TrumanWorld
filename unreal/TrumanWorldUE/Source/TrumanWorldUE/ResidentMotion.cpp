@@ -10,6 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
 
 namespace
 {
@@ -70,9 +71,42 @@ void ReachCup(FCompactPose &Pose, FCompactPoseBoneIndex Hand, FVector Target, fl
     Pose[Hand].SetRotation((V.Inverse() * Original.GetRotation()).GetNormalized());
 }
 
+// Interpolate the displayed root and stride together. The actor stays at its navigation position.
+struct FStrideSample
+{
+    FVector Last = FVector::ZeroVector, Step = FVector::ZeroVector;
+    float Phase = 0, PhaseStep = 0, Alpha = 1;
+
+    void Update(FVector Position, float Seconds, float Length, float Delta, bool Walking)
+    {
+        if (!Walking || Delta <= 0 || Delta >= 1.f / 30 || FVector::DistSquared(Position, Last) > 35 * 35)
+            Alpha = 1;
+        else if (!Position.Equals(Last, .001))
+        {
+            Step = Position - Last;
+            PhaseStep = Seconds - Phase;
+            if (PhaseStep < 0)
+                PhaseStep += Length;
+            Alpha = 0;
+        }
+        Last = Position;
+        Phase = Seconds;
+        Alpha = FMath::Min(1.f, Alpha + 30.f * Delta);
+    }
+
+    FVector Offset() const { return Step * (Alpha - 1.f); }
+    float SampleTime(float Length) const
+    {
+        const float T = Phase - PhaseStep * (1.f - Alpha);
+        return T < 0 ? T + Length : T;
+    }
+};
+
 struct FResidentProxy : FAnimInstanceProxy
 {
     using FAnimInstanceProxy::FAnimInstanceProxy;
+    FStrideSample Stride;
+    FVector RootOffset = FVector::ZeroVector;
     UAnimSequence *Current = nullptr, *Previous = nullptr, *Upper = nullptr;
     float UpperTime = 0, UpperWeight = 0;
     float Time = 0, PreviousTime = 0, Blend = 1;
@@ -193,9 +227,15 @@ struct FResidentProxy : FAnimInstanceProxy
         Sway = Motion->Sway;
         ChestTurn = ChestIndex == INDEX_NONE ? 0.f : Motion->PeerTurn * .29f;
         HeadTurn = Motion->Glance + Motion->PeerTurn - ChestTurn;
+        const bool Walking = Current && Current == Motion->Walk && Current == Motion->Current &&
+            !Motion->Paused && !Motion->Seated;
+        const float Length = Walking ? Current->GetPlayLength() : 0.f;
+        const auto &Transform = Motion->GetOwningComponent()->GetComponentTransform();
+        Stride.Update(Transform.GetLocation(), Motion->Time, Length, Delta, Walking);
+        RootOffset = Transform.InverseTransformVector(Stride.Offset());
         Current = Motion->Current;
         Previous = Motion->Previous;
-        Time = Motion->Time;
+        Time = Stride.SampleTime(Length);
         PreviousTime = Motion->PreviousTime;
         Blend = FMath::SmoothStep(0.f, 1.f, Motion->Blend);
         Upper = Motion->Upper;
@@ -285,6 +325,7 @@ struct FResidentProxy : FAnimInstanceProxy
         for (const auto &Joint : Fingers)
             Rotate(Joint.Index, Joint.Axis, Joint.Weight * (Joint.Right ? GripR : GripL)
                 + Joint.Cup * Cup + Joint.Phone * Phone);
+        Output.Pose[FCompactPoseBoneIndex(0)].AddToTranslation(RootOffset);
         return true;
     }
 };
@@ -374,10 +415,14 @@ void UResidentMotion::Pose(UAnimSequence *Clip, float Seconds, float Delta)
 {
     if (Current != Clip)
     {
+        // Brief yields can reverse an unfinished walk/idle transition.
+        const bool Reverse = Previous == Clip && Blend < 1 && (Current == Walk || Clip == Walk);
+        if (Reverse)
+            Seconds = PreviousTime;
         Previous = Current;
         PreviousTime = Time;
         Current = Clip;
-        Blend = Previous ? 0.f : 1.f;
+        Blend = Reverse ? 1.f - Blend : (Previous ? 0.f : 1.f);
         auto *Owner = GetOwningActor();
         const FString Id = Owner && !Owner->Tags.IsEmpty() ? Owner->Tags[0].ToString() : GetNameSafe(Owner);
         UE_LOG(LogTemp, Display, TEXT("TW_MOTION id=%s from=%s to=%s"),
@@ -578,7 +623,9 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         const FVector Offset = Route.Last() - Expected;
         const double Distance = Offset.Size();
         const double Cruise = Jogging ? 250. : 145.;
-        const double Speed = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., Cruise) : Cruise;
+        const double Start = Current == Walk ? FMath::Lerp(.35, 1., double(Blend)) : .35;
+        const double Stop = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., Cruise) : Cruise;
+        const double Speed = FMath::Min(Cruise * Start, Stop);
         // The imported rig faces +Y. One walk cycle covers 104 cm.
         if (Offset.SizeSquared2D() > 1)
             Yaw = Offset.Rotation().Yaw - 90;
@@ -694,3 +741,23 @@ bool ResidentRoute(FVector Start, FVector End, const TArray<FBox> &Obstacles, TA
         Route.Add(Points[I]);
     return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResidentStrideTest, "TrumanWorld.ResidentStride",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FResidentStrideTest::RunTest(const FString &Parameters)
+{
+    FStrideSample Sample;
+    Sample.Update(FVector::ZeroVector, .95f, 1, 1.f/60, false);
+    Sample.Update(FVector(10,0,0), .05f, 1, 1.f/60, true);
+    TestTrue(TEXT("Interpolate root at 60 Hz"), Sample.Offset().Equals(FVector(-5,0,0)));
+    TestTrue(TEXT("Interpolate across stride wrap"), FMath::IsNearlyZero(FMath::Min(
+        Sample.SampleTime(1), 1.f - Sample.SampleTime(1))));
+    Sample.Update(FVector(10,0,0), .05f, 1, 1.f/60, true);
+    TestTrue(TEXT("Catch up after two frames"), Sample.Offset().IsNearlyZero());
+    Sample.Update(FVector(120,0,0), .4f, 1, 1.f/60, true);
+    TestTrue(TEXT("Never blend a teleport"), Sample.Offset().IsNearlyZero());
+    return true;
+}
+#endif

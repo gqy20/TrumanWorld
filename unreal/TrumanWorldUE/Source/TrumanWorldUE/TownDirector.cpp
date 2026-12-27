@@ -918,8 +918,6 @@ void ATownDirector::Frame()
     else
     {
         Eye = Aim + (Lens == 8 ? FVector(-395,154,321) : FVector(-359,-126,238));
-        if (Lens == 3 && Camera->GetActorLocation().Equals(Eye, 140))
-            Eye = FMath::VInterpTo(Camera->GetActorLocation(), Eye, 1.f/30, 9.f);
     }
     if (!Script && (Lens == 3 || Lens == 4 || Lens == 5 || Lens == 8))
     {
@@ -974,6 +972,14 @@ void ATownDirector::Frame()
                     break;
                 }
         Eye = Candidates[Angle];
+        // Frame runs on the 30 Hz director clock. Cut when the blended view would hide the subject.
+        const FVector Previous = Camera->GetActorLocation();
+        if (!ExitFrames && Lens != 4 && Angle == LastAngle && FVector::DistSquared(Previous, Eye) < 180 * 180)
+        {
+            const FVector Smooth = FMath::Lerp(Previous, Eye, .30);
+            if (Clear(Smooth))
+                Eye = Smooth;
+        }
         if (Angle != LastAngle)
         {
             UE_LOG(LogTownDirector, Display, TEXT("TW_CAMERA_ANGLE lens=%d id=%s angle=%d"), Lens, *CastList[Selected].Id, Angle);
