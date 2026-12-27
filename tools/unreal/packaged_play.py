@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from functools import partial
@@ -47,6 +48,47 @@ def graphics(resolution, quality, fps):
         "-ForceRes",
         "-ExecCmds=" + ",".join([*settings, f"t.MaxFPS {fps}"]),
     ]
+
+
+def performance(folder):
+    """Compare consecutive minutes of an automated run, including the partial tail."""
+    from recording import interval_metrics
+
+    frames, minutes = [], []
+    start = 0
+    duration = 0.0
+    with (folder / "packaged.log").open(encoding="utf8", errors="replace") as log:
+        for line in log:
+            match = re.search(r"TW_FRAME_TIME ms=([0-9.]+)", line)
+            if not match:
+                continue
+            ms = float(match[1])
+            frames.append(ms)
+            duration += ms
+            if duration >= 60000:
+                minutes.append(interval_metrics(frames[start:]))
+                start = len(frames)
+                duration = 0.0
+    if start < len(frames):
+        minutes.append(interval_metrics(frames[start:]))
+    result = interval_metrics(frames)
+    if not result:
+        raise RuntimeError("Missing frame times from packaged game")
+    result.update(minutes=minutes, frames_over_100ms=sum(ms > 100 for ms in frames))
+    memory = []
+    with (folder / "events.jsonl").open(encoding="utf8") as events:
+        for line in events:
+            if "process.health" in line:
+                row = json.loads(line)
+                if row["event"] == "process.health" and "working_mb" in row:
+                    memory.append(row["working_mb"])
+    if memory:
+        result.update(
+            working_mb_first=memory[0],
+            working_mb_last=memory[-1],
+            working_mb_peak_sample=max(memory),
+        )
+    return result
 
 
 def stage(name, *, user, display, **opts):
@@ -105,16 +147,12 @@ def stage(name, *, user, display, **opts):
             "packaged",
             args,
             markers,
-            timeout=300 if automated else None,
+            timeout=420 if opts.get("showcase") else 300 if automated else None,
             cwd=ROOT / "TrumanWorldUE",
             live=bridge,
         )
         if automated and name == "live":
-            from recording import engine_metrics
-
-            metrics = engine_metrics(folder)
-            if not metrics:
-                raise RuntimeError("Missing frame times from packaged game")
+            metrics = performance(folder)
             ue.event("play.performance", **metrics)
             print(json.dumps(metrics), flush=True)
         if opts.get("duration"):
