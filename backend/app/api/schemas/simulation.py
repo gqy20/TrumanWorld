@@ -1027,7 +1027,81 @@ class DirectorDirectivesResponse(BaseModel):
     total: int = Field(0, ge=0)
 
 
+class TownResident(BaseModel):
+    id: str
+    cash: int
+    income: int
+    spent: int
+    arrears: int
+
+
+class TownBusiness(BaseModel):
+    id: str
+    name: str
+    location_id: str
+    balance: int
+    price: int
+    stock: int
+    sales: int
+    costs: int
+    wages: int
+    arrears: int
+    closing_hour: int
+
+
+class TownPosition(BaseModel):
+    id: str
+    stance: Literal["support", "oppose", "abstain"]
+    reason: str
+
+
+class TownIssue(BaseModel):
+    id: str
+    title: str
+    proposer_id: str
+    status: Literal["open", "voting", "passed", "rejected"]
+    support: int
+    oppose: int
+    abstain: int
+    deadline: int
+    result: str
+    positions: list[TownPosition]
+
+
+class TownContract(BaseModel):
+    id: str
+    kind: Literal["loan"]
+    from_id: str
+    to_id: str
+    amount: int
+    due: int
+    status: Literal["proposed", "active", "rejected", "fulfilled", "breached", "compensated"]
+    compensation: int
+
+
+class TownMember(BaseModel):
+    id: str
+    role: Literal["负责人", "成员"]
+
+
+class TownOrganization(BaseModel):
+    id: str
+    name: str
+    goal: str
+    balance: int
+    members: list[TownMember]
+
+
+class TownSociety(BaseModel):
+    residents: list[TownResident]
+    businesses: list[TownBusiness]
+    issues: list[TownIssue]
+    contracts: list[TownContract]
+    organizations: list[TownOrganization]
+
+
 class WorldSnapshotResponse(BaseModel):
+    town_society: TownSociety | None = None
     run: WorldSnapshotRunResponse = Field(..., description="运行信息")
     world_clock: WorldClockResponse = Field(..., description="世界时钟")
     tick: int = Field(..., description="Godot 客户端使用的当前权威 tick", ge=0)

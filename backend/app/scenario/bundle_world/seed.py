@@ -221,6 +221,9 @@ class BundleWorldSeedBuilder:
             metadata["world_start_time"] = _get_world_start_time_iso(self.scenario_id)
             run.metadata_json = metadata
 
+        from app.sim.town import seed_town
+
+        seed_town(run, agents.values(), locations.values())
         assets = self._build_assets(run_id, locations, agents)
 
         self.session.add_all(list(locations.values()))

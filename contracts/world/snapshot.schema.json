@@ -804,6 +804,360 @@
       "title": "AgentSummaryResponse",
       "type": "object"
     },
+    "TownBusiness": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "location_id": {
+          "title": "Location Id",
+          "type": "string"
+        },
+        "balance": {
+          "title": "Balance",
+          "type": "integer"
+        },
+        "price": {
+          "title": "Price",
+          "type": "integer"
+        },
+        "stock": {
+          "title": "Stock",
+          "type": "integer"
+        },
+        "sales": {
+          "title": "Sales",
+          "type": "integer"
+        },
+        "costs": {
+          "title": "Costs",
+          "type": "integer"
+        },
+        "wages": {
+          "title": "Wages",
+          "type": "integer"
+        },
+        "arrears": {
+          "title": "Arrears",
+          "type": "integer"
+        },
+        "closing_hour": {
+          "title": "Closing Hour",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "location_id",
+        "balance",
+        "price",
+        "stock",
+        "sales",
+        "costs",
+        "wages",
+        "arrears",
+        "closing_hour"
+      ],
+      "title": "TownBusiness",
+      "type": "object"
+    },
+    "TownContract": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "loan",
+          "title": "Kind",
+          "type": "string"
+        },
+        "from_id": {
+          "title": "From Id",
+          "type": "string"
+        },
+        "to_id": {
+          "title": "To Id",
+          "type": "string"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "integer"
+        },
+        "due": {
+          "title": "Due",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "proposed",
+            "active",
+            "rejected",
+            "fulfilled",
+            "breached",
+            "compensated"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "compensation": {
+          "title": "Compensation",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "from_id",
+        "to_id",
+        "amount",
+        "due",
+        "status",
+        "compensation"
+      ],
+      "title": "TownContract",
+      "type": "object"
+    },
+    "TownIssue": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "proposer_id": {
+          "title": "Proposer Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "voting",
+            "passed",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "support": {
+          "title": "Support",
+          "type": "integer"
+        },
+        "oppose": {
+          "title": "Oppose",
+          "type": "integer"
+        },
+        "abstain": {
+          "title": "Abstain",
+          "type": "integer"
+        },
+        "deadline": {
+          "title": "Deadline",
+          "type": "integer"
+        },
+        "result": {
+          "title": "Result",
+          "type": "string"
+        },
+        "positions": {
+          "items": {
+            "$ref": "#/$defs/TownPosition"
+          },
+          "title": "Positions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "proposer_id",
+        "status",
+        "support",
+        "oppose",
+        "abstain",
+        "deadline",
+        "result",
+        "positions"
+      ],
+      "title": "TownIssue",
+      "type": "object"
+    },
+    "TownMember": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "负责人",
+            "成员"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role"
+      ],
+      "title": "TownMember",
+      "type": "object"
+    },
+    "TownOrganization": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "goal": {
+          "title": "Goal",
+          "type": "string"
+        },
+        "balance": {
+          "title": "Balance",
+          "type": "integer"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/TownMember"
+          },
+          "title": "Members",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "goal",
+        "balance",
+        "members"
+      ],
+      "title": "TownOrganization",
+      "type": "object"
+    },
+    "TownPosition": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "stance": {
+          "enum": [
+            "support",
+            "oppose",
+            "abstain"
+          ],
+          "title": "Stance",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "stance",
+        "reason"
+      ],
+      "title": "TownPosition",
+      "type": "object"
+    },
+    "TownResident": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "cash": {
+          "title": "Cash",
+          "type": "integer"
+        },
+        "income": {
+          "title": "Income",
+          "type": "integer"
+        },
+        "spent": {
+          "title": "Spent",
+          "type": "integer"
+        },
+        "arrears": {
+          "title": "Arrears",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "cash",
+        "income",
+        "spent",
+        "arrears"
+      ],
+      "title": "TownResident",
+      "type": "object"
+    },
+    "TownSociety": {
+      "properties": {
+        "residents": {
+          "items": {
+            "$ref": "#/$defs/TownResident"
+          },
+          "title": "Residents",
+          "type": "array"
+        },
+        "businesses": {
+          "items": {
+            "$ref": "#/$defs/TownBusiness"
+          },
+          "title": "Businesses",
+          "type": "array"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/TownIssue"
+          },
+          "title": "Issues",
+          "type": "array"
+        },
+        "contracts": {
+          "items": {
+            "$ref": "#/$defs/TownContract"
+          },
+          "title": "Contracts",
+          "type": "array"
+        },
+        "organizations": {
+          "items": {
+            "$ref": "#/$defs/TownOrganization"
+          },
+          "title": "Organizations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "residents",
+        "businesses",
+        "issues",
+        "contracts",
+        "organizations"
+      ],
+      "title": "TownSociety",
+      "type": "object"
+    },
     "WorldClockResponse": {
       "properties": {
         "iso": {
@@ -1165,7 +1519,13 @@
               "type": "string"
             },
             {
-              "const": "speech",
+              "enum": [
+                "speech",
+                "town_business",
+                "town_issue",
+                "town_contract",
+                "town_organization"
+              ],
               "type": "string"
             }
           ],
@@ -1987,6 +2347,17 @@
     }
   },
   "properties": {
+    "town_society": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TownSociety"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "run": {
       "$ref": "#/$defs/WorldSnapshotRunResponse",
       "description": "运行信息"

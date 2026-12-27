@@ -1,0 +1,89 @@
+"""Capture public /world projections with a local SQLite engine and no network."""
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from scripts.social_matrix import database
+from scripts.social_week import offline_settings
+
+
+async def frame(db, key):
+    from app.api.routes.run_world import get_world_snapshot, get_public_events
+    from app.api.schemas.simulation import WorldSnapshotResponse
+
+    snapshot = await get_world_snapshot(UUID(key), db)
+    data = snapshot.model_dump(
+        mode="json",
+        include={
+            "run",
+            "world_clock",
+            "world_time",
+            "tick",
+            "run_status",
+            "simulation_speed",
+            "scenario_id",
+            "map_id",
+            "map_content_hash",
+            "subject_agent_id",
+            "navigation",
+            "object_states",
+            "town_society",
+        },
+    )
+    data["agents"] = [
+        a.model_dump(mode="json", exclude={"profile", "current_goal", "status"})
+        for a in snapshot.agents
+    ]
+    data["locations"] = [
+        p.model_dump(mode="json", exclude={"occupants"}) for p in snapshot.locations
+    ]
+    events = await get_public_events(UUID(key), max(0, snapshot.tick - 6), snapshot.tick, 2000, db)
+    if events.truncated:
+        raise ValueError("Incomplete replay window")
+    data["recent_events"] = [e.model_dump(mode="json") for e in reversed(events.events)]
+    WorldSnapshotResponse.model_validate(data)
+    return data
+
+
+async def run(output, steps):
+    from app.api.routes.runs import create_run
+    from app.api.schemas.simulation import RunCreateRequest
+    from app.sim.service import SimulationService
+
+    engine = await database()
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as db:
+            created = await create_run(
+                RunCreateRequest(
+                    name="Town", scenario_type="narrative_world", auto_start=False, tick_minutes=5
+                ),
+                session=db,
+            )
+            key = str(created.id)
+            service = SimulationService(db)
+            output.mkdir(parents=True, exist_ok=False)
+            for step in range(steps + 1):
+                if step:
+                    await service.run_tick(key)
+                    db.expire_all()
+                data = await frame(db, key)
+                (output / f"{data['tick']:04d}.json").write_text(
+                    json.dumps(data, ensure_ascii=False), encoding="utf8"
+                )
+            print(json.dumps(data["town_society"], ensure_ascii=False))
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    offline_settings()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--steps", type=int, default=24)
+    args = parser.parse_args()
+    asyncio.run(run(args.output, args.steps))

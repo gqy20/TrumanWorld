@@ -167,6 +167,7 @@ class WorldState:
         assets: dict[str, AssetState] | None = None,
         market_listings: dict[str, ListingState] | None = None,
         economic_balances: dict[str, int] | None = None,
+        town_business: dict | None = None,
     ) -> None:
         self.current_time = current_time
         self.current_tick = current_tick
@@ -188,6 +189,7 @@ class WorldState:
         self.assets = assets or {}
         self.market_listings = market_listings or {}
         self.economic_balances = economic_balances or {}
+        self.town_business = town_business
         self._pending_activity_transitions: list[ActivityTransition] = []
         self._reconcile_resource_claims()
 

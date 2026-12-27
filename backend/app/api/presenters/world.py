@@ -67,6 +67,19 @@ def public_event(event, agents, locations) -> WorldEventResponse:
         "occurred_at_world_time",
         "state",
     }
+    if row.event_type.startswith("town_"):
+        fields.update(
+            (
+                "business_id",
+                "issue_id",
+                "contract_id",
+                "organization_id",
+                "action",
+                "status",
+                "stance",
+                "role",
+            )
+        )
     if row.event_type == "speech":
         fields.update(("message", "outing_id"))
     payload = {
@@ -75,6 +88,8 @@ def public_event(event, agents, locations) -> WorldEventResponse:
     for key in ("queue_position", "step_index", "duration_ticks"):
         if type(row.payload.get(key)) is int:
             payload[key] = row.payload[key]
+    if row.event_type.startswith("town_") and type(row.payload.get("amount")) is int:
+        payload["amount"] = row.payload["amount"]
     row.payload = payload
     return row
 

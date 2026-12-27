@@ -21,6 +21,7 @@ from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
 from app.sim.location_utils import resolve_agent_location_id
 from app.sim.movement import AgentMovementState
 from app.sim.activity import ActivityInstance
+from app.sim.town import business_snapshot
 from app.sim.types import AgentDecisionSnapshot
 from app.sim.world import AgentState, AssetState, ListingState, LocationState, WorldState
 from app.sim.world_map import build_authoritative_world_map
@@ -189,6 +190,7 @@ async def load_tick_data(
         assets=assets,
         market_listings=market_listings,
         economic_balances=economic_balances,
+        town_business=business_snapshot(run),
         **resolve_sleep_config_for_scenario(run.scenario_type),
     )
 

@@ -121,7 +121,23 @@ class ContextBuilder:
 
         await load_completed_activities(self.session, run, agent_states)
         spatial_manifest = load_world_map_manifest_for_scenario(run.scenario_type)
+        from app.sim.town import business_snapshot
+        from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
+        from app.store.repositories import AgentEconomicStateRepository
+
+        business = business_snapshot(run)
+        balances = {}
+        if business:
+            balances = {a.id: DEFAULT_SEED_CAPITAL_CENTS for a in agents}
+            balances.update(
+                {
+                    s.agent_id: s.cash_cents
+                    for s in await AgentEconomicStateRepository(self.session).list_for_run(run_id)
+                }
+            )
         return WorldState(
+            town_business=business,
+            economic_balances=balances,
             current_time=get_run_world_time(run),
             current_tick=run.current_tick,
             tick_minutes=tick_minutes,

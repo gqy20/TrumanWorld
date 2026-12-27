@@ -139,7 +139,11 @@ RejectedActionEventType: TypeAlias = Literal[
     "cancel_listing_rejected",
     "buy_listing_rejected",
 ]
-EventType: TypeAlias = ActionType | RejectedActionEventType | Literal["speech"]
+EventType: TypeAlias = (
+    ActionType
+    | RejectedActionEventType
+    | Literal["speech", "town_business", "town_issue", "town_contract", "town_organization"]
+)
 DirectorSceneGoal: TypeAlias = Literal[
     # 自动干预
     "soft_check_in",

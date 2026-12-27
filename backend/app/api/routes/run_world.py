@@ -30,6 +30,7 @@ from app.api.schemas.simulation import (
     WorldDirectorStatsResponse,
     WorldEventsResponse,
     PublicEventWindow,
+    TownSociety,
     WorldHealthMetricsConfig,
     WorldLocationResponse,
     WorldMapTopologyResponse,
@@ -833,7 +834,13 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
     )
     clock = build_world_clock(world_time)
     run_payload = build_run_snapshot(run)
+    town = (run.metadata_json or {}).get("town_society")
     return WorldSnapshotResponse(
+        town_society=TownSociety.model_validate(
+            {**town, "residents": list(town["residents"].values())}
+        )
+        if town
+        else None,
         run=run_payload,
         world_clock=clock,
         tick=run.current_tick,
