@@ -35,9 +35,14 @@ def amount(text):
     match = re.search(r"(\d+(?:\.\d{1,2})?|一|两|二|五|十|二十|五十)\s*(?:元|块)", text)
     if not match:
         return None
+    if (
+        match.start() and text[match.start() - 1] in "一二三四五六七八九十百千万亿零两.-负"
+    ) or re.search(r"\d", text[match.end() :]):
+        return 0
     value = match[1]
     if value[0].isdigit():
-        return round(float(value) * 100) if len(value) < 8 else 0
+        whole, _, fraction = value.partition(".")
+        return int(whole) * 100 + int(fraction.ljust(2, "0")) if len(value) < 8 else 0
     return {"一": 1, "两": 2, "二": 2, "五": 5, "十": 10, "二十": 20, "五十": 50}[value] * 100
 
 
@@ -56,7 +61,9 @@ async def negotiate(session, run, state, actor, peer, text, relation, controls, 
         await contact(session, run, actor, peer, -0.15)
         note(state, actor, peer, "保持距离")
         return "好，我会给你留些空间。"
-    if text in {"取消", "算了", "不借了", "不去了", "拒绝"} and offer:
+    if text in {"取消", "算了", "不借了", "不去了", "拒绝"}:
+        if not offer:
+            return "没有需要取消的提议。"
         del offers[actor]
         note(state, actor, peer, "提议已取消")
         return "那就先取消。"
@@ -65,6 +72,8 @@ async def negotiate(session, run, state, actor, peer, text, relation, controls, 
     town = (run.metadata_json or {}).get("town_society")
     if not town:
         return "这里暂时不能安排这件事。"
+    if key:
+        offers.pop(actor, None)
     if key == "price":
         state["price_feedback"] = tick
         note(state, actor, peer, "已反馈咖啡价格")
@@ -114,7 +123,7 @@ async def negotiate(session, run, state, actor, peer, text, relation, controls, 
         terms = dict(due=due)
     else:
         cents = amount(text)
-        if cents is None and any(c.isdigit() for c in text) or cents == 0:
+        if (cents is None and any(c.isdigit() or c in "百千万亿零" for c in text)) or cents == 0:
             return "请写清金额，例如十元。"
         cents = cents if cents is not None else (1000 if key == "loan" else 100)
         if cents > 5000:
