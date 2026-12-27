@@ -96,3 +96,34 @@ class PackagedPlayTests(unittest.TestCase):
         log.write_text("")
         with self.assertRaises(RuntimeError):
             game.performance(self.root)
+
+    def test_soak_extends_only_live_and_never_records(self):
+        for seconds in (38, 1800):
+            with (
+                patch.object(game.demo, "read", side_effect=[({}, {}), {}]),
+                patch.object(game, "performance", return_value={"fps": 57}),
+                patch.object(game.ue, "check_png"),
+            ):
+                folder = game.stage(
+                    "live",
+                    user=self.root,
+                    display=self.display,
+                    role=2,
+                    duration=seconds,
+                    run_id="id",
+                    api="local",
+                    bridge=Mock(),
+                )
+            _, cmd, markers = self.execute.call_args.args
+            self.assertEqual(
+                self.execute.call_args.kwargs["timeout"], max(300, seconds + 180)
+            )
+            self.assertIn("-TWFrameTimes", cmd)
+            self.assertIn("-RenderOffscreen", cmd)
+            self.assertIn("TW_LIVE_DONE", markers)
+            self.assertNotIn("-TWRecordHUD", cmd)
+            self.assertNotIn("-TWFilm", cmd)
+            self.assertEqual(
+                game.demo.read(folder / "performance.json")["requested_seconds"],
+                seconds,
+            )
