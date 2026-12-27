@@ -77,3 +77,9 @@ INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录
 - `POST position` 提交 tick、position_meters 三元组，返回校准后 position_meters。频率与仿真步长解耦，不消耗行动。换人、在途或纠正时以宿主回读为准。
 - `POST actions` 支持 ask（agent_id，可选本人 clue_id）、talk（agent_id、text）、buy（按当前地点）、share（agent_id、clue_id）。沿用每步一次和 queued 回执。禁止日志记录问话正文、身份令牌或私有记忆。
 - 接管目标仅来自宿主的本局名单，角色端仅获得必要的公开名字与 ID。旧存档字段缺失时不得伪造余额、证词或交易结果。
+
+## INT-020 交互与世界行动
+
+继承 INT-019。GET view 增加本人 history 列表（id、tick、agent_id、name、text、reply），relations 列表（id、summary），inventory 字符串列表。POST actions 复用 talk 和已有动作，增加 gift（agent_id）、take、use、sit、brew。action 表示一次请求，回执与执行结果分开显示。交谈按服务端顺序展示，不将正文写入遥测。非本人视图清空私人内容。涉及资源变化时后端复核场所、所有权、余额及重复提交。
+
+场景通过公开地点和受控角色定位设施。UE 发送动作编号，宿主按角色和目标校验后提交。旧存档没有数据时展示空状态。

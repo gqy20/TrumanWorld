@@ -8,6 +8,16 @@
 
 [可玩 P2](../product/FEATURE_PLAYABLE_TOWN.md) 三轮已合入主线，编辑器与 Win64 本机验收见 [INT-019 实录](INTEGRATION_TESTING.md#可玩小镇-int-019)。[操作指南](../operations/TOWN_DEMO.md#本地多身份游戏) · [独立包与读档](../operations/UE_OFFLINE_GAME.md) · [接口](INTEGRATION_BACKLOG.md#int-019-居民生活与空间交互)
 
+### P3 · 人物与世界交互
+
+| 轮次 | UE 主线 | 智能体 | 性能与场景 |
+|---|---|---|---|
+| P3.1–2 | 点选人物、关系菜单、气泡与聊天记录 | 私人记忆、主动交谈与多人回应 | 面向、动作、延迟记录 |
+| P3.3–4 | 邀请、赠送和物品操作入口 | 意图、约定、物品结算 | 场景拾取、设施与室内动作 |
+| P3.5–6 | 同局导演工作台、完整录像及集成 | 跨日与真实模型验证 | 长时运行与独立包验证 |
+
+[玩家流程](../product/FEATURE_PLAYABLE_TOWN.md) · [INT-020](INTEGRATION_BACKLOG.md#int-020-交互与世界行动)。完成以回读的对话、行动后果、跨身份隔离、UE 实测和 Make 回归为准。
+
 **待验证**　在第二台设备验证解压启动与读档，分别测量无录制时的帧时间和进出室内的镜头遮挡。自然对话默认离线，付费模型的效果和成本单独评估。
 
 六名居民已在同一小镇运行 T1–T4。见[自主与受控对照](INTEGRATION_TESTING.md#小镇社会)和[空间实验](INTEGRATION_TESTING.md#空间改造)。
