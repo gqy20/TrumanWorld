@@ -566,11 +566,13 @@ class TickOrchestrator:
         )
         runner.tick_no = current_tick
         if world.player_controls:
+            from app.sim.investigation import ACTIONS
+
             intents = [i for i in intents if i.agent_id not in world.player_controls]
             intents.extend(
                 ActionIntent(agent_id=actor, **action)
                 for actor, action in world.player_controls.items()
-                if action is not None
+                if action is not None and action["action_type"] not in ACTIONS
             )
         result = runner.tick(intents)
         for record in self.llm_records:

@@ -18,6 +18,7 @@ from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.economic_persistence import EconomicPersistence
 from app.sim.event_utils import build_event
+from app.sim.investigation import record_inquiries
 from app.sim.governance_persistence import GovernancePersistence
 from app.sim.market_persistence import MarketPersistence
 from app.sim.memory_persistence import MemoryPersistence
@@ -106,6 +107,8 @@ class PersistenceManager:
         town = (run.metadata_json or {}).get("town_society") if run else None
         if town and town["settled_tick"] >= new_tick:
             return []
+        if run and world.player_controls:
+            await record_inquiries(self.session, run, world.player_controls, new_tick)
         # Update agent locations and sync goal with schedule
         agents = await self.agent_repo.list_for_run(run_id) if world.agents else []
         for agent in agents:

@@ -83,10 +83,26 @@ async def test_scoped_view_exclusive_takeover_and_director(client, protected, ex
     ).raise_for_status().json()["status"] == "queued"
     for headers, controlled in [(player, actor), (resident, peer)]:
         view = (await client.get(play + "/view", headers=headers)).raise_for_status().json()
-        assert set(view) == {"tick", "role", "agent_id", "agents", "locations", "pending"}
-        assert all(set(a) == {"id", "name", "location_id"} for a in view["agents"])
-        assert all(set(p) == {"id", "name"} for p in view["locations"])
+        assert set(view) == {
+            "tick",
+            "role",
+            "agent_id",
+            "agents",
+            "locations",
+            "pending",
+            "clues",
+            "feedback",
+        }
+        assert all(
+            set(a)
+            == {"id", "name", "location_id"}
+            | ({"position_meters"} if a["id"] == controlled else set())
+            for a in view["agents"]
+        )
+        assert all(set(p) == {"id", "name", "x", "y", "position_meters"} for p in view["locations"])
         where = next(a["location_id"] for a in everyone["agents"] if a["id"] == controlled)
+        me = next(a for a in view["agents"] if a["id"] == controlled)
+        assert len(me.pop("position_meters")) == 3
         assert view["agents"] == [a for a in everyone["agents"] if a["location_id"] == where]
         assert (
             await client.post(
@@ -258,3 +274,169 @@ async def test_play_migration_roundtrip():
         module.downgrade()
         assert not inspect(conn).has_table("play_sessions")
         assert conn.exec_driver_sql("SELECT id FROM simulation_runs").scalar() == "old"
+
+
+@pytest.mark.parametrize("isolated", [True, False])
+async def test_outage_walk_investigate_and_ask_only_local_witness(
+    client, protected, db_session, isolated
+):
+    from app.store.models import Memory, Relationship
+    from app.experiments.checkpoint import capture, fork
+
+    path = await create(client)
+    play = path + "/play"
+    key = path.split("/")[-1]
+    player, actor = await grant(client, path, "truman")
+    director, _ = await grant(client, path, "director")
+    observer, _ = await grant(client, path, "observer")
+    service = SimulationService(db_session)
+    engine = db_session.bind
+
+    async def tick():
+        await db_session.commit()
+        if isolated:
+            await service.run_tick_isolated(key, engine, [])
+        else:
+            await service.run_tick(key, [])
+        db_session.expire_all()
+
+    async def view(token=player):
+        return (await client.get(play + "/view", headers=token)).raise_for_status().json()
+
+    async def submit(action, token=player, status=200, **fields):
+        response = await client.post(
+            play + "/actions",
+            headers=token,
+            json=dict(tick=(await view(token))["tick"], action=action, **fields),
+        )
+        assert response.status_code == status, response.text
+
+    world = (await client.get(path + "/world", headers=ADMIN)).raise_for_status().json()
+    plaza = next(p["id"] for p in world["locations"] if p["location_type"] == "plaza")
+    origin = next(a["location_id"] for a in (await view())["agents"] if a["id"] == actor)
+    peer = next(a["id"] for a in (await view(observer))["agents"] if a["location_id"] != origin)
+    resident, _ = await grant(client, path, "resident", agent_id=peer)
+    assert not (await view())["clues"]
+    await submit("ask", agent_id=peer, status=409)
+    await submit("ask", agent_id=actor, status=409)
+    await submit("ask", agent_id="other-run", status=409)
+    await submit("ask", status=422)
+    await submit("investigate", token=observer, status=403)
+    await submit("investigate", token=director, status=403)
+    assert (
+        await client.post(
+            play + "/interventions",
+            headers=director,
+            json=dict(event_type="power_outage", location_id=plaza, duration_ticks=18),
+        )
+    ).status_code == 200
+    await submit("investigate")
+    await tick()
+    assert (await view())["feedback"] == "现场没有发现异常。"
+    assert not (await view())["clues"]
+    for token, controlled in [(player, actor), (resident, peer)]:
+        if (
+            next(a["location_id"] for a in (await view(token))["agents"] if a["id"] == controlled)
+            != plaza
+        ):
+            await submit("move", token, location_id=plaza)
+    for _ in range(9):
+        await tick()
+        scene = await view()
+        assert len(next(a["position_meters"] for a in scene["agents"] if a["id"] == actor)) == 3
+        if {actor, peer} <= {a["id"] for a in scene["agents"] if a["location_id"] == plaza}:
+            break
+    assert {actor, peer} <= {a["id"] for a in scene["agents"] if a["location_id"] == plaza}
+    await submit("investigate")
+    await tick()
+    direct = await view()
+    assert len(direct["clues"]) == 1
+    clue = direct["clues"][0]
+    assert clue["title"] == "现场停电" and clue["location_id"] == plaza
+    assert set(clue) == {"id", "title", "detail", "location_id"}
+    memory = await db_session.get(Memory, clue["id"])
+    assert memory.source_event_id and memory.source_event_id not in str(direct)
+    assert not (await view(resident))["clues"] and not (await view(observer))["feedback"]
+    await submit("investigate")
+    await tick()
+    assert (await view())["clues"] == [clue]
+    for trust in (0.1, 0.9):
+        relation = await db_session.scalar(
+            select(Relationship).where(
+                Relationship.agent_id == peer, Relationship.other_agent_id == actor
+            )
+        )
+        if relation is None:
+            relation = Relationship(id="witness", run_id=key, agent_id=peer, other_agent_id=actor)
+            db_session.add(relation)
+        relation.trust = trust
+        await db_session.commit()
+        await submit("ask", agent_id=peer)
+        await tick()
+        result = await view()
+        if trust < 0.3:
+            assert "不愿" in result["feedback"] and len(result["clues"]) == 1
+        else:
+            assert "转述" in result["feedback"] and len(result["clues"]) == 2
+    assert "trust" not in str(result) and "director" not in str(result)
+    await db_session.commit()
+    branch = await fork(engine, await capture(engine, key), label="investigate")
+    fork_path = "/api/runs/" + branch.run_id
+    fork_token, _ = await grant(client, fork_path, "truman")
+    fork_view = (
+        (await client.get(fork_path + "/play/view", headers=fork_token)).raise_for_status().json()
+    )
+    assert len(fork_view["clues"]) == 2 and key not in str(fork_view)
+    run = await db_session.get(SimulationRun, key)
+    run.current_tick = 18
+    await db_session.commit()
+    await submit("investigate")
+    await tick()
+    refreshed = await view()
+    assert "没有发现异常" in refreshed["feedback"] and len(refreshed["clues"]) == 2
+
+
+async def test_closure_feedback_rolls_back_and_never_exposes_director_payload(
+    client, protected, db_session, monkeypatch
+):
+    from app.sim.town import TownTick
+    from app.director.service import DirectorEventService
+    from app.store.models import Memory
+
+    path = await create(client)
+    key = path.split("/")[-1]
+    player, actor = await grant(client, path, "truman")
+
+    async def view():
+        return (await client.get(path + "/play/view", headers=player)).raise_for_status().json()
+
+    location = next(p["location_id"] for p in (await view())["agents"] if p["id"] == actor)
+    await DirectorEventService(db_session).inject_event(
+        run_id=key,
+        event_type="shutdown",
+        location_id=location,
+        payload={"message": "private-marker", "duration_ticks": 3},
+    )
+    assert not (await view())["clues"]
+    assert (
+        await client.post(
+            path + "/play/actions", headers=player, json=dict(tick=0, action="investigate")
+        )
+    ).status_code == 200
+
+    async def fail(self):
+        raise ValueError("rollback")
+
+    service = SimulationService(db_session)
+    with monkeypatch.context() as patch:
+        patch.setattr(TownTick, "save", fail)
+        with pytest.raises(ValueError, match="rollback"):
+            await service.run_tick(key, [])
+    assert (await view())["pending"] and not (await view())["clues"]
+    await service.run_tick(key, [])
+    data = await view()
+    assert "封闭" in data["feedback"] and "private-marker" not in str(data)
+    memory = await db_session.get(Memory, data["clues"][0]["id"])
+    memory.content = "never-return-memory-content"
+    await db_session.commit()
+    assert "never-return-memory-content" not in str(await view())

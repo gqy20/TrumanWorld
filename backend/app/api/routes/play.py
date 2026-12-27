@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import require_demo_admin_access
 from app.api.errors import api_error
-from app.api.routes.run_world import resolve_subject_agent_id
+from app.api.routes.run_world import resolve_subject_agent_id, _canonical_location_id
+from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
+from app.sim.context import get_run_world_time
+from app.sim.movement import AgentMovementState
+from app.sim.world_map import build_authoritative_world_map, resolve_movement_position
+from app.sim.investigation import findings, onsite, present, ACTIONS
 from app.api.routes.runs import get_required_run
 from app.api.routes.run_director import queue_director_event
 from app.api.schemas.simulation import DirectorEventRequest
@@ -57,11 +62,14 @@ class Grant(Request):
 
 class Action(Request):
     tick: int = Field(ge=0)
-    action: Literal["move", "work", "rest"]
+    action: Literal["move", "work", "rest", "investigate", "ask"]
+    agent_id: str | None = Field(None, min_length=1, max_length=64)
     location_id: str | None = Field(None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def target(self):
+        if (self.action == "ask") != (self.agent_id is not None):
+            raise ValueError("Only ask requires an agent")
         if (self.action == "move") != (self.location_id is not None):
             raise ValueError("Only move requires a location")
         return self
@@ -133,31 +141,61 @@ async def create(run_id: UUID, body: Grant, session: Session):
 
 @router.get("/view")
 async def view(session: Session, lease: Lease):
-    tick = await session.scalar(
-        select(SimulationRun.current_tick).where(SimulationRun.id == lease.run_id)
-    )
-    people = select(Agent.id, Agent.name, Agent.current_location_id.label("location_id")).where(
-        Agent.run_id == lease.run_id
-    )
-    if lease.agent_id:
-        own_location = (
-            select(Agent.current_location_id)
-            .where(Agent.id == lease.agent_id, Agent.run_id == lease.run_id)
-            .correlate(None)
-            .scalar_subquery()
+    run = await session.get(SimulationRun, lease.run_id, populate_existing=True)
+    tick = run.current_tick
+    places = list(
+        await session.scalars(
+            select(Location).where(Location.run_id == lease.run_id).order_by(Location.id)
         )
-        people = people.where(
-            (Agent.id == lease.agent_id) | (Agent.current_location_id == own_location)
-        )
-    locations = select(Location.id, Location.name).where(Location.run_id == lease.run_id)
+    )
+    manifest = load_world_map_manifest_for_scenario(run.scenario_type)
+    anchors = {p.id: p.position for p in manifest.locations} if manifest else {}
+    coords = {
+        p.id: anchors.get(_canonical_location_id(p.id, run.id), (float(p.x), 0.0, float(p.y)))
+        for p in places
+    }
+    people = await session.execute(
+        select(Agent.id, Agent.name, Agent.current_location_id, Agent.movement)
+        .where(Agent.run_id == lease.run_id)
+        .order_by(Agent.id)
+    )
+    by_id = {a.id: a for a in people}
+    own = by_id.get(lease.agent_id)
+    agents = []
+    for person in by_id.values():
+        if (
+            lease.agent_id
+            and person != own
+            and not (own and not own.movement and present(person, own.current_location_id))
+        ):
+            continue
+        row = dict(id=person.id, name=person.name, location_id=person.current_location_id)
+        if person == own:
+            position = coords.get(person.current_location_id)
+            movement = AgentMovementState.from_dict(person.movement)
+            if movement:
+                topology = build_authoritative_world_map(
+                    places,
+                    town=(run.metadata_json or {}).get("town_society"),
+                    scenario_id=run.scenario_type,
+                    run_id=run.id,
+                )
+                position = resolve_movement_position(
+                    movement, topology, movement.progress_at(get_run_world_time(run), tick)
+                )
+            row["position_meters"] = position
+        agents.append(row)
+    clues, feedback = await findings(session, lease)
     return dict(
         tick=tick,
         role=lease.role,
         agent_id=lease.agent_id,
         pending=lease.queued_tick == tick,
-        agents=[dict(a) for a in (await session.execute(people.order_by(Agent.id))).mappings()],
+        agents=agents,
+        clues=clues,
+        feedback=feedback,
         locations=[
-            dict(p) for p in (await session.execute(locations.order_by(Location.id))).mappings()
+            dict(id=p.id, name=p.name, x=p.x, y=p.y, position_meters=coords[p.id]) for p in places
         ],
     )
 
@@ -194,8 +232,14 @@ async def submit(body: Action, session: Session, lease: Lease):
         raise error("ACTION_CONFLICT", 409)
     if body.location_id:
         await require_place(session, lease, body.location_id)
+    if body.action in ACTIONS and not await onsite(
+        session, lease.run_id, lease.agent_id, body.agent_id
+    ):
+        raise error("NOT_ON_SITE", 409)
     lease.queued_tick = current
-    lease.action = dict(action_type=body.action, target_location_id=body.location_id)
+    lease.action = dict(
+        action_type=body.action, target_location_id=body.location_id, target_agent_id=body.agent_id
+    )
     await session.commit()
     return {"status": "queued"}
 
