@@ -1,34 +1,15 @@
 # 结构化心智状态：需求层（Mental State Phase 1.2）
 
-状态：N1/N2 已落地（2026-10-06）；N3 待实施（建议在经济 M2 后合并执行对照 run）。模型设计见 [MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) §3.3，评审记录见 §10。
+## 1. 交付范围
 
-## 1. 目标
+2026-10-06 完成 N1 状态更新和 N2 决策摘要。五维需求中四维有事件规则，`self_actualization` 暂留空位。N3 待补需求条、运行质量指标和市场对照实验。
 
-在情感层（Phase 1.1，已完成）之上落地**需求层**：居民行为不再只由外部事件和即时情绪驱动，而是有持续的内在匮乏与满足循环，第二期做四件事：
-
-1. 统一的 `mental_state.needs`（5 维马斯洛结构，满足度 [0,1]，dominant need 派生不存储）。
-2. 慢衰减 + 事件满足的确定性更新链，衰减率受经济事实调制（food_security / housing_security / 现金缓冲），随 tick 事务原子持久化。
-3. `dominant_need` 与匮乏摘要注入 reactor / planner 决策上下文（模型文档 §6 已预留该字段），让需求成为行为优先级输入。
-4. 前端心智卡扩展需求条，run_quality 增加需求指标，基线对照验证行为效应。
-
-需求层同时是经济系统 Phase 9 M2（资产与市场）的**动机侧前置**：买房 / 消费 / 存钱这些经济动作的意义来自"安全需求匮乏""生理需求驱动"，没有需求层，M2 的交易行为缺少内在动机上下文。
-
-非目标（明确排除，见 §7）：需求 → 行为硬编码映射、self_actualization 事件规则（无事件源）、日界需求对账回写、群体需求、认知层（Phase 2）。
-
-验收口径（N3 完成时校准）：
+## 2. 验收目标
 
 - 低 food_security 居民的 physiological 衰减显著快于高 food_security 居民（调制生效，确定性可测）。
 - dominant_need 进入决策上下文，heuristic 后端可跑，与 cognition backend 无关。
 - 需求写入失败时与 events / emotions / memories 一起回滚，不留半更新状态。
 - 对照 run 中需求匮乏与行为分布的关联可解释（如生理匮乏 → rest 占比上升），沿用 emotion_action 指标范式。
-
-## 2. 背景：现状与差距
-
-- 模型文档 §3.3 定义了 NeedState 5 维结构与"需求 → 行为"映射表，§7.3 将 Phase 1.2 排为情感层之后的 2 周阶段；`mental_state_summary.dominant_need` 字段在 §6 已预留但无数据来源。
-- 情感层已验证完整落地范式（[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)）：`app/sim/mental_state` 叶子模块纯函数、`Agent.status["mental_state"]` JSON 存储（零迁移）、scenario state updater `apply_*` no-commit 事务链、两条 tick 路径挂载、`capabilities` 门控、离线回放校准（`backend/scripts/mental_state_replay.py`）、run_quality 指标与基线对照方法。需求层全部复用。
-- 情感层的核心教训直接适用：**线性事件增量累积必然饱和**（稳态 ≈ 输入率/(1−衰减)，实验 v2 实证），需求层动力学必须天然有界。
-- 经济事实已可读：经济 M1 落地后 `AgentEconomicState` 有 `cash_cents`（整数分）、`food_security`、`housing_security`、`employment_status`，且与心智层同在 tick 事务内可查（同一 session）。
-- 当前行为决策只有情绪快层（半衰期 3-4 tick）：居民"饿不饿、缺不缺安全感"没有持续性状态，rest / work 的选择缺少内在驱动，planner 的日计划不反映长期匮乏。
 
 ## 3. 总体思路：慢层需求模型
 
@@ -148,17 +129,14 @@ V' = V + α × (1.0 − V)     # α = 满足强度系数，上界 1.0 天然有�
 |------|------|----------|
 | N1 状态与更新链 | needs 数据结构 + `advance_needs` 纯函数（衰减/满足/经济调制）+ 并入 `apply_mental_state` + seed 覆盖 + `capabilities.needs` 门控 + 回滚测试 | `Agent.status` 多一个子对象；决策不变 |
 | N2 上下文注入 | `derive_mental_state_summary` 扩展 dominant_need / need_pressure + prompt 提示段 + system.md 规则 | reactor/planner 上下文可见需求（LLM 后端行为开始受影响） |
-| N3 可见与评估 | 前端需求条 + run_quality needs / need_action 指标 + 离线回放校准 + 基线对照（可与经济 M3 并行，对照 run 等 M2 后执行） | 面向用户的完整闭环 |
+| N3 可见与评估 | 需求条、`needs` / `need_action` 指标、离线回放校准、基线对照 | 检查匮乏程度与行为分布的关联 |
 
-准入约束（沿用 roadmap 执行节奏与情感层先例）：
+事务与确定性约束
 
 - 先写失败测试再实现；回滚测试对齐 `test_tick_effect_rollback.py` 既有约定（needs 加入 emotions 同一条原子链）。
 - 不新增独立 commit 点：needs 写入只 flush，commit 归属 tick 事务（inline）或写事务（isolated）。
 - 不新增迁移与外部依赖（`Agent.status` JSON 列足够；经济调制只读既有表）。
 - 确定性：同事件流 + 同经济状态 → 同 needs 状态，heuristic 后端可跑。
-- 提交粒度建议：`feat(sim): add needs decay and satisfaction chain`、`feat(sim): inject dominant need into decision context`、`feat(frontend): show need bars in mental state card`。
-
-规模预估（以情感层实测 ~2,100 行为基准，复用范式打折）：N1 ≈ 500-700 行、N2 ≈ 300-400 行、N3 ≈ 500-700 行，合计 **1,300-1,800 行**（测试占 45-50%）。
 
 ## 6. 验收场景
 
@@ -226,23 +204,21 @@ Feature: 居民结构化需求层
 | LLM 对 dominant_need 摘要不敏感，需求不影响行为 | N2 同时做 prompt 提示段与 system.md 规则；N3 用 need_action 关联验证，无效再加强提示权重（情感层同款预案） |
 | prompt 上下文膨胀 | 摘要限一行 + dominant_need 小结构，5 维原始值不注入（self_status 已有） |
 
-## 9. 与经济系统 Phase 9 的排期关系
+## 9. 经济数据依赖
 
-- **N1 / N2 不依赖经济 M2**：经济调制读取的 food_security / housing_security / cash_cents 在 M1 已全部就位，可立即开工。
-- **经济 M2 的动机侧依赖 N2**：买房 / 消费动作的决策上下文应带 dominant_need，否则交易行为缺内在动机。
-- 推荐顺序：**N1 → N2 → 经济 M2 →（N3 ∥ 经济 M3）**，需求 × 市场的基线对照在 M2 落地后一次执行。
+N1 和 N2 读取账本已有的 `food_security`、`housing_security` 和 `cash_cents`。N3 需在市场可用时对照需求与交易行为。
 
 ## 10. 评审记录（2026-10-06）
 
-- 评审输入：MENTAL_STATE_MODEL.md §3.3/§6/§7.3、FEATURE_MENTAL_STATE.md 落地范式与调参教训、经济 M1 已落地的经济事实表、roadmap P1"需求层范围评审"事项（同时是 FEATURE_ECONOMY.md §3.2 约定的 M2 启动前置）。
+- 评审依据为五维模型、情绪层校准记录与经济 M1 可用字段。
+
 - 范围结论：5 维结构一次定型、v1 事件规则覆盖 4 维（self_actualization 占位）；动力学 = 慢衰减 + 有界满足 + 经济调制；注入走既有 `self_mental_state` 摘要不加字段；门控独立 `capabilities.needs`。
 - 接口结论：需求层对经济层**只读不写**；反向影响仅经决策上下文（prompt-mediated），无硬编码映射——与"LLM 出意图、代码守恒"的既有原则一致。
-- 排期结论：见 §9；N1 可先行，对照 run 等经济 M2 后合并执行。
 
 ## 11. 参考资料
 
 - 模型设计：[engineering/world_design/MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md)（§3.3 需求层、§6 摘要字段预留）
 - 落地范式先例：[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)（事务链 / 门控 / 回放校准 / 对照方法全套）；`backend/app/sim/mental_state.py`（叶子模块纯函数）、`backend/app/scenario/bundle_world/state.py`（apply_mental_state）
-- 经济事实来源：[FEATURE_ECONOMY.md](FEATURE_ECONOMY.md) §3.2（接口预留）、`backend/app/store/models.py`（AgentEconomicState）、`backend/app/sim/economic_state_service.py`
+- 经济事实来源：[FEATURE_ECONOMY.md](FEATURE_ECONOMY.md) §3.2（需求接口）、`backend/app/store/models.py`（AgentEconomicState）、`backend/app/sim/economic_state_service.py`
+
 - 校准与对照：`backend/scripts/mental_state_replay.py`、[operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)
-- 相关待办：[BACKLOG.md](BACKLOG.md)"结构化心智模型"条目；[engineering/roadmap.md](../engineering/roadmap.md) Phase 10

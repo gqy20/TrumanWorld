@@ -1,47 +1,10 @@
-# Narrative World Design
+# 叙事小镇的世界规则
 
-- 类型：`engineering`
-- 状态：`draft`
-- 负责人：`repo`
-- 基线日期：`2026-03-21`
+2026-03-21 的场景设计围绕公共空间、日常节律、主体附近的异常风险和临时干预。以下示例保留当时的场景配置。后续资产与交易见[经济系统](../../product/FEATURE_ECONOMY.md)。
 
-## 1. 目标
+## 第一阶段最值得资产化的内容
 
-这份文档把平台级 world design 抽象压到当前默认场景 `narrative_world` 上。
-
-目的不是一次性写完整法典，而是回答：
-
-- 当前默认世界最值得先资产化什么
-- 哪些规则应先进入 `rules.yml`
-- 哪些动态值应先进入 `policies/default.yml`
-
-## 2. 当前场景特征
-
-`narrative_world` 不是一个完整经济模拟世界，而是一个强调连续性、自然日常感和主体异常控制的叙事型社会模拟。
-
-当前 world 设计重点应围绕：
-
-- 公共空间与日常活动节律
-- 主体附近的异常风险
-- 临时关闭、停电、活动等环境变化
-- cast/support 角色的自然行为约束
-- 最小治理系统的留痕与升级
-
-这意味着第一阶段不需要优先建模：
-
-- 商品交易
-- 许可制度
-- 复杂组织治理
-
-这也意味着当前默认世界仍然明确不包含：
-
-- 独立资产与所有权制度
-- 工资、物资、库存、债务或罚款账户
-- 完整执法机构与审批链
-
-## 3. 第一阶段最值得资产化的内容
-
-### 3.1 地点可达性与关闭状态
+### 地点可达性与关闭状态
 
 最适合先进入：
 
@@ -54,7 +17,7 @@
 - director 已经有关闭、停电、活动等干预方向
 - 这部分最容易解释到 timeline
 
-### 3.2 时间段风险
+### 时间段风险
 
 例如：
 
@@ -68,7 +31,7 @@
 - 风险阈值放在 `policies/default.yml`
 - 判断规则放在 `rules.yml`
 
-### 3.3 主体保护偏置
+### 主体保护偏置
 
 `narrative_world` 的核心不是普遍法律，而是围绕主体连续性展开的治理逻辑。
 
@@ -82,7 +45,7 @@
 - 为什么靠近主体的异常行为更容易被注意
 - 为什么某些违规在一般区域无事发生，但在主体附近会被处理
 
-### 3.4 cast 的异常行为约束
+### cast 的异常行为约束
 
 当前系统里 support/cast 行为更多靠 prompt 和软 guidance。
 
@@ -99,7 +62,7 @@
 
 而不是全都物理拦截。
 
-### 3.5 关系网络的叙事化演化
+### 关系网络的叙事化演化
 
 `narrative_world` 不是纯制度世界，它本质上还是一个持续运转的人际场。
 
@@ -116,7 +79,7 @@
 - 变化条件由 `rules.yml` 与 `policies/default.yml` 共同约束
 - 变化原因通过 event payload / memory / timeline 解释
 
-## 4. Narrative World 第一阶段建议 facts
+## Narrative World 第一阶段建议 facts
 
 在平台 facts 基础上，这个场景最常用的应该是：
 
@@ -137,9 +100,9 @@
 - `policy.social_boost_locations`
 - `policy.talk_risk_after_hour`
 
-## 5. Narrative World 第一阶段建议规则
+## Narrative World 第一阶段建议规则
 
-### 5.1 物理不可执行类
+### 物理不可执行类
 
 - 地点不存在
 - 地点满员
@@ -147,7 +110,7 @@
 
 这些仍应走 `impossible`。
 
-### 5.2 制度违规类
+### 制度违规类
 
 - 关闭地点上的行动
 - 停电影响区域中的不当行动
@@ -155,7 +118,7 @@
 
 这些更适合走 `violates_rule`。
 
-### 5.3 软风险类
+### 软风险类
 
 - 深夜社交
 - 主体附近的异常互动
@@ -163,7 +126,7 @@
 
 这些更适合走 `soft_risk`。
 
-### 5.4 关系演化类
+### 关系演化类
 
 `narrative_world` 中的关系变化应被视为“行为后果”的一部分，而不是和世界规则完全脱钩。
 
@@ -181,7 +144,7 @@
 - 所有地点和时段的社交效果完全相同
 - 主体附近的异常行为既提高风险又提高亲密度
 
-## 6. Narrative World 第一阶段建议 policy values
+## Narrative World 第一阶段建议 policy values
 
 建议 `policies/default.yml` 最小包含：
 
@@ -227,7 +190,7 @@ values:
     cafe: 0.3
 ```
 
-## 7. Narrative World 第一阶段建议规则示例
+## Narrative World 第一阶段建议规则示例
 
 当前与这些规则共同落地的治理能力还包括：
 
@@ -246,7 +209,7 @@ values:
 
 其中前两条主要承接动态 world effects，后三条主要承接叙事连续性与社交风险。
 
-### 7.1 关闭地点限制
+### 关闭地点限制
 
 ```yaml
 - rule_id: location_closed_access
@@ -266,7 +229,7 @@ values:
   priority: 800
 ```
 
-### 7.2 深夜社交风险
+### 深夜社交风险
 
 ```yaml
 - rule_id: late_night_talk_risk
@@ -286,7 +249,7 @@ values:
   priority: 300
 ```
 
-## 8. 第一阶段 agent 可见摘要建议
+## 第一阶段 agent 可见摘要建议
 
 对 `narrative_world`，agent 更适合看到：
 
@@ -311,9 +274,9 @@ values:
 - 平台裁决优先级细节
 - 所有治理参数全集
 
-## 9. 当前已落地但文档需明确的实现细节
+## 当时的执行逻辑
 
-### 9.1 动态 world effects 已接入 rule facts
+### 动态 world effects 已接入 rule facts
 
 当前 `shutdown` 和 `power_outage` 已持久化为 run 级 `world_effects`，并在 runtime facts 中映射为：
 
@@ -322,7 +285,7 @@ values:
 
 这意味着 Narrative World 已经具备最小动态 policy overlay，而不是只依赖静态 `policies/default.yml`。
 
-### 9.2 对话连续性已进入 runtime context
+### 对话连续性已进入 runtime context
 
 当前活跃对话状态已经进入 agent runtime context，包含：
 
@@ -337,7 +300,7 @@ values:
 
 这属于 Narrative World 下“自然行为约束”的最小执行版。
 
-### 9.3 规则反馈已进入长期记忆
+### 规则反馈已进入长期记忆
 
 当前不仅治理警告/拦截会进入长期记忆，纯规则反馈也已经进入长期记忆：
 
@@ -347,7 +310,7 @@ values:
 
 这使得 Narrative World 中的“被提醒过什么、被拦过什么”开始形成跨 tick 学习闭环。
 
-### 9.4 选择性执法已经进入默认 policy
+### 选择性执法已经进入默认 policy
 
 当前 Narrative World 默认 policy 已经不再只有 `inspection_level` 这一层粗粒度开关。
 
@@ -358,35 +321,9 @@ values:
 - inspection/risk/location/subject/attention 的 observation bonus
 - inspection/risk/signal 的 intervention bonus
 
-这意味着 Narrative World 的治理执行已经从“命中规则后直接处理”进化为“先看见，再决定如何处理”。
-
-补充建议：
+角色信息展示建议
 
 - agent 看到的是派生后的 `relationship_level`
 - 只有熟人以上关系才稳定暴露职业等信息
 - 密友或家人可获得更高置信度的背景信息
 - 原始 `trust` / `affinity` 数值不应直接作为 agent-facing 接口
-
-## 9. 当前最适合的实现路径
-
-对 `narrative_world`，最值得先做的是：
-
-1. 补 `constitution.md`
-2. 补 `rules.yml`
-3. 补 `policies/default.yml`
-4. 把 relationship 变化从持久化硬编码迁到“规则/治理/后果”链路
-5. 先让 timeline/event payload 能解释规则和治理结果
-
-这样能最快把抽象设计落到当前默认场景上。
-
-## 10. 第一阶段默认结论
-
-`narrative_world` 的第一阶段重点不是完整社会制度模拟，而是：
-
-- 地点关闭与区域变化
-- 时间段风险
-- 主体保护偏置
-- 异常行为的治理处理
-- 叙事化关系演化
-
-这几块最符合当前项目形态，也最容易验证价值。

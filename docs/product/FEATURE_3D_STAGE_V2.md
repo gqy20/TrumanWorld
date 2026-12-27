@@ -1,16 +1,8 @@
 # 3D Stage V2：可观察的微缩小镇
 
-## 1. 决策
+Web 舞台使用 React Three Fiber / Three.js 加载 Blender 导出的 GLB。程序化场景负责回退，仿真协议驱动行为、路径与气泡，Next.js 保留导演控制和无障碍交互。
 
-Truman World 的主舞台采用「安静、可观察的低多边形微缩小镇」方向。前端继续使用
-React Three Fiber / Three.js，与现有 Next.js 导演台、实时数据流和无障碍 DOM 交互保持同构；
-本阶段不引入 Godot 作为主客户端。
-
-V2 不是继续提高 voxel 方块密度，而是把现有程序化场景作为可靠 fallback，逐步替换为
-Blender 制作、glTF/GLB 交付的低多边形资产。行为状态、连续路径移动和事件气泡仍由现有
-仿真协议驱动。
-
-## 2. 已批准视觉基线
+## 已批准视觉基线
 
 - [Golden Frame](../images/3d-v2-golden-frame.webp)：世界占据主要视野，右侧信息只在需要时出现。
 - [材质与色彩板](../images/3d-v2-palette.webp)：苔绿、砖红、石灰白、板岩蓝和窗灯琥珀色。
@@ -18,7 +10,7 @@ Blender 制作、glTF/GLB 交付的低多边形资产。行为状态、连续路
 参考权重：Tiny Glade 的材质与生活细节、Townscaper 的整体构图、Smallville 的行为可读性。
 不复制任何单一产品的界面或资产，也不采用游戏 HUD、霓虹科幻和高饱和 Minecraft 语汇。
 
-### 2.1 核心色板
+### 核心色板
 
 | Token | Hex | 用途 |
 | --- | --- | --- |
@@ -33,7 +25,7 @@ Blender 制作、glTF/GLB 交付的低多边形资产。行为状态、连续路
 | Window amber | `#F2B45B` | 夜间窗灯和温暖焦点 |
 | Night | `#172338` | 夜空和远景雾 |
 
-## 3. Golden Slice 范围
+## Golden Slice 范围
 
 第一个可验收切片只做一个完整街区，不做一座半完成的大城：
 
@@ -44,27 +36,13 @@ Blender 制作、glTF/GLB 交付的低多边形资产。行为状态、连续路
 - 时间：黎明、上午、正午、下午、黄昏、夜间六个连续视觉状态。
 - 信息结构：世界默认全宽；点选地点后展开窄信息抽屉；深度详情仍使用模态页。
 
-Golden Slice 完成后再将资产语言扩展到医院、图书馆、办公室和大型广场。
-
-## 4. Mock 实现清单
-
-| Golden Frame 元素 | 实现层 | 当前策略 |
-| --- | --- | --- |
-| 建筑、街道、植被、人物 | WebGL / glTF | 程序化 prefab fallback，按注册表逐项替换 GLB |
-| 昼夜、雾、阴影、色调 | Three.js renderer | PBR + AgX + 六时段 lighting profile |
-| 居民连续移动 | WebGL instance animation | 保留现有路径插值和实例化动画 |
-| 事件气泡、切换和镜头控制 | Semantic DOM | 叠加在 Canvas 上，保留键盘和读屏支持 |
-| 世界信息抽屉、详情和时间线 | Semantic DOM | 按需展开，不把 UI 烘焙进画布 |
-
-参考图只作为设计合同，不作为页面背景图或可点击热区。
-
-## 5. 资产管线
+## 资产管线
 
 运行时注册表位于 `frontend/components/voxel/asset-registry.ts`。每项资产必须具备：稳定 ID、
 GLB URI、类型、变体、三角面预算和程序化 fallback。只有状态为 `ready` 的资产才能触发加载，
 防止尚未交付的路径产生 404。
 
-### 5.1 Blender 导出约定
+### Blender 导出约定
 
 - 单位 1 m，Y up；模型原点位于地面中心或入口锚点。
 - 应用 transform，正面朝 +Z；命名使用 `kind.name.variant`。
@@ -73,7 +51,7 @@ GLB URI、类型、变体、三角面预算和程序化 fallback。只有状态�
 - LOD0 用于近景，复杂资产预留 LOD1；不把灯光、相机和无关动画导出。
 - 项目已固定官方 Blender 5.2.0 LTS，并通过 `.tools/blender/blender` 与确定性 BPY 脚本导出。
 
-### 5.2 首批资产预算
+### 首批资产预算
 
 | 资产 | LOD0 最大三角面 | 变体 |
 | --- | ---: | --- |
@@ -86,7 +64,7 @@ GLB URI、类型、变体、三角面预算和程序化 fallback。只有状态�
 | 街具组合 | 6k | 长椅、灯、自行车、店招 |
 | 居民基础体 | 9k | 3 个体型/服装变体 |
 
-## 6. 技术架构
+## 技术架构
 
 ```text
 WorldSnapshot
@@ -100,7 +78,7 @@ WorldSnapshot
 Godot 保留为未来独立沉浸式客户端的研究路线，详见
 [Godot 3D Client Spike](../engineering/GODOT_3D_CLIENT_SPIKE.md)。它不应阻塞网页 Golden Slice。
 
-## 7. 验收标准
+## 验收标准
 
 ### 视觉与体验
 
@@ -118,14 +96,7 @@ Godot 保留为未来独立沉浸式客户端的研究路线，详见
 - WebGL 或单个资产加载失败时回退到程序化场景，导演功能仍可操作。
 - `prefers-reduced-motion` 下关闭非必要环境动画，连续移动仍提供终点状态。
 
-## 8. 交付门槛
-
-1. 先完成咖啡馆街区的真实资产与昼夜对照截图。
-2. 通过视觉审查、键盘操作、前端测试和性能预算后，才扩展第二街区。
-3. 每个新增地点必须同时交付模型、碰撞/选择锚点、夜间表现和 fallback 映射。
-4. 不接受以更多面板、标签或 bloom 掩盖模型轮廓与构图问题。
-
-## 9. 当前实现状态
+## 当前实现状态
 
 在真实 GLB 资产交付前，程序化 fallback 已升级为可实例化的低多边形几何系统：
 

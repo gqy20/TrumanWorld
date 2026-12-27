@@ -1,30 +1,14 @@
 # 结构化心智状态：情感层（Mental State Phase 1.1）
 
-状态：已立项（落地设计稿；模型设计见 [MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md)）。
+## 1. 交付结果
 
-## 1. 目标
+2026-10-01 完成 M1–M3。情绪随事件更新，进入决策摘要和人物卡。[三轮对照](../operations/MENTAL_STATE_BASELINE_RUN.md)中顶格率从 31.2% 降至 0%，尚未证实情绪改变了行为分布。
 
-把居民的"内部心理状态"从零散信号收敛为结构化、持续演化、可进入决策上下文的正式模型，第一期只做**情感层**：
-
-1. 统一的 `mental_state.emotions`（简化版：4 种基础情绪 + 唤醒度，派生效价与主导情绪）。
-2. 事件驱动的快层更新：每个 tick 内根据事件确定性更新，随 tick 事务原子持久化。
-3. 注入 reactor / planner / reflector 决策上下文，让"心情"真正影响行为选择。
-4. 前端 agent 详情页可见（心智信号卡），run_quality 可评估情绪轨迹。
-
-非目标（明确排除，见 §7）：需求层、认知层、楚门怀疑信念化（留给 Phase 1.2 / Phase 2）、群体心智。
-
-验收口径（M3 完成时校准）：
+## 2. 验收目标
 
 - 同一 run 内，社交被拒的居民在后续 tick 的上下文中呈现可观测的负面情绪信号，且行为分布与基线 run 有可解释差异。
 - 情绪更新完全确定性（同事件流 → 同状态），与 cognition backend 无关，heuristic 模式可跑。
 - 情绪写入失败时与 events / memories / relationships 一起回滚，不留半更新状态。
-
-## 2. 背景：现状与差距
-
-- 反应器上下文里**没有任何情绪信号**：`build_agent_world_context`（`backend/app/sim/runtime_context_utils.py`）注入的 `self_status` 只带 `energy`、告警指标和治理关注度。
-- `mood` 只存在于日界反思：reflector 输出 mood → 写进 `Memory(daily_reflection).emotional_valence` + `metadata_json.mood`（`backend/app/sim/day_boundary.py`），但 **`emotional_valence` 从未被读回**，不进上下文。
-- 治理关注度有一个必须避开的坑：`governance_consequences.py` 只改内存里的 `WorldState.AgentState.status`，不回写 ORM，**每个 tick 后即丢失**——情感层必须走 ORM 持久化路径。
-- 已有完美先例：`subject_alert` 的落地模式——scenario state updater 在 tick 事务内改 `Agent.status`、flush 不 commit、下一 tick 由 `world_loader` 读回、经 `self_status` 自动进上下文、经 `AgentDetailResponse.status` 自动进前端。情感层完全复用这条链。
 
 ## 3. 总体思路：双层情绪模型
 
@@ -133,11 +117,10 @@ V' = V + α × (target − V)     # α = 0.5；重复同类事件收敛到目标
 | M2 上下文注入 | `self_mental_state` 派生摘要 + prompt 提示段 + system.md 规则 + 日界对账 | reactor/planner/reflector 上下文可见情绪（LLM 后端行为开始受影响） |
 | M3 可见与评估 | 前端心智卡 + memory emotional_valence 透出 + run_quality 情绪指标 + 基线/实验 run 对照 | 面向用户的完整闭环 |
 
-准入约束（沿用 roadmap 执行节奏）：
+事务约束
 
 - 先写失败测试再实现；M1 的回滚测试对齐 `test_tick_effect_rollback.py` 既有约定（memory 写失败 ⇒ events 回滚且 scenario 更新不执行；scenario 更新失败 ⇒ events/memories/relationships 一起回滚——mental_state 加入同一条原子链）。
 - 不新增独立 commit 点：mental_state 写入只 flush，commit 归属 tick 事务（inline）或写事务（isolated）。
-- 提交粒度建议：`feat(sim): add mental state emotions update chain`、`feat(sim): inject mental state into decision context`、`feat(frontend): show mental state card in agent signals panel`。
 
 ## 6. 验收场景
 
@@ -179,7 +162,8 @@ Feature: 居民结构化情感层
 
 ## 7. 兼容边界
 
-- 不做需求层（NeedState）、认知层（CognitionState）与楚门怀疑信念化——`subject_alert` 维持现有数值链路，等情感层跑稳后再升级为信念模型。
+- [需求](FEATURE_NEEDS.md)单独更新。情绪层不改写 `subject_alert`。
+
 - 不引入新的 LLM 调用、新的外部依赖、新的表或迁移（`Agent.status` JSON 列足够）。
 - reflector 的 mood 落库链路（Memory + emotional_valence）保持独立事务，只新增对快层的对账回写。
 - 键名规避 `Agent.status` 已占用键；scenario 语义开关默认开启，可按场景关闭。
@@ -201,4 +185,3 @@ Feature: 居民结构化情感层
 - 事务与更新链先例：`backend/app/scenario/bundle_world/state.py`（subject_alert）、`backend/app/sim/persistence.py`、`backend/tests/sim/test_tick_effect_rollback.py`（回滚测试约定）
 - 上下文注入点：`backend/app/sim/runtime_context_utils.py`、`backend/app/agent/prompt_loader.py`、`backend/app/agent/prompts/system.md`
 - 日界情绪现状：`backend/app/sim/day_boundary.py`（reflector mood → emotional_valence 落库）
-- 相关待办：[product/BACKLOG.md](BACKLOG.md) "结构化心智模型尚未正式落地"；[engineering/roadmap.md](../engineering/roadmap.md) Phase 8

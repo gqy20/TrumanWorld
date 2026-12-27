@@ -1,15 +1,10 @@
 # Jev 决策后端与分层认知
 
-状态：设计稿（未实现）。
+2026-09-26 完成 laya 本地端点测试，项目暂缓接入。单序列长度限制、CPU 延迟和置信度校准问题见 §8。下文的路由和成本目标均为原提案。
 
-## 1. 目标
+## 1. 验证目标
 
-把"每个居民每个 tick 一次完整 LLM 调用"的 reactor 成本结构，换成"高频廉价决策 + 低频生成"的分层结构：
-
-1. 引入 Jev（TypeSafe AI 的 System One 决策模型）作为第四个 cognition backend，承接 reactor 的高频动作决策。
-2. 生成性工作（对话台词、每日计划、每日反思）继续走 claude_sdk / langgraph，不迁移。
-3. 引入置信度路由：Jev 高置信决策直接执行，低置信升级给 LLM，确定性兜底仍是 heuristic。
-4. 顺带提升两个"硬编码规则打分"环节的质量：导演观察者的怀疑/连续性判断（试点），以及后续的记忆 importance / emotional_valence 打分。
+用 Jev 选择高频动作，保留原生成后端处理对话、计划和反思。
 
 量化目标（M3 验收时校准）：
 
@@ -109,7 +104,7 @@ State 预算控制在 2–4k tokens：只放与本居民相关的字段，防 co
 - 复用 `LlmCall` 链路（`sim/llm_call_collector.py` → `llm_call_writer.py`）：`model=jev-1.13.0`，input/output tokens 与 latency 直接取自响应 `usage`，cost 按 jev 单价计算（input $0.042/1M，output 免费）。`truman world cost` 无需改动即可对比 backend。
 - A/B：同场景、同 seed 各跑一组 `heuristic` / `jev` / `claude_sdk`，用 run_quality（action-type entropy、rejection rate、subject alert）+ LlmCall 成本出对照表。
 
-## 5. 分阶段交付
+## 5. 原试点方案（暂停）
 
 | 阶段 | 内容 | 行为变化 |
 |------|------|------|

@@ -1,35 +1,17 @@
 # 对象经济系统：账本、资产、市场与企业（Economy Phase 1）
 
-状态：已立项（落地设计稿；世界规则内容层的第一个实际用户，总纲见 [WORLD_RULE_SYSTEM.md](../engineering/WORLD_RULE_SYSTEM.md)）。
+## 1. 交付范围
 
-## 1. 目标
+2026-10-06 已有 M1 账本和 M2 市场后端。挂牌、撤单和购买由代码校验并结算，模型只选择动作与报价。市场查询使用 `GET /runs/{run_id}/market`。
 
-把经济层从"发工资式"的标量模拟升级为**对象经济**：钱有账本、物有主人、交易有对手方、工作有真实雇主。第一期做四层：
+M2 资产卡和市场界面待补。企业雇佣（M3）、宏观指标与导演调控（M4）属于设计范围。
 
-1. **账本（Ledger）**：每一笔资金流动都是 `(from_account, to_account, amount, reason, tick_no)` 的守恒记录，钱不再凭空产生或消失（导演注入除外，且注入本身入账）。
-2. **资产（Assets）**：房子、车、店铺成为一等对象，绑定空间锚点（location / plot / zone），所有权可转移。
-3. **市场（Market）**：agent 之间可以挂牌出售、议价购买资产；价格由 agent 自主设定，成交价序列完整留存。
-4. **企业与雇佣（Business / Employment）**：business 绑定真实 location，work 动作在企业场所发生、工资从企业账户支付、职位阶梯支持晋升；`employment_status` 从字符串标签变成真实雇佣合约。
-
-设计原则：**LLM 只负责选择与定价意图，一切算术、合法性检查与状态变更由确定性代码执行并守恒**。每个经济动作都是显式的、带事务回归测试的确定性用例——不做通用"任意动作 → 任意 delta"框架（自由动作 consequence 链已被移除，教训见 CHANGELOG）。
-
-验收口径（M3 完成时校准）：
+## 2. 分阶段验收目标
 
 - 全账本守恒：任意 tick 结束后，除显式 system 账户（导演注入/税收）外，所有账户净变化为零；守恒断言进入事务回归测试。
 - 一次完整的"挂牌 → 购买 → 所有权转移 → 搬家 → 通勤变化"链路可在事件流与账本中完整回放。
 - 企业发不出工资时，雇佣关系与居民状态出现可观测的连锁变化（欠薪 / 裁员 / 情绪反应）。
 - 经济指标（基尼系数、工资方差、资产换手率）进入 run_quality，对照 run 显示分化趋势非人为写死。
-
-预期涌现（观测目标，非实现目标）：财富分化、通勤-房价权衡链（买车 → 郊区化）、失业级联（企业破产 → 情绪 → 行为改变）、职位稀缺引发的职场政治、劳动力价格信号。宏观现象的评估方法见 §4.7 与 §8。
-
-## 2. 背景：现状与差距
-
-- 现有经济是**费率制标量模拟**：`EconomicStateService`（`backend/app/sim/economic_state_service.py`）按固定常数结算——work tick 加 `DEFAULT_WORK_INCOME=10.0`、每 tick 扣 `DAILY_LIVING_COST/HOUSING_COST/FOOD_COST`。钱由系统凭空发放和蒸发，agent 之间零经济交互。
-- `AgentEconomicState`（`backend/app/store/models.py`）只有 `cash / employment_status / food_security / housing_security` 四个标量；`housing_security` 是 0–1 浮点数而非真实住房。`EconomicEffectLog` 已记录 delta，是账本的雏形，但没有对手方概念。
-- **空间与经济完全脱钩**：`Location` 有 `location_type / capacity / attributes`，activity 系统已有资源占用语义（`waiting_for_resource` / `claimed_resource_id`），movement 已是 per-agent `speed`（米/秒），spatial manifest 已有 district / zone / plot 结构——但没有任何 location 有主人，没有任何资产影响移动。
-- 动作面收敛为 `move / talk / work / rest` + activity 控制（`action_resolver.py` 的 `SUPPORTED_ACTIONS`），CHANGELOG 明确"后续业务动作以确定性用例重新设计"——本特性即该承诺的兑现。
-- 已有可复用的落地范式：心智层（[FEATURE_MENTAL_STATE.md](FEATURE_MENTAL_STATE.md)）验证了"结构化状态 + tick 事务内确定性更新 + 决策上下文注入 + run_quality 指标"的完整路径；scenario updater 的 `apply_* / persist_*` no-commit 拆分与事务回归测试准入是硬约束。
-- 与心智层不同：本特性**需要新增表与 Alembic 迁移**（资产、账本没有持久化对象就无从谈起），这是对"不新增迁移"先例的有意突破。
 
 ## 3. 总体思路：四层对象经济
 
@@ -45,7 +27,7 @@
 
 账户体系：`agent:<id>`、`business:<id>`、`system:external`（导演注入 / 税收 / 初始注资，显式 reason 入账）。守恒律：任意 tick 内全账户 ledger delta 之和恒为零。
 
-### 3.1 三条"现在就要做对"的设计约束
+### 3.1 账本与交易约束
 
 经济层不是权宜的 v1，而是未来信念系统（认知层 Phase 2）的基座。以下三条事后补代价很高：
 
@@ -53,9 +35,9 @@
 2. **经济事件进入既有 memory 类目**：买房、晋升、被裁员、企业倒闭作为普通事件进入 memory 流（复用 importance / consolidation 链路），让记忆收敛工作（语义记忆、遗忘）自然沉淀出"东边的地涨过三次"这类规律认知——不另建经济记忆系统。
 3. **run_quality 从第一天带分布类指标**：工资方差、资产集中度（基尼）、换手率，而不只是个体数值。认知层上线后做 A/B 时，用这些基线证明"信念模型改变了宏观形态"。
 
-### 3.2 与需求层（Phase 1.2）的接口预留
+### 3.2 需求接口
 
-需求层（[MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md) Phase 1.2）为经济行为提供动机（住房需求驱动买房、地位需求驱动买车），经济层为需求提供满足手段。本特性不实现需求层，但 M2 的 `housing_security` 派生化（§4.2）与 M3 的消费闭环（§4.4）按"需求满足 = 经济状态事实"的方向设计，避免需求层落地时返工。**范围评审已于 2026-10-06 完成**（[FEATURE_NEEDS.md](FEATURE_NEEDS.md)）：接口定案为"需求层对经济状态只读调制 + dominant_need 经决策上下文注入，无硬编码映射"；M2 的启动前置改为等需求层 N2（上下文注入）完成。
+2026-10-06 评审确定，[需求层](FEATURE_NEEDS.md)只读取食物保障、住房保障和现金。`dominant_need` 进入决策上下文，居民自行决定是否交易。
 
 ## 4. 接入设计
 
@@ -98,6 +80,8 @@ acquired_tick / acquisition_reason
 
 ### 4.3 市场与交易动作（M2）
 
+同 tick 先结算购买，再结算消费。购房者住房保障为 1.0，卖出自住房的居民过渡值为 0.5。市场摘要列出在售前 5 条和最近 3 笔成交，`buy_listing` 的事件重要度为 0.72。
+
 新表 `market_listings`：
 
 ```text
@@ -106,7 +90,7 @@ asking_price_cents / status(open|sold|cancelled)
 created_tick / sold_tick / sold_price_cents / buyer_agent_id
 ```
 
-`SUPPORTED_ACTIONS` 新增三个确定性动作（每个都是显式用例：资格检查 → 规则评估 → 事务执行 → 事件写入）：
+交易按资格检查、规则评估、事务执行和事件写入的顺序处理。
 
 | 动作 | payload | 代码侧校验 |
 |------|---------|-----------|
@@ -114,7 +98,7 @@ created_tick / sold_tick / sold_price_cents / buyer_agent_id
 | `cancel_listing` | listing_id | 是 seller、status=open |
 | `buy_listing` | listing_id | status=open、买方非卖方、`cash_cents ≥ asking_price`（原子扣减，防同 tick 双花） |
 
-- 同 tick 多人抢购同一挂牌：按事件顺序串行裁决，先到先得，后者收到 `buy_rejected`（进入情感层 rejected 档位——经济挫折与情绪自动联动）。
+- 同 tick 多人抢购同一挂牌：按事件顺序串行裁决，先到先得，后者收到 `buy_listing_rejected`（进入情感层 rejected 档位——经济挫折与情绪自动联动）。
 - 价格由卖方 LLM 决策自主设定，代码只校验合法性；`market_summary`（在售挂牌 + 近期同类成交价）注入决策上下文（§4.5），价格涌现的最小可行版本即"自主定价 + 观察成交"，不做撮合引擎与拍卖。
 - 初始供给的不对称性由 seed 埋入（有人继承店面、海滨地块仅数块）——完全对称的初始条件下分化平庸，见 §8。
 
@@ -149,7 +133,8 @@ employments: id / run_id / business_id / agent_id / position_id
 ### 4.6 前端与 API
 
 - M1：API 零改动起步（economic summary 既有端点透传投影）。
-- M2：agent 详情面板新增**资产卡**（房产 / 车辆 / 挂牌中）；新增市场挂牌列表视图（run 级）；`home_location_id` 在世界视图标记。
+- M2 待补资产卡、市场挂牌列表和 `home_location_id` 地图标记。
+
 - M3：agent 详情面板补职位 / 工资 / 绩效；business 视图（owner、雇员、账户余额、职位空缺）——同时消化 BACKLOG 既有 P1"agent economic summary 进入详情页"与部分"治理/经济运营视图"欠账。
 - 舞台视觉（门口像素小车、招聘告示、房产名牌）明确未排期（§7）：M2/M3 只做数据层展示，叙事级呈现等经济跑稳后按像素精灵升级同一路径处理。
 
@@ -172,18 +157,13 @@ employments: id / run_id / business_id / agent_id / position_id
 | M3 企业与雇佣 | `businesses` + `employments` + work activity 接企业账户 + 工资闭环 + 消费改流 + 职位阶梯与日界晋升 + business 视图 | 经济闭环成型：破产 / 失业 / 晋升 / 职场政治成为可能 |
 | M4 指标与调优 | run_quality 经济指标组 + 导演经济事件（税收 / 补贴 / 利率）+ 对照 run 与调参 | 从"能交易"到"有宏观现象"，且可度量 |
 
-顺序逻辑：**先让"钱在哪里挣"变实（M1），再让"钱花在哪"变实（M2），然后让"怎么挣更多"变实（M3），最后让宏观可度量、可干预（M4）**。每阶段结束都有可观察的新现象，不需要等全链路完成才验证方向。
-
-准入约束（沿用 roadmap 执行节奏与 P0 纪律）：
+事务与确定性约束
 
 - 先写失败测试再实现；每阶段的新增写入路径以事务回归测试为准入条件（对齐 `test_tick_effect_rollback.py` 约定：ledger 写失败 ⇒ 同事务 events / assets / employments 一起回滚）。
 - 不新增独立 commit 点：经济写入只 flush，commit 归属 tick 事务（inline）或写事务（isolated）；日界晋升 / 裁员走日界自己的独立事务，严禁并入 tick 事务。
 - 不碰内存态陷阱：直接改 ORM 行 + flush，不经 `WorldState.AgentState.status`（易失）。
 - 每个新动作必须有 heuristic 后端可跑的确定性路径（资格 / 校验 / 结算全在代码侧），LLM 仅影响意图选择。
 - 能力门控：scenario yml `capabilities.economy`（参照 `mental_state` 的 runtime_config 机制，默认开启）；旧 run 无 ledger 数据时经济视图显示空态，不做回填。
-- 提交粒度建议：`feat(sim): add ledger with transfer semantics`、`feat(sim): add asset ownership and market listings`、`feat(sim): close wage loop through business accounts`、`feat(frontend): add asset card and market view`。
-
-规模预估（以心智层 Phase 8 实测 ~2,100 行为基准）：合计约 4,500–6,500 行（测试占 45–50%），M1 ≈ 700–1,000（后端）、M2 ≈ 1,600–2,500（后端 + 前端）、M3 ≈ 1,700–2,500、M4 ≈ 800–1,200。M3 触碰面最广（activity / day_boundary / seed / planner），是排期风险最高的阶段。
 
 ## 6. 验收场景
 
@@ -269,4 +249,3 @@ Feature: 对象经济系统
 - 日界流程：`backend/app/sim/day_boundary.py`（晋升 / 裁员决策挂载点）
 - 需求层设计：[engineering/world_design/MENTAL_STATE_MODEL.md](../engineering/world_design/MENTAL_STATE_MODEL.md)（Phase 1.2，经济动机侧）
 - 评估方法：[operations/MENTAL_STATE_BASELINE_RUN.md](../operations/MENTAL_STATE_BASELINE_RUN.md)（基线对照方法）、[operations/RUN_QUALITY.md](../operations/RUN_QUALITY.md)
-- 相关待办：[BACKLOG.md](BACKLOG.md)"对象经济系统"条目；[engineering/roadmap.md](../engineering/roadmap.md) Phase 9

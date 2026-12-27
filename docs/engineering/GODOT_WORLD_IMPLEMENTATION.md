@@ -1,21 +1,10 @@
-# Godot 具身世界完整实施方案
+# Godot 具身世界实验归档
 
-- 类型：`engineering`
-- 状态：`frozen`（Phase 0～4 与正式世界页受控接入已实现；2026-09-27 起冻结为 labs 隔离实验——像素 voxel 舞台为主观察面，具身方向重启时从本文续接）
-- 目标版本：Godot `4.7.1-stable` Standard / GDScript
-- 适用范围：浏览器端 3D 世界、地图内容生产、具身活动展示
-- 不改变：FastAPI 权威状态、LangGraph 认知、Director 控制平面、数据库事实来源
+2026-09-27 冻结于 labs。Phase 0–4 和世界页受控接入已完成，Web 默认舞台沿用 [R3F](../product/FEATURE_3D_STAGE_V2.md)。[前置验证](GODOT_3D_CLIENT_SPIKE.md) · [当前架构](CURRENT_ARCHITECTURE.md)
 
-本文定义 Truman World 从 React Three Fiber Voxel 舞台演进为 Godot 具身世界客户端的完整
-实现边界、数据模型、通信协议、仓库结构、开发阶段、测试策略和迁移门槛。
+下文先记录 2026-08-05 的交付范围，再列实验采用的协议、测试场景与性能预算。预算是目标值。
 
-它不是要求立即删除现有 R3F 舞台的迁移命令。实施必须先完成隔离垂直切片，再依据本文的量化
-门槛决定是否替换正式世界 Canvas。前置技术验证见
-[GODOT_3D_CLIENT_SPIKE.md](GODOT_3D_CLIENT_SPIKE.md)。
-
-## 1. 决策摘要
-
-Truman World 采用以下长期分层：
+## 状态流向
 
 ```text
 LangGraph / Director
@@ -41,7 +30,7 @@ Next.js director console
 6. 第一阶段使用显式导航图和交互锚点，不让后端解析 Godot NavMesh 二进制。
 7. 现有 R3F 舞台在 Godot 达到验收门槛前保留为可回退客户端。
 
-### 1.1 实施状态
+### 实施状态
 
 截至 2026-08-05，Phase 0～4 与正式世界页首轮受控接入已完成：
 
@@ -99,65 +88,9 @@ Next.js director console
   贯穿视觉缓冲区，不再在核心地块边缘截断。摄影棚边界保留为叙事资产，但移出普通概览镜头，只有
   专门的剧情镜头才能揭示。
 
-Godot 已进入正式世界页但尚未成为默认视图。Phase 4 仍缺少 Portal 传播、同行、主动加入活动、
-室内外切换与更完整的多人会话编排；这些能力不能由客户端自行补造权威状态。当前矢量角色和
-Blender 小镇属于首轮正式展示资产，后续可在协议不变的前提下继续替换角色骨骼、动画树和模块化
-场景资产。
+当时尚未覆盖 Portal 传播、同行、主动加入活动、室内外切换和完整多人会话。客户端只能展示后端确认的状态。
 
-## 2. 目标与非目标
-
-### 2.1 目标
-
-- 角色拥有权威位置、朝向、运动模式、活动进度和资源占用。
-- 地图包含建筑、Zone、入口、道路、对象和交互槽位，而不只是地点中心点。
-- 高层意图能够确定性分解为进入、排队、落座、使用对象和离开等步骤。
-- 角色能够在途中或活动现场感知他人，产生偶遇、招呼、交谈和同行。
-- 页面刷新、暂停、恢复、断流重连和回放后，角色状态保持一致。
-- 地图制作者主要使用 Godot Editor，而不是手写大量坐标。
-- 20 至 50 个简化角色同屏时保持可接受的 Web 性能。
-- Next.js 中的时间线、Director、详情面板和 DOM 无障碍能力继续可用。
-
-### 2.2 非目标
-
-- 不构建传统多人联机游戏服务器。
-- 不让 Godot Web 客户端直接写入世界状态或数据库。
-- 不把 LangGraph 节点迁移成 GDScript。
-- 不在第一阶段实现战斗、刚体破坏、载具或复杂物理。
-- 不要求所有背景建筑都可进入。
-- 不在第一阶段实现自由玩家角色控制。
-- 不为每一渲染帧持久化坐标。
-- 不用 YAML 编写碰撞算法、寻路算法或复杂行为程序。
-
-## 3. 当前基线与需要替换的边界
-
-当前系统已经具备：
-
-- FastAPI Tick、事务化事件写入和运行恢复。
-- LangGraph Actor / Director 认知链路。
-- 服务端 `in_transit` 状态、路线节点、距离、速度和到达 Tick。
-- 共享 World Map V1 道路拓扑。
-- R3F 连续插值、步态、路口让行和视觉避让。
-- Next.js 世界快照、SSE 时间线和导演控制台。
-
-当前缺口：
-
-- 服务端只知道地点间移动，不知道角色在室内或道路上的细粒度占用。
-- 移动中的角色不属于任何地点，也不能参与社会互动。
-- 座位、柜台、门、队列和交互对象没有权威状态。
-- 视觉避让与路口让行不影响服务端事实。
-- R3F 场景主要由程序化 Prefab 构建，精细场景制作成本持续上升。
-
-Godot 不直接替换上述后端能力，而是替换或吸收以下前端职责：
-
-- `frontend/components/voxel/` 的场景构建与角色表现。
-- 前端程序化建筑布局中的可视场景部分。
-- 手写的低层动画状态和相机交互。
-- 后续地图、室内、对象、碰撞体和触发区的编辑工作流。
-
-`SceneWorld -> VoxelScenePlan -> Three.js` 在迁移期间保留；Godot 使用独立、版本化的 DTO，不能
-直接依赖 React 类型或 Three.js 对象。
-
-## 4. 状态所有权
+## 状态所有权
 
 | 状态 | 权威所有者 | Godot 是否计算 | 是否持久化 |
 |------|------------|----------------|------------|
@@ -178,66 +111,7 @@ Godot 不直接替换上述后端能力，而是替换或吸收以下前端职�
 任何影响人物后续决策、社会记忆或世界规则的结果，都必须先成为 FastAPI 权威事件。Godot 不能因
 本地碰撞、动画结束或客户端距离检测自行宣布一次相遇已经发生。
 
-## 5. 仓库结构
-
-正式实施采用以下目录：
-
-```text
-TrumanWorld/
-├── backend/
-│   └── app/
-│       ├── sim/
-│       │   ├── spatial/
-│       │   ├── navigation/
-│       │   ├── activity/
-│       │   ├── affordance/
-│       │   ├── occupancy/
-│       │   ├── perception/
-│       │   └── encounter/
-│       └── protocol/
-│           └── world_client.py
-├── frontend/
-│   ├── app/labs/godot-world/
-│   ├── components/godot/
-│   │   ├── godot-world-host.tsx
-│   │   ├── godot-bridge.ts
-│   │   └── protocol.ts
-│   └── public/godot-world/
-├── godot/
-│   └── world-client/
-│       ├── project.godot
-│       ├── export_presets.cfg
-│       ├── scenes/
-│       │   ├── app/
-│       │   ├── world/
-│       │   ├── agents/
-│       │   ├── locations/
-│       │   └── props/
-│       ├── scripts/
-│       │   ├── autoload/
-│       │   ├── protocol/
-│       │   ├── world/
-│       │   ├── agents/
-│       │   ├── camera/
-│       │   └── editor/
-│       ├── resources/
-│       ├── assets/
-│       └── tests/
-└── scenarios/
-    └── <scenario_id>/
-        ├── world.yml
-        ├── activities.yml
-        ├── object_types.yml
-        └── map/
-            ├── manifest.yml
-            ├── world-map.json
-            └── source_scene.tscn
-```
-
-技术验证阶段仍可先放在 `spikes/godot-world/`。决定正式采用后再移动到 `godot/world-client/`，避免
-试验工程在未通过门槛前成为生产依赖。
-
-## 6. 工具链与版本
+## 工具链与版本
 
 - 引擎：Godot `4.7.1-stable` Standard。
 - 脚本：GDScript，不使用 C#，确保 Web 导出可用。
@@ -255,9 +129,9 @@ TrumanWorld/
 4. 比较导出体积、启动时间和帧率；
 5. 单独提交版本升级。
 
-## 7. Godot 场景模型
+## Godot 场景模型
 
-### 7.1 根场景
+### 根场景
 
 ```text
 WorldClient (Node)
@@ -289,7 +163,7 @@ Telemetry          # FPS, load and sync metrics
 
 Autoload 不保存跨刷新业务事实。重载后必须重新向宿主请求完整快照。
 
-### 7.2 地图节点类型
+### 地图节点类型
 
 地图制作者通过编辑器节点表达语义：
 
@@ -309,7 +183,7 @@ Autoload 不保存跨刷新业务事实。重载后必须重新向宿主请求�
 
 所有可导出节点必须有稳定 ID。重命名显示名称不能改变 ID；删除或替换 ID 属于 Scenario 数据迁移。
 
-### 7.3 Agent 场景
+### Agent 场景
 
 ```text
 AgentAvatar3D (CharacterBody3D)
@@ -342,9 +216,9 @@ use_object
 
 动画状态由权威活动映射而来；动画完成只能通知宿主“表现已播完”，不能直接提交活动完成。
 
-## 8. 地图制作与导出
+## 地图制作与导出
 
-### 8.1 为什么不直接共享 `.tscn`
+### 为什么不直接共享 `.tscn`
 
 Python 后端不应解析 Godot 场景文件和 NavMesh 内部格式。正式共享边界是稳定、版本化、可审查的
 JSON 导出物：
@@ -358,7 +232,7 @@ world-map.json
         └── Godot runtime verification
 ```
 
-### 8.2 导出 Manifest
+### 导出 Manifest
 
 最小结构：
 
@@ -406,7 +280,7 @@ world-map.json
 - 在 CI 中重新导出并检查工作树无差异；
 - 禁止把编辑器临时节点和纯视觉 Mesh 导入后端。
 
-### 8.3 导航权威
+### 导航权威
 
 第一阶段使用显式 Route Graph 作为服务端权威路线：
 
@@ -419,7 +293,7 @@ world-map.json
 
 后续如需自由导航，可新增 NavMesh 导出适配器，但必须先定义跨 Python/Godot 可复现的路径协议。
 
-## 9. Scenario 与 YAML 边界
+## Scenario 与 YAML 边界
 
 YAML 管理设计时事实，地图 JSON 管理编辑器导出的空间事实，数据库管理运行时事实。
 
@@ -430,7 +304,7 @@ YAML 管理设计时事实，地图 JSON 管理编辑器导出的空间事实，
 算法：Python / GDScript
 ```
 
-### 9.1 `world.yml`
+### `world.yml`
 
 ```yaml
 schema_version: 2
@@ -457,7 +331,7 @@ encounter:
   cooldown_minutes: 30
 ```
 
-### 9.2 `object_types.yml`
+### `object_types.yml`
 
 ```yaml
 schema_version: 1
@@ -483,7 +357,7 @@ object_types:
         capacity: 1
 ```
 
-### 9.3 `activities.yml`
+### `activities.yml`
 
 ```yaml
 schema_version: 1
@@ -517,9 +391,9 @@ activities:
 YAML 不保存当前坐标、队列、活动进度、感知结果、偶遇、对话或关系。复杂执行逻辑通过稳定
 `executor` ID 注册到 Python，不允许在 YAML 中嵌入任意表达式或脚本。
 
-## 10. 后端具身模拟模型
+## 后端具身模拟模型
 
-### 10.1 空间状态
+### 空间状态
 
 ```python
 @dataclass(slots=True)
@@ -540,7 +414,7 @@ class SpatialState:
 - 最近提交的空间状态；
 - 暂停、中断和恢复信息。
 
-### 10.2 活动实例
+### 活动实例
 
 ```python
 @dataclass(slots=True)
@@ -571,7 +445,7 @@ planned
        ↘ cancelled
 ```
 
-### 10.3 资源占用
+### 资源占用
 
 资源包括座位、柜台服务位、门口通行位、床和交互槽位。
 
@@ -587,7 +461,7 @@ available → reserved → occupied → releasing → available
 - 抢占、排队和释放在 Tick 事务内完成；
 - 排队顺序使用可复现排序，不依赖 Python 集合遍历顺序。
 
-### 10.4 感知与偶遇
+### 感知与偶遇
 
 感知由服务端空间索引产生：
 
@@ -621,9 +495,9 @@ join_activity
 
 低成本规则先计算是否值得唤醒智能体；只有需要人物判断时才调用 LangGraph。
 
-## 11. 时间模型
+## 时间模型
 
-### 11.1 两层时钟
+### 两层时钟
 
 现有 `run.tick_minutes` 继续作为认知和事务边界，默认 5 分钟。新增模拟时间处理活动内部过程：
 
@@ -635,7 +509,7 @@ Render Frame：毫秒级，只在客户端插值
 
 不能因为需要更细的动作而每秒调用 LLM。
 
-### 11.2 离散事件优先
+### 离散事件优先
 
 持续活动记录开始和预计结束时间：
 
@@ -649,7 +523,7 @@ Render Frame：毫秒级，只在客户端插值
 模拟推进到下一个认知 Tick 前，按时间顺序处理区间内的完成、中断、到达、资源释放和相遇事件。
 只有碰撞密集或接近检测需要时，才在内存中使用 1 至 5 秒微步；微步不逐个持久化。
 
-### 11.3 持续时间
+### 持续时间
 
 - 移动：`path_distance_meters / actual_speed_mps`。
 - 固定动作：配置基础秒数或区间。
@@ -657,7 +531,7 @@ Render Frame：毫秒级，只在客户端插值
 - 开放活动：由持续时间、圈数、需要满足度或日程中断条件结束。
 - 随机区间：使用 Run Seed，保证相同输入可重放。
 
-## 12. 高层意图与任务分解
+## 高层意图与任务分解
 
 LangGraph 输出保持高层：
 
@@ -696,9 +570,9 @@ ReleaseResources
 
 Director 只能改变机会、优先级、地点状态或提供建议，不能绕过 `ActionResolver` 和资源裁决。
 
-## 13. 客户端协议
+## 客户端协议
 
-### 13.1 传输边界
+### 传输边界
 
 浏览器版本由 Next.js 宿主负责认证、请求世界快照和订阅 SSE。宿主通过 JavaScriptBridge 或
 `postMessage` 将经过校验的消息批量发送给 Godot。Godot 不在第一版直接连接 FastAPI。
@@ -711,7 +585,7 @@ Director 只能改变机会、优先级、地点状态或提供建议，不能�
 - 由 React 控制重连和降级；
 - 让 R3F 与 Godot 共享同一上游数据源。
 
-### 13.2 通用 Envelope
+### 通用 Envelope
 
 ```json
 {
@@ -734,7 +608,7 @@ Director 只能改变机会、优先级、地点状态或提供建议，不能�
 - 单次消息设置体积上限；
 - 不允许传递脚本、NodePath 或可执行表达式。
 
-### 13.3 Host → Godot
+### Host → Godot
 
 正式消息：
 
@@ -782,7 +656,7 @@ dispose
 
 移动事件必须包含路径、世界时间区间和权威终点，不能只给目标地点 ID。
 
-### 13.4 Godot → Host
+### Godot → Host
 
 Godot 只发送用户界面意图和客户端遥测：
 
@@ -799,7 +673,7 @@ snapshot_required
 
 `selection_changed` 不直接改变模拟状态；React 可以据此打开 Agent 或地点详情。
 
-### 13.5 同步策略
+### 同步策略
 
 - 初次加载必须应用完整快照后才显示世界。
 - 事件按序批量应用，不能每条跨 Bridge 调用一次。
@@ -809,7 +683,7 @@ snapshot_required
 - Run 倍速只改变世界时间映射，不改变权威完成顺序。
 - 大误差立即校准，小误差在短窗口内平滑收敛。
 
-## 14. Next.js 宿主实现
+## Next.js 宿主实现
 
 `GodotWorldHost` 负责：
 
@@ -831,7 +705,7 @@ snapshot_required
 - 为键盘用户保留 DOM Agent/Location 列表；
 - 显示明确的加载、失败和重试状态。
 
-## 15. 持久化与事务
+## 持久化与事务
 
 建议新增或扩展以下运行时数据：
 
@@ -880,7 +754,7 @@ resource_claims
 
 Godot 动画失败不能回滚已经提交的世界事件；客户端恢复时依据最新快照重新选择表现状态。
 
-## 16. World Event 扩展
+## World Event 扩展
 
 建议新增通用事件：
 
@@ -913,11 +787,11 @@ zone_left
 
 不要为每秒位置变化写事件。
 
-## 17. 咖啡馆垂直切片
+## 咖啡馆垂直切片
 
 第一阶段只做一个生产级场景，不直接扩整座小镇。
 
-### 17.1 场景内容
+### 场景内容
 
 - 一个室外入口和一扇门；
 - 一个柜台和一个服务槽位；
@@ -929,7 +803,7 @@ zone_left
 - 熟人在入口、队列或座位区形成偶遇；
 - 无座、长队、关门和日程冲突的失败路径。
 
-### 17.2 完整行为
+### 完整行为
 
 ```text
 Agent decides drink_coffee
@@ -946,7 +820,7 @@ Agent decides drink_coffee
   → resume schedule
 ```
 
-### 17.3 垂直切片验收
+### 垂直切片验收
 
 - 两个 Agent 不能占用同一座位。
 - 排队顺序在相同 Seed 下可复现。
@@ -957,103 +831,13 @@ Agent decides drink_coffee
 - 活动时间符合路径距离、速度、排队和配置持续时间。
 - Godot 与 R3F 可以读取同一 Run，业务事实一致。
 
-## 18. 实施阶段
+## 阶段记录
 
-### Phase 0：协议与空壳
+2026-08-03 完成协议与宿主、地图导出、权威时间与持续活动、资源占用与队列。感知与偶遇在 8 月 5 日纳入首轮验证。逐阶段退出条件见 Git 版本 `cebd539`。
 
-状态：✅ 已完成（2026-08-03）。
+## 测试策略
 
-- 建立隔离 Godot 工程和 Next.js Labs 宿主页。
-- 固定 Godot 版本和 Web 导出流程。
-- 实现 `ready / initialize / world_snapshot / selection_changed`。
-- 使用录制 Fixture 渲染静态地图和 Agent。
-
-退出条件：Godot 能稳定嵌入控制台，选中 Agent 能打开 React 详情。
-
-### Phase 1：地图内容管线
-
-状态：✅ 已完成（2026-08-03）。
-
-- 实现场景节点类型和编辑器导出插件。
-- 输出并校验 `world-map.json`。
-- 后端加载地图 Manifest。
-- 建立显式 Route Graph、Zone、Portal、Object 和 Slot。
-
-退出条件：编辑器地图、后端地图和 Web 场景具有相同 ID、坐标和哈希。
-
-### Phase 2：权威时间与持续活动
-
-状态：✅ 已完成（2026-08-03）。
-
-- 引入模拟秒和离散事件推进。
-- 实现 `ActivityInstance`、步骤、完成和中断。
-- 将现有 Move V2 迁移到米/秒路径区间。
-- 扩展快照和事件协议。
-
-退出条件：角色能够在刷新、暂停和倍速后正确完成持续活动。
-
-### Phase 3：Affordance、占用与队列
-
-状态：✅ 已完成（2026-08-03）。
-
-- 加载 `object_types.yml` 和 `activities.yml`。
-- 实现交互槽位、资源申请、过期和释放。
-- 实现咖啡馆柜台、队列、座位和饮用流程。
-- Godot 映射对应动画状态。
-
-退出条件：咖啡馆正常路径和资源冲突路径全部通过。
-
-当前实现把活动步骤及其资源租约保存在 Agent 的 `activity` JSON 中，并依赖既有的单 Run Tick 本地锁、
-PostgreSQL advisory lock 和 Tick 事务边界保证唯一裁决。资源租约的到期时间就是当前步骤的
-`expected_end_world_time`；步骤完成、活动完成或中断都会释放租约并立即推进确定性队首。若未来需要
-脱离 Tick 事务并发修改资源，再升级为独立 `resource_claims` 表和部分唯一索引。
-
-### Phase 4：感知与偶遇
-
-状态：🟡 进行中（2026-08-03，已完成确定性候选、低频判断、暂停恢复与 CLI 诊断）。
-
-- [x] 建立服务端空间索引。
-- [x] 生成权威偶遇候选。
-- [x] 接入 LangGraph 低频社会判断。
-- [x] 偶遇交谈时冻结路径、释放资源并在对话关闭后恢复原任务。
-- [x] Godot 基础地图几何、居民可读标签和正式舞台活动状态标记。
-- [ ] 增加 Portal/听觉感知事件与候选过期清理。
-- [ ] 实现同行与加入活动。
-- [ ] 在 Godot 中表现偶遇提示、招呼和同行状态。
-
-退出条件：相同 Seed 下偶遇时机和候选可复现，人物回应允许因认知而不同。
-
-### Phase 5：正式视觉与性能
-
-- 替换占位角色和动画。
-- 完成 LOD、实例化、阴影和质量档位。
-- 完成镜头、标签、气泡和地点聚焦。
-- 优化桥接批次、资产体积和内存。
-
-退出条件：达到第 21 节性能门槛。
-
-### Phase 6：受控替换
-
-- [x] 正式世界页增加 `director / stage / 3d` 三视图和 `?view=3d` 深链接。
-- [x] 同一场景支持 Stage 和 Godot 双渲染器，并保留 Director DOM 地图。
-- [x] Godot 复用正式 `WorldContext` 快照并完成选择状态双向同步。
-- [x] 先对开发 Run 和测试 Scenario 开启。
-- [ ] 增加场景级默认视图配置与移动端质量策略。
-- [ ] 增加隐藏视图暂停、上下文丢失恢复和性能遥测。
-- 观察稳定后才设为默认。
-
-退出条件：连续运行、恢复、浏览器矩阵和运营指标达到要求，且 R3F 回退仍可用。
-
-### Phase 7：小镇扩展
-
-- 广场、图书馆、宿舍和街道。
-- 公共活动、跑步环线、公交站和长椅。
-- 20 至 30 个常驻角色和规则型背景居民。
-- 室内外 Portal 和分区加载。
-
-## 19. 测试策略
-
-### 19.1 后端
+### 后端
 
 - Schema 和引用校验单元测试。
 - 路线距离、速度和持续时间测试。
@@ -1065,7 +849,7 @@ PostgreSQL advisory lock 和 Tick 事务边界保证唯一裁决。资源租约�
 - API 快照与增量事件契约测试。
 - PostgreSQL 集成测试覆盖资源约束和并发写入。
 
-### 19.2 Godot Headless
+### Godot Headless
 
 通过命令行运行测试场景：
 
@@ -1087,7 +871,7 @@ godot --headless --path godot/world-client \
 
 若后续引入第三方 Godot 测试插件，必须固定版本并通过单独 ADR 决定。
 
-### 19.3 Contract Test
+### Contract Test
 
 同一批 JSON Fixture 必须被以下三方验证：
 
@@ -1097,7 +881,7 @@ godot --headless --path godot/world-client \
 
 协议 Fixture 放在单一目录，不能复制三份后分别维护。
 
-### 19.4 浏览器端到端
+### 浏览器端到端
 
 - Godot Web 成功加载并发送 ready。
 - 快照后出现正确数量的 Agent。
@@ -1107,14 +891,14 @@ godot --headless --path godot/world-client \
 - 不兼容协议显示明确错误并回退。
 - R3F fallback 仍可打开同一 Run。
 
-### 19.5 视觉与性能回归
+### 视觉与性能回归
 
 - 固定 Fixture、相机和随机 Seed 截图。
 - 桌面 Chromium、Firefox 和 Safari 验证。
 - 至少一台目标移动设备验证。
 - 连续运行 30 分钟，记录内存增长和断流恢复。
 
-## 20. CI 与构建
+## CI 与构建
 
 建议新增命令：
 
@@ -1139,7 +923,7 @@ CI 顺序：
 Godot Web 构建属于生成产物，默认不直接提交大体积 `.wasm` 和 `.pck`；由 CI 构建或制品仓库分发。
 如果部署平台必须提交静态产物，需要在 ADR 中记录原因和更新流程。
 
-## 21. 性能预算
+## 性能预算
 
 以下是进入正式替换阶段的建议门槛，不是当前已达到指标：
 
@@ -1165,9 +949,9 @@ Godot Web 构建属于生成产物，默认不直接提交大体积 `.wasm` 和 
 
 禁止每帧向 React 发送 Agent Transform。
 
-## 22. Web、安全与可访问性
+## Web、安全与可访问性
 
-### 22.1 Web
+### Web
 
 - 使用 WebGL 2.0 Compatibility renderer。
 - 默认单线程导出，避免强制 COOP/COEP 影响第三方集成。
@@ -1175,7 +959,7 @@ Godot Web 构建属于生成产物，默认不直接提交大体积 `.wasm` 和 
 - 资产采用内容哈希路径，避免旧 HTML 加载新 PCK。
 - Service Worker 更新必须保证 HTML、WASM、PCK 版本一致。
 
-### 22.2 安全
+### 安全
 
 - Godot 不接收数据库凭据、管理口令或长期访问令牌。
 - `postMessage` 校验 origin、source、run_id、协议版本和体积。
@@ -1183,7 +967,7 @@ Godot Web 构建属于生成产物，默认不直接提交大体积 `.wasm` 和 
 - 地图导出器拒绝绝对路径和目录穿越资源引用。
 - 外部 GLB、贴图和音频进入仓库前检查许可证与来源。
 
-### 22.3 可访问性
+### 可访问性
 
 Godot Canvas 不能成为唯一信息入口：
 
@@ -1194,7 +978,7 @@ Godot Canvas 不能成为唯一信息入口：
 - WebGL 不可用时提供 DOM/R3F 后备；
 - 重要事件不能只通过颜色、粒子或空间声音表达。
 
-## 23. 观测性
+## 观测性
 
 客户端批量上报：
 
@@ -1226,9 +1010,9 @@ quality_profile
 
 遥测是 best-effort，失败不能影响世界推进。
 
-## 24. 迁移与回退
+## 迁移与回退
 
-### 24.1 双渲染期
+### 双渲染期
 
 Scenario UI 配置允许：
 
@@ -1242,7 +1026,7 @@ stage:
 同一个 API 快照必须能驱动两个客户端。Godot 专用视觉字段放在独立 `presentation` 命名空间，不能污染
 Agent 业务模型。
 
-### 24.2 回退触发
+### 回退触发
 
 以下情况自动或人工回退 R3F：
 
@@ -1255,7 +1039,7 @@ Agent 业务模型。
 
 回退只更换表现层，不修改 Run 状态。
 
-### 24.3 删除旧舞台的条件
+### 删除旧舞台的条件
 
 只有满足以下条件才讨论删除 R3F：
 
@@ -1266,22 +1050,7 @@ Agent 业务模型。
 - 没有仍依赖 Voxel ScenePlan 的 Scenario；
 - 删除方案单独经过 ADR 和可恢复提交。
 
-## 25. 代码量与实施量级
-
-预计新增或重构：
-
-| 范围 | 生产代码 | 测试/Fixture |
-|------|----------|--------------|
-| 后端具身模拟 | 10,000～16,000 | 7,000～11,000 |
-| Godot 客户端 | 8,000～15,000 | 2,000～4,000 |
-| Next.js Bridge | 1,000～2,500 | 800～1,500 |
-| Scenario Schema/Loader | 2,000～3,500 | 1,500～2,500 |
-| 合计 | 21,000～37,000 | 11,300～19,000 |
-
-地图场景、GLB、纹理、动画和导出 JSON 不适合用代码行数衡量。第一阶段咖啡馆垂直切片应控制在
-约 13,000 至 20,000 行代码与测试内；验证失败时停止扩展整座小镇。
-
-### 25.1 `narrative_world` 当前落地基线
+## narrative_world 实验地图
 
 叙事小镇已经复用同一套具身执行协议，而不是另建题材专用执行器。当前完整环境边界为
 `64m × 74m`，其中约 `44m × 34m` 为小镇陆地；两横两竖主路构成四街区网格，14 个 RouteNode 和
@@ -1298,65 +1067,18 @@ Web 嵌入态以容器实际尺寸驱动 3D viewport，不锁定设计分辨率�
 右键/`Shift + 左键`/中键平移、滚轮缩放、`WASD`/方向键地面移动、`Shift` 加速、`Home`
 返回总览和 `F` 返回已选居民，并保留左键单击居民的选中语义。
 
-## 26. 最终验收场景
+## 验收场景
 
-```gherkin
-Feature: Godot 具身世界客户端
+| 输入 | 期望结果 |
+|---|---|
+| Mei 决定喝咖啡 | 一次决策展开为导航、排队、点单、落座和饮用 |
+| Mei 和 Chen 同时申请最后一个座位 | 仅一人成功，另一人等待或重新规划 |
+| 两人在同一路段相向移动 | 后端按距离产生偶遇候选，客户端只展示结果 |
+| 喝咖啡时刷新 | 快照恢复座位和进度，不重复写入 `activity_started` |
+| 序号从 100 跳到 103 | 暂停增量，拉取快照，从快照序号续读 |
+| Web 初始化超时 | 宿主报错并回退 R3F 或 DOM，后端继续运行 |
 
-  Scenario: 高层咖啡决策被展开为连续活动
-    Given Mei 决定去 Studio Cafe 喝咖啡
-    When 模拟继续推进
-    Then Mei 依次完成导航、排队、点单、落座和饮用
-    And LangGraph 不需要为每个低层步骤重新决策
-
-  Scenario: 两名角色不能占用同一座位
-    Given 咖啡馆只剩一个空位
-    When Mei 和 Chen 同时申请该座位
-    Then 只有一人的资源申请成功
-    And 另一人进入等待或重新规划
-
-  Scenario: 途中偶遇来自权威空间状态
-    Given Mei 和 Chen 正在同一路段相向移动
-    When 两人的权威距离进入偶遇范围
-    Then 后端产生 encounter candidate
-    And Agent 可以选择忽略、招呼、交谈或同行
-    And Godot 不能自行创建权威偶遇
-
-  Scenario: 页面刷新恢复进行中的活动
-    Given Mei 正在座位上喝咖啡
-    When 用户刷新 Godot 世界页面
-    Then 客户端从完整快照恢复 Mei 的座位、活动进度和表现状态
-    And 不重复写入 activity_started 事件
-
-  Scenario: 断流后使用快照校准
-    Given Godot 已应用到 sequence 100
-    When 客户端收到 sequence 103
-    Then 客户端停止应用增量
-    And 请求完整快照
-    And 从快照序号继续消费事件
-
-  Scenario: Godot 不可用时回退
-    Given 浏览器无法初始化 Godot Web
-    When ready 超时
-    Then Next.js 显示明确错误
-    And 使用 R3F 或 DOM 后备世界
-    And Run 继续由 FastAPI 正常推进
-```
-
-## 27. 不可违反的工程约束
-
-1. FastAPI 是业务状态唯一权威来源。
-2. Godot 不运行 LangGraph，也不直接写数据库。
-3. Godot 客户端碰撞和距离不能生成权威社会事实。
-4. 地图空间数据只有一个导出源，禁止前后端手写两套坐标。
-5. 认知 Tick 与模拟时间分离，不能每秒调用 LLM。
-6. 持续活动、占用和事件必须共享现有事务边界。
-7. 协议必须版本化、可校验、可幂等和可快照恢复。
-8. Godot Canvas 不能成为唯一信息和控制入口。
-9. 先完成咖啡馆垂直切片，再扩整座小镇。
-10. 在达到量化门槛前，不删除现有 R3F 回退路径。
-
-## 28. 参考资料
+## 参考资料
 
 - [Godot 4.7.1 下载与版本归档](https://godotengine.org/download/archive/)
 - [Godot Web 导出](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html)

@@ -1,74 +1,13 @@
-# Mental State Model
+# 居民心智模型
 
-- 类型：`engineering`
-- 状态：`已采纳（Phase 1.1 情感层已立项，落地设计见 [product/FEATURE_MENTAL_STATE.md](../../product/FEATURE_MENTAL_STATE.md)）`
-- 负责人：`repo`
-- 基线日期：`2026-03-21`
+## 1. 已实现的状态
 
-## 0. 当前实现快照
+- [情绪](../../product/FEATURE_MENTAL_STATE.md)根据事件和时间更新，日界反思提供 `mood`，记忆保留 `emotional_valence`。
+- [需求](../../product/FEATURE_NEEDS.md)按较慢的节奏衰减，从经济事实读取调节量。两层都写入 `Agent.status.mental_state`。
 
-先说明当前代码现状，避免把“已有铺垫”误写成完全空白：
+## 2. 模型边界
 
-- 已有 `governance_attention_score`、`current_risks`、`recent_rule_feedback` 等持续状态或上下文信号
-- day boundary reflection 已输出 `mood`
-- `mood` 会写入 memory metadata，并映射到 `Memory.emotional_valence`
-- 当前 agent detail / context 中已有 world rules 相关摘要
-
-但这些仍然只是**零散信号**，还不是本文定义的结构化心智模型。当前仍然缺：
-
-- 统一的 `mental_state` 数据结构
-- `EmotionalState / NeedState / CognitionState`
-- 持续的事件驱动更新链
-- `mental_state_summary` 在主决策上下文中的正式注入
-
-## 1. 目标
-
-为 Agent 增加结构化的心理状态，支撑更类人的行为决策。
-
-当前 Agent 的决策主要由以下因素驱动：
-
-- 制度规则（rules / policies）
-- 关系状态（relationship）
-- 记忆（memory）
-- 治理关注度（governance_attention_score）
-
-这些是**外部输入**。但人的行为还受**内部心理状态**驱动——同样的外部条件，不同的心理状态会导致不同的行为选择。
-
-一句话：
-
-**心智状态是 Agent 的内部驱动力，与外部制度共同决定行为选择。**
-
-## 2. 为什么需要这一层
-
-### 2.1 当前决策的局限
-
-当前 Agent 的行为选择主要依赖：
-
-- Planner：早晨生成日计划（基于记忆和世界状态）
-- Reactor：遇到事件时的反应（基于当前情境）
-- Reflector：晚间反思（基于全天事件）
-
-但这些决策**还没有结构化的内部状态**作为输入。当前虽然已有 `mood`、`emotional_valence`、`governance_attention_score` 等局部信号，但 Planner / Reactor 仍没有一个统一、可持续演化的心智对象来读取 Agent 的“心情”或“需求紧迫度”。
-
-### 2.2 引入心智状态的价值
-
-| 价值 | 说明 |
-|-----|------|
-| **行为一致性** | 相同事件在不同情绪下产生不同反应 |
-| **需求驱动** | 饥饿的人优先觅食，而非社交 |
-| **长期演化** | 心智状态随经验缓慢变化，形成独特的个体轨迹 |
-| **可解释性** | 行为背后有心理动机的解释 |
-| **类人感** | 与真实人类决策更接近 |
-
-### 2.3 与 AgentSociety 的差距
-
-AgentSociety 明确实现了三层心智模型：
-
-- **情感 (Emotions)**：对事件的即时情绪反应
-- **需求 (Needs)**：马斯洛需求层次的动态追踪
-- **认知 (Cognition)**：对社会议题的态度和信念
-
-当前 TrumanWorld 尚未把这三层实现为**结构化、持续演化、可注入决策上下文**的正式模型。
+以下结构来自 2026-03-21 的设计。字段与更新规则以对应专题为准。第三层 `CognitionState` 描述议题态度，实际信念和证据链见[居民架构](../AGENT_WORLD_ARCHITECTURE.md)。
 
 ## 3. 三层心智结构
 
@@ -408,88 +347,3 @@ world_rules_summary:
     dominant_need: "社交需求"          # 来自 needs.get_dominant()
     recent_emotion_change: "被拒绝后感到难过"  # 来自最近情感变化
 ```
-
-## 7. 第一阶段实施范围
-
-### 7.1 推荐优先实现
-
-| 优先级 | 内容 | 理由 |
-|-------|------|------|
-| **P1** | 情感层基础版 | 已有 `mood / emotional_valence` 铺垫，最适合先收敛为统一模型 |
-| **P1** | 需求层基础版 | 马斯洛结构清晰，与行为映射明确 |
-| **P2** | 认知层基础版 | 需要定义议题集合，较复杂 |
-
-### 7.2 第一阶段简化假设
-
-- **情感**：简化为 valence + arousal + 3-4 种基础情绪
-- **需求**：简化为 5 维马斯洛，每 tick 自然衰减最低需求
-- **认知**：先不做，留给后续阶段
-
-### 7.3 实施阶段
-
-```
-Phase 1.1: 情感层（1-2周）
-├── 收敛现有 `mood / emotional_valence` 到统一 `mental_state.emotions`
-├── 定义 EmotionalState 类
-├── 事件 → 情感 更新规则
-├── 情感 → 行为倾向 影响（prompt 中注入）
-└── 与 World Rules Summary 集成
-
-Phase 1.2: 需求层（2周）
-├── 定义 NeedState 类
-├── Tick 自然衰减机制
-├── 需求满足度更新规则
-└── 需求 → 行为优先级 影响
-
-Phase 2: 认知层（2-3周，可选）
-├── 定义 CognitionState 类
-├── 社会议题态度建模
-├── 信息接触 → 认知更新
-└── 认知 → 规则态度 影响
-```
-
-## 8. 当前不建议做的内容
-
-- 复杂的多因子情感计算模型
-- 全面的认知图谱建模
-- 完整的人格 × 心智交互模型
-- 群体心智（集体情绪、群体极化）
-
-先把单 Agent 心智状态落地，再考虑群体层面。
-
-## 9. 与 IMPLEMENTATION_ROADMAP 的衔接
-
-建议在 `IMPLEMENTATION_ROADMAP.md` 中新增：
-
-```markdown
-### 阶段 6：心智模型层
-
-状态：`待启动`
-
-目标：
-
-- 为 Agent 增加结构化的心理状态
-- 支撑更类人的行为决策
-- 为认知模拟实验提供基础
-
-当前建议实施范围：
-
-- 情感层（基础版）
-- 需求层（基础版）
-- 与 Agent Visible Summary 的集成
-
-当前明确不做：
-
-- 完整认知层
-- 复杂情感计算模型
-- 群体心智建模
-```
-
-## 10. 默认结论
-
-- 心智模型是 Agent Context 层的扩展
-- 三层结构：情感 → 需求 → 认知
-- 第一阶段只做情感和需求层，认知层留后续
-- 心智状态存储在 Agent.status 中
-- 与 Relationship、Memory、World Rules 形成交互网络
-- 不做群体心智，先做单 Agent
