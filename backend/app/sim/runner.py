@@ -176,6 +176,7 @@ class SimulationRunner:
                 reason="arrived",
                 event_payload={
                     **movement.to_event_payload(),
+                    "agent_id": moving.get(movement.id),
                     "state": "arrived",
                     "location_id": movement.to_location_id,
                     "occurred_at_world_time": (

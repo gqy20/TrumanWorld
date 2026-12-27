@@ -52,6 +52,10 @@ def test_no_proxy_consent_and_reopening_resumes_original_plan():
     assert replan(world, B).message == KEEP
     world["nearby_relationship"] = {"trust": 0.7}
     assert replan(world, B).message == AGREE_CHANGE
+    world["self_id"] = A
+    world["conversation_state"]["participant_ids"] = [B, C]
+    assert replan(world, B).action_type == "rest"
+    world["conversation_state"]["participant_ids"] = [A, B]
     world["conversation_state"]["participant_ids"].append(C)
     assert replan(world, B).action_type == "rest"
     world["conversation_state"] = {}

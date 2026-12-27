@@ -40,16 +40,22 @@ def replan(world: RuntimeWorldContext, nearby_agent_id: str | None) -> RuntimeDe
     present = any(p["id"] == partner for p in world.get("location_occupants", []))
     if venue not in social or here in blocked:
         return None
+    if venue not in blocked and here != venue:
+        return RuntimeDecision(action_type="move", target_location_id=venue)
+    # No commitment can be fulfilled or renegotiated through a bystander.
+    members = conversation.get("participant_ids", [])
+    if conversation and (
+        len(members) != 2
+        or partner not in members
+        or (world.get("self_id") and world["self_id"] not in members)
+    ):
+        return pause
     if venue not in blocked:
-        if here != venue:
-            return RuntimeDecision(action_type="move", target_location_id=venue)
         if not present:
             return pause
         message = CAFE_MEETING if plan.get("adjustment") == "relocated" else REUNION
     else:
         if not present or nearby_agent_id != partner or plan.get("adjustment"):
-            return pause
-        if conversation and len(conversation.get("participant_ids", [])) != 2:
             return pause
         proposal = CHANGE if alternative(social, blocked) else LATER
         if last in ANSWERS:

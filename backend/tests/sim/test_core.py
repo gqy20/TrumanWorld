@@ -828,6 +828,11 @@ def test_simulation_runner_arrives_only_when_movement_reaches_arrival_tick():
 
     assert arrived.tick_no == 3
     assert [item.action_type for item in arrived.accepted] == ["move_arrived"]
+    assert arrived.accepted[0].event_payload["agent_id"] == "alice"
+    assert (
+        arrived.accepted[0].event_payload["movement_id"]
+        == started.accepted[0].event_payload["movement_id"]
+    )
     assert arrived.accepted[0].event_payload["from_location_id"] == "home"
     assert arrived.accepted[0].event_payload["to_location_id"] == "park"
     assert world.agents["alice"].location_id == "park"
