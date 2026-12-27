@@ -107,6 +107,8 @@ class TickOrchestrator:
             session=self.session, run_id=run_id, agents=list(agents)
         )
         for agent in agents:
+            if agent.id in world.player_controls:
+                continue
             state = get_agent(world, agent.id)
             recent_events = agent_recent_events.get(agent.id, [])
             if state is None or (
@@ -346,7 +348,13 @@ class TickOrchestrator:
             )
             return intent
 
-        results = await asyncio.gather(*[decide_for_agent(snapshot) for snapshot in agent_data])
+        results = await asyncio.gather(
+            *(
+                decide_for_agent(snapshot)
+                for snapshot in agent_data
+                if snapshot.id not in world.player_controls
+            )
+        )
         intents = [result for result in results if result is not None]
         logger.debug(
             "tick_phase_completed run_id=%s tick_no=%s phase=decide_intents duration_ms=%s "
@@ -557,6 +565,13 @@ class TickOrchestrator:
             resolver=ActionResolver(world_design_package=world_design_package),
         )
         runner.tick_no = current_tick
+        if world.player_controls:
+            intents = [i for i in intents if i.agent_id not in world.player_controls]
+            intents.extend(
+                ActionIntent(agent_id=actor, **action)
+                for actor, action in world.player_controls.items()
+                if action is not None
+            )
         result = runner.tick(intents)
         for record in self.llm_records:
             if (

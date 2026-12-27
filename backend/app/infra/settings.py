@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     api_prefix: str = "/api"
     demo_admin_password: str | None = None
+    play_sessions_enabled: bool = False
     # 数据库 URL 必须通过环境变量 TRUMANWORLD_DATABASE_URL 提供
     # 开发环境可使用: postgresql+psycopg://truman:truman@localhost:5432/trumanworld
     database_url: str | None = None
@@ -110,6 +111,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "TRUMANWORLD_DATABASE_URL must be set in non-development environments"
                 )
+        if self.play_sessions_enabled and not self.demo_admin_password:
+            raise ValueError("Play sessions require TRUMANWORLD_DEMO_ADMIN_PASSWORD")
         if self.app_env != "development" and self.demo_admin_password is None:
             raise ValueError(
                 "TRUMANWORLD_DEMO_ADMIN_PASSWORD must be set in non-development environments"

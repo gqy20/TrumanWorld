@@ -596,6 +596,12 @@ async def inject_director_event(
     _: None = Depends(require_demo_admin_access),
     session: AsyncSession = Depends(get_db_session),
 ) -> StatusResponse:
+    return await queue_director_event(run_id, payload, session)
+
+
+async def queue_director_event(
+    run_id: UUID, payload: DirectorEventRequest, session: AsyncSession
+) -> StatusResponse:
     await get_required_run(session, run_id)
     try:
         await DirectorEventService(session).inject_event(

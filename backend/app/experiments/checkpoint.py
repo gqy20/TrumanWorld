@@ -14,7 +14,9 @@ from app.store.models import SimulationRun
 
 RUN = SimulationRun.__table__
 TABLES = tuple(
-    t for t in RUN.metadata.sorted_tables if t is RUN or ("run_id" in t.c and t.name != "llm_calls")
+    t
+    for t in RUN.metadata.sorted_tables
+    if t is RUN or ("run_id" in t.c and t.name not in {"llm_calls", "play_sessions"})
 )
 
 

@@ -17,6 +17,7 @@ from app.sim.day_boundary_coordinator import DayBoundaryCoordinator
 from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.llm_call_writer import LlmCallWriter
 from app.sim.persistence import PersistenceManager
+from app.sim.play import load_controls
 from app.store.repositories import DirectorDirectiveRepository
 from app.sim.tick_orchestrator import TickOrchestrator
 from app.sim.world_loader import load_tick_data
@@ -74,6 +75,7 @@ class IsolatedTickRunner:
                 run_id=run_id,
                 scenario=scenario,
             )
+            await load_controls(read_session, loaded.run, loaded.world)
             if bool((loaded.run.metadata_json or {}).get("dynamic_rules_enabled")):
                 active_rule_overlays = list(
                     await DynamicRuleService(read_session).overlays.list_active(

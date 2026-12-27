@@ -8,6 +8,18 @@ from app.infra.db import Base
 from app.scenario.bundle_registry import resolve_default_scenario_id
 
 
+class PlaySession(Base):
+    __tablename__ = "play_sessions"
+    __table_args__ = (Index("ix_play_run_actor", "run_id", "agent_id", unique=True),)
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("simulation_runs.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(10))
+    agent_id: Mapped[str | None] = mapped_column(String(64))
+    expires: Mapped[int] = mapped_column(Integer)
+    queued_tick: Mapped[int | None] = mapped_column(Integer)
+    action: Mapped[dict[str, str | None] | None] = mapped_column(JSON)
+
+
 class SimulationRun(Base):
     __tablename__ = "simulation_runs"
     __table_args__ = (Index("ix_simulation_runs_status", "status"),)

@@ -29,6 +29,7 @@ from app.sim.isolated_tick_runner import IsolatedTickRunner
 from app.sim.persistence import PersistenceManager
 from app.sim.runner import TickResult
 from app.sim.tick_lock import acquire_run_tick_lock
+from app.sim.play import load_controls
 from app.sim.tick_orchestrator import TickOrchestrator
 from app.sim.world import WorldState
 from app.store.models import SimulationRun
@@ -216,6 +217,7 @@ class SimulationService:
                     )
 
                 world = await self._load_world(run_id, tick_minutes=run.tick_minutes)
+                await load_controls(self._require_session_bound(), run, world)
                 planner_plans: dict[str, dict[str, str]] = {}
                 if intents is None:
                     planner_plans = await self.day_boundary_coordinator.run_planner_if_needed(

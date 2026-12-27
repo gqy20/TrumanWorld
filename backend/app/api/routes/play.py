@@ -1,0 +1,213 @@
+"""INT-017. Tokens only grant access to explicitly projected play endpoints."""
+
+from hashlib import sha256
+from secrets import token_urlsafe
+from time import time
+from typing import Literal, Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Response
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.auth import require_demo_admin_access
+from app.api.errors import api_error
+from app.api.routes.run_world import resolve_subject_agent_id
+from app.api.routes.runs import get_required_run
+from app.api.routes.run_director import queue_director_event
+from app.api.schemas.simulation import DirectorEventRequest
+from app.infra.db import get_db_session
+from app.infra.settings import get_settings
+from app.sim.tick_lock import acquire_run_tick_lock
+from app.sim.errors import TickInProgressError
+from app.store.models import Agent, Location, PlaySession, SimulationRun
+
+TTL = 60
+Session = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+def error(code, status):
+    return api_error(status_code=status, detail=code, code=code)
+
+
+def enabled(response: Response):
+    if not get_settings().play_sessions_enabled or not get_settings().demo_admin_password:
+        raise error("PLAY_DISABLED", 404)
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/{run_id}/play", dependencies=[Depends(enabled)])
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Grant(Request):
+    role: Literal["truman", "resident", "observer", "director"]
+    agent_id: str | None = Field(None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def resident_only(self):
+        if (self.role == "resident") != (self.agent_id is not None):
+            raise ValueError("Only resident grants specify an agent")
+        return self
+
+
+class Action(Request):
+    tick: int = Field(ge=0)
+    action: Literal["move", "work", "rest"]
+    location_id: str | None = Field(None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def target(self):
+        if (self.action == "move") != (self.location_id is not None):
+            raise ValueError("Only move requires a location")
+        return self
+
+
+class Intervention(Request):
+    event_type: Literal["shutdown", "power_outage"]
+    location_id: str = Field(min_length=1, max_length=64)
+    duration_ticks: int = Field(ge=1, le=144)
+
+
+def digest(value: str):
+    return sha256(value.encode()).hexdigest()
+
+
+async def locked(run_id: UUID, session: Session):
+    try:
+        async with acquire_run_tick_lock(session.bind, str(run_id)):
+            yield
+    except TickInProgressError as exc:
+        raise error("RUN_TICK_IN_PROGRESS", 409) from exc
+
+
+async def authenticate(run_id: UUID, session: Session, authorization: str | None = Header(None)):
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        lease = await session.get(PlaySession, digest(token), populate_existing=True)
+        if lease and lease.run_id == str(run_id) and lease.expires > time():
+            return lease
+    raise error("INVALID_PLAY_SESSION", 401)
+
+
+Lease = Annotated[PlaySession, Depends(authenticate)]
+
+
+@router.post("/sessions", dependencies=[Depends(require_demo_admin_access), Depends(locked)])
+async def create(run_id: UUID, body: Grant, session: Session):
+    run = await get_required_run(session, run_id)
+    actor = None
+    if body.role in ("truman", "resident"):
+        agents = list(await session.scalars(select(Agent).where(Agent.run_id == run.id)))
+        subject = resolve_subject_agent_id(agents, run.scenario_type)
+        actor = subject if body.role == "truman" else body.agent_id
+        if not actor or actor not in {a.id for a in agents}:
+            raise error("AGENT_NOT_FOUND", 404)
+        if body.role == "resident" and actor == subject:
+            raise error("ROLE_MISMATCH", 403)
+    now = int(time())
+    await session.execute(
+        delete(PlaySession).where(PlaySession.run_id == run.id, PlaySession.expires <= now)
+    )
+    if actor and await session.scalar(
+        select(PlaySession).where(PlaySession.run_id == run.id, PlaySession.agent_id == actor)
+    ):
+        raise error("AGENT_CONTROLLED", 409)
+    token = token_urlsafe(32)
+    session.add(
+        PlaySession(
+            run_id=run.id,
+            agent_id=actor,
+            token_hash=digest(token),
+            role=body.role,
+            expires=now + TTL,
+        )
+    )
+    await session.commit()
+    return dict(token=token, role=body.role, agent_id=actor, ttl_seconds=TTL)
+
+
+@router.get("/view")
+async def view(session: Session, lease: Lease):
+    tick = await session.scalar(
+        select(SimulationRun.current_tick).where(SimulationRun.id == lease.run_id)
+    )
+    people = select(Agent.id, Agent.name, Agent.current_location_id.label("location_id")).where(
+        Agent.run_id == lease.run_id
+    )
+    if lease.agent_id:
+        own_location = (
+            select(Agent.current_location_id)
+            .where(Agent.id == lease.agent_id, Agent.run_id == lease.run_id)
+            .correlate(None)
+            .scalar_subquery()
+        )
+        people = people.where(
+            (Agent.id == lease.agent_id) | (Agent.current_location_id == own_location)
+        )
+    locations = select(Location.id, Location.name).where(Location.run_id == lease.run_id)
+    return dict(
+        tick=tick,
+        role=lease.role,
+        agent_id=lease.agent_id,
+        pending=lease.queued_tick == tick,
+        agents=[dict(a) for a in (await session.execute(people.order_by(Agent.id))).mappings()],
+        locations=[
+            dict(p) for p in (await session.execute(locations.order_by(Location.id))).mappings()
+        ],
+    )
+
+
+@router.post("/heartbeat", dependencies=[Depends(locked)])
+async def heartbeat(session: Session, lease: Lease):
+    lease.expires = int(time()) + TTL
+    await session.commit()
+    return {"ttl_seconds": TTL}
+
+
+@router.delete("/sessions/current", dependencies=[Depends(locked)])
+async def release(session: Session, lease: Lease):
+    await session.delete(lease)
+    await session.commit()
+    return {"status": "released"}
+
+
+async def require_place(session, lease, place):
+    if not await session.scalar(
+        select(Location.id).where(Location.id == place, Location.run_id == lease.run_id)
+    ):
+        raise error("LOCATION_NOT_FOUND", 404)
+
+
+@router.post("/actions", dependencies=[Depends(locked)])
+async def submit(body: Action, session: Session, lease: Lease):
+    if not lease.agent_id:
+        raise error("ROLE_FORBIDDEN", 403)
+    current = await session.scalar(
+        select(SimulationRun.current_tick).where(SimulationRun.id == lease.run_id)
+    )
+    if body.tick != current or lease.queued_tick == current:
+        raise error("ACTION_CONFLICT", 409)
+    if body.location_id:
+        await require_place(session, lease, body.location_id)
+    lease.queued_tick = current
+    lease.action = dict(action_type=body.action, target_location_id=body.location_id)
+    await session.commit()
+    return {"status": "queued"}
+
+
+@router.post("/interventions")
+async def intervene(run_id: UUID, body: Intervention, session: Session, lease: Lease):
+    if lease.role != "director":
+        raise error("ROLE_FORBIDDEN", 403)
+    await require_place(session, lease, body.location_id)
+    payload = DirectorEventRequest(
+        event_type=body.event_type,
+        location_id=body.location_id,
+        payload={"duration_ticks": body.duration_ticks},
+    )
+    return await queue_director_event(run_id, payload, session)

@@ -33,3 +33,10 @@ async def require_demo_admin_access(
         detail="Admin access required for write operations",
         code="DEMO_ADMIN_ACCESS_REQUIRED",
     )
+
+
+async def require_trusted_run_client(
+    password: str | None = Header(default=None, alias=DEMO_ADMIN_HEADER),
+) -> None:
+    if get_settings().play_sessions_enabled:
+        await require_demo_admin_access(password)
