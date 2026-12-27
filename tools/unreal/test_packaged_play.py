@@ -67,3 +67,32 @@ class PackagedPlayTests(unittest.TestCase):
         self.assertIn("-TWPlayRole=4", cmd)
         self.assertNotIn("local-api", cmd)
         self.assertIs(self.execute.call_args.kwargs["live"], factory.return_value)
+
+    def test_only_showcase_gets_extended_deadline(self):
+        (self.root / "scene.json").write_text("{}")
+        for showcase, deadline in [(False, 300), (True, 420)]:
+            game.stage(
+                "snapshot",
+                user=self.root,
+                display=self.display,
+                slots=[],
+                check=True,
+                showcase=showcase,
+            )
+            self.assertEqual(self.execute.call_args.kwargs["timeout"], deadline)
+
+    def test_long_sample_preserves_tail_and_health(self):
+        log = self.root / "packaged.log"
+        log.write_text("TW_FRAME_TIME ms=50.000\n" * 1200 + "TW_FRAME_TIME ms=125.0\n")
+        (self.root / "events.jsonl").write_text(
+            '{"event":"process.health","working_mb":410}\n'
+            '{"event":"process.health","working_mb":390}\n'
+        )
+        stats = game.performance(self.root)
+        self.assertEqual([m["intervals"] for m in stats["minutes"]], [1200, 1])
+        self.assertEqual(stats["working_mb_peak_sample"], 410)
+        self.assertEqual(stats["working_mb_last"], 390)
+        self.assertEqual(stats["frames_over_100ms"], 1)
+        log.write_text("")
+        with self.assertRaises(RuntimeError):
+            game.performance(self.root)
