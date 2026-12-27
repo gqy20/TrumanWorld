@@ -82,4 +82,6 @@ INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录
 
 继承 INT-019。GET view 增加本人 history 列表（id、tick、agent_id、name、text、reply），relations 列表（id、summary），inventory 字符串列表。POST actions 复用 talk 和已有动作，增加 gift（agent_id）、take、use、sit、brew。action 表示一次请求，回执与执行结果分开显示。交谈按服务端顺序展示，不将正文写入遥测。非本人视图清空私人内容。涉及资源变化时后端复核场所、所有权、余额及重复提交。
 
+POST /play/environment 仅导演可提交当前 tick 和 clear、cloudy、rain 或 restock。GET view 的 weather 是公开场景状态，补给仅重置当天已领取的免费样品。工作台只在导演租约有效时开启，退出销毁指令文件。公开事件摘要与私人交谈分离。
+
 场景通过公开地点和受控角色定位设施。UE 发送动作编号，宿主按角色和目标校验后提交。旧存档没有数据时展示空状态。

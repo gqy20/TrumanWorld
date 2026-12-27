@@ -2,7 +2,7 @@
 
 ## 录制完整演示
 
-在已导入资产的 Windows 开发机运行 `make ue-showcase`。命令增量编译，创建独立的临时世界，验证导演干预、楚门调查与步行、中文交谈、分享笔记、接管收信居民、进店成交、暂停恢复、切换观察者及返回导演。默认从 PATH 查找 FFmpeg，也支持 `TW_FFMPEG` 指定实际路径。需要 NVENC 和同目录的 ffprobe。
+在已导入资产的 Windows 开发机运行 `make ue-showcase`。命令增量编译，创建独立的临时世界，验证导演干预、楚门调查与步行、中文交谈、分享笔记、确认次日赴约、接管收信居民、拿取咖啡豆、冲泡、坐下、饮用、进店成交、暂停恢复、切换观察者及返回导演工作台调整天气和速度。默认从 PATH 查找 FFmpeg，也支持 `TW_FFMPEG` 指定实际路径。需要 NVENC 和同目录的 ffprobe。
 
 两个运行目录各保留 `HUD.mp4`。成片位于 `unreal/TrumanWorldUE/Saved/Automation/runs/<小镇运行 ID>/Showcase.mp4`，无音频。输出前完成拼接、全片解码与帧数核对。复用已有原片可执行 `make ue-video MENU_ID=<菜单运行 ID> RUN_ID=<小镇运行 ID>`，成功后替换该次运行的成片。
 

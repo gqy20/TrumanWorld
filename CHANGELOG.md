@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [可玩小镇 P3](docs/operations/TOWN_DEMO.md#与居民交谈) 可点选近邻、查看私人对话、多人交谈、分享线索、确认邀约和交易。咖啡馆支持领取、冲泡、入座与饮用。导演可在同一存档调整天气、补充样品和回看公开事件。新增 Win64 长时运行与帧时间统计。
+
 - [可玩小镇 P2](docs/product/FEATURE_PLAYABLE_TOWN.md) 支持接管居民、位置同步、进出室内、中文交谈、个人笔记追问与分享、查看需求及购买咖啡。新增 [Win64 离线客户端](docs/operations/UE_OFFLINE_GAME.md)，包含本地后端、画质选项与存档恢复检查。
 
 - 开发命令统一到 `make help`，新增本机临时数据库验收、UE 增量编译、游戏启动和 HUD 录像拼接检查。CI 共用测试入口。Web 单机包改用 `make package-windows`，移除独立 PowerShell 打包脚本。

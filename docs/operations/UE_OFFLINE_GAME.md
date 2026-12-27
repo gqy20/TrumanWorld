@@ -21,6 +21,7 @@ make ue-release
 
 - `ue-package-host` 启动包内 Python，临时建档并校验四种身份。第二个进程重新打开同一数据库，核对世界 ID、人数、时间步和身份视图。该检查也在打包和发行时运行。
 - `ue-package-play` 启动实际游戏并保留存档。分辨率可选 1280x720、1600x900、1920x1080。画质可选 low、medium、high、epic，帧率上限可选 30、60。默认为 1280x720、medium、60。设置按本次启动生效。
+- `make ue-package-soak DURATION=1800` 用 30 人临时存档无录制运行 30 分钟，写入 `performance.json`。退出后另起进程核对存档。
 - `ue-package-test` 使用独立临时存档和原生菜单演示。检查建档、角色切换、动作、返回、暂停和跨进程读档。录制要求 FFmpeg、ffprobe 和 NVENC，参见[原生录制说明](UE_HUD_RECORDING.md)。演示限制到 30 FPS。运行日志在用户目录下的 `Saved/Automation/runs/<ID>`，检查 `events.jsonl` 中的 `play.performance` 和合并的 `Showcase.mp4`。游戏帧时间包含启动后采样及退出前的长帧，不能据此推算视频采集率。
 - 无录制环境可分别使用 `Play.cmd --check menu` 和 `Play.cmd --check live` 检查菜单和游玩。这两项不涵盖演示中的完整身份切换。
 - 验证其他解压目录可以传入 `UE_CLIENT=E:/path/TrumanWorld`。以上三个运行目标使用包内脚本。主线脚本有修改时，要先重新生成发行内容。运行中不需要 UE_ROOT。
