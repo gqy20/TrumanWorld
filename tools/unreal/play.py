@@ -259,6 +259,10 @@ def stage(name, **opts):
             ue.engine_root() / "Engine",
             opts=SimpleNamespace(studio_cast=True, film=False, **opts),
         )
+        if opts.get("showcase"):
+            movie = ue.RUN / "HUD.mp4"
+            if not movie.is_file() or not movie.stat().st_size:
+                raise RuntimeError(f"Missing HUD recording: {movie}")
     except Exception:
         ue.event("run.end", ok=False)
         raise
@@ -277,6 +281,8 @@ def menu(saves, check=False, showcase=False):
             ue.check_png(folder / f"{name}.png")
         return
     path = folder / "choice.txt"
+    if showcase and not path.exists():
+        raise RuntimeError("Showcase did not enter the town")
     if path.exists():
         return choice(path.read_text(encoding="utf8"), saves)
 

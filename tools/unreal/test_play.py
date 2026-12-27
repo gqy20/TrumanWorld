@@ -72,6 +72,17 @@ class PlayLiveTest(test_live.LiveFixture):
 
 
 class PlayTest(unittest.TestCase):
+    @patch("play.ue")
+    def test_showcase_requires_recording(self, engine):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from play import stage
+
+        with TemporaryDirectory() as tmp:
+            engine.OUT = Path(tmp)
+            with self.assertRaisesRegex(RuntimeError, "Missing HUD recording"):
+                stage("live", showcase=True)
+
     def test_showcase_requires_actual_displacement(self):
         from play import verify_showcase
 

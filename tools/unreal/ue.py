@@ -763,6 +763,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             ]
         )
         markers = ["TW_LIVE_APPLIED"]
+        if showcase:
+            markers.append("TW_HUD_RECORD_DONE")
         if opts.film:
             args.append("-TWFilm")
             if getattr(opts, "portrait", False):
@@ -935,6 +937,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     if name == "snapshot" and getattr(opts, "menu", False):
         args.extend(["-TWDirector", "-TWMenu", "-ModelContextProtocolPort=18036", "-TWHour=16", f"-TWEvidence={RUN.name}"])
         markers.append("TW_DESK_READY")
+        if showcase:
+            markers.append("TW_HUD_RECORD_DONE")
         if opts.check:
             args.extend(["-TWMenuCheck", "-RenderOffscreen"])
             markers.append("TW_MENU_OK")
