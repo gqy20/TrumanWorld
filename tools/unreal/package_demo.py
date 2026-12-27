@@ -78,6 +78,7 @@ def build():
     from stage_client import stage_client
 
     stage_client(root)
+    print(root / "Play.cmd")
     print(root / "Launch.cmd")
 
 
