@@ -874,7 +874,10 @@
           "type": "string"
         },
         "kind": {
-          "const": "loan",
+          "enum": [
+            "loan",
+            "cooperation"
+          ],
           "title": "Kind",
           "type": "string"
         },

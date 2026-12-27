@@ -88,8 +88,10 @@ def public_event(event, agents, locations) -> WorldEventResponse:
     for key in ("queue_position", "step_index", "duration_ticks"):
         if type(row.payload.get(key)) is int:
             payload[key] = row.payload[key]
-    if row.event_type.startswith("town_") and type(row.payload.get("amount")) is int:
-        payload["amount"] = row.payload["amount"]
+    if row.event_type.startswith("town_"):
+        for key in ("amount", "due", "penalty", "compensation"):
+            if type(row.payload.get(key)) is int:
+                payload[key] = row.payload[key]
     row.payload = payload
     return row
 

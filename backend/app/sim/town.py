@@ -82,6 +82,9 @@ class TownTick:
             "stance",
             "role",
             "amount",
+            "due",
+            "penalty",
+            "compensation",
             "activity_id",
         }
         public = {k: v for k, v in payload.items() if k in allowed and type(v) in (str, int)}

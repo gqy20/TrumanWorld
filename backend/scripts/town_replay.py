@@ -50,7 +50,24 @@ async def frame(db, key):
     return data
 
 
-async def run(output, steps):
+async def run(output, steps, controlled=False):
+    if controlled:
+        from unittest.mock import patch
+        from app.sim import town_org
+        from scripts.town_control import control
+
+        advance = town_org.advance
+
+        async def with_control(ctx):
+            await advance(ctx)
+            await control(ctx)
+
+        with patch.object(town_org, "advance", with_control):
+            return await capture(output, steps, controlled=True)
+    return await capture(output, steps, controlled=False)
+
+
+async def capture(output, steps, *, controlled):
     from app.api.routes.runs import create_run
     from app.api.schemas.simulation import RunCreateRequest
     from app.sim.service import SimulationService
@@ -65,6 +82,16 @@ async def run(output, steps):
                 session=db,
             )
             key = str(created.id)
+            if controlled:
+                from copy import deepcopy
+                from app.store.models import SimulationRun
+
+                run = await db.get(SimulationRun, key)
+                meta = deepcopy(run.metadata_json)
+                # Start without working capital to exercise arrears and opposition.
+                meta["town_society"]["businesses"][0]["balance"] = 0
+                run.metadata_json = meta
+                await db.commit()
             service = SimulationService(db)
             output.mkdir(parents=True, exist_ok=False)
             for step in range(steps + 1):
@@ -85,5 +112,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--steps", type=int, default=24)
+    parser.add_argument("--controlled", action="store_true")
     args = parser.parse_args()
-    asyncio.run(run(args.output, args.steps))
+    asyncio.run(run(args.output, args.steps, args.controlled))
