@@ -1608,6 +1608,16 @@ bool ASandboxGameMode::ConsumeLive()
         Motion->Seated = State.bSeated;
         if (State.bSeated)
             Motion->Sit = State.Clip;
+        // Manual ticks arrive paused. Pose the new snapshot once without advancing simulation time.
+        const bool Snap = MotionRate == 0 && (Initial || Tick != LiveTick);
+        if (Snap)
+        {
+            Motion->Route.Reset();
+            Run->Blocked = false;
+            Motion->Upper = State.Upper;
+            Motion->UpperWeight = State.Upper ? 1.f : 0.f;
+            Motion->UpperTime = State.Upper ? .32f * State.Upper->GetPlayLength() : 0.f;
+        }
         FVector Goal = State.Position;
         if (State.bSeated)
             Goal.Z += 32;
@@ -1617,17 +1627,22 @@ bool ASandboxGameMode::ConsumeLive()
                 Meshes[Pair.Key]->FindMorphTarget(TEXT("Smile")) &&
                 Meshes[Pair.Key]->FindMorphTarget(TEXT("Speak"));
             Motion->FaceTime = (GetTypeHash(Pair.Key) % 300) / 100.f;
+        }
+        if (Initial || Snap)
+        {
             Motion->Expected = State.Position;
             Motion->Seat = State.bSeated ? 1.f : 0.f;
-            Motion->Pose(State.Clip, Motion->Seat * State.Clip->GetPlayLength(), 0);
+            const float Phase = Snap && !State.bSeated && Motion->Talking ? .32f : Motion->Seat;
+            Motion->Pose(State.Clip, Phase * State.Clip->GetPlayLength(), 0);
+            Motion->Blend = 1.f;
             Slot->SetActorLocationAndRotation(Motion->Expected, FRotator(0,State.Yaw,0));
         }
-        if (RouteTownInterior(Pair.Key, Motion, State.Position, Initial))
+        if (RouteTownInterior(Pair.Key, Motion, State.Position, Initial || Snap))
         {
             Run->Blocked = false;
             continue;
         }
-        if (!Initial && (Run->Blocked || !Motion->Target.Equals(Goal, 0.01)))
+        if (!Initial && !Snap && (Run->Blocked || !Motion->Target.Equals(Goal, 0.01)))
         {
             FVector Start = Motion->Expected;
             if (Motion->Seat > 0)
@@ -1748,13 +1763,18 @@ void ASandboxGameMode::StepLive()
             UE_LOG(LogTrumanSnapshot, Error, TEXT("TW_POSITION_DRIFT tick=%d id=%s delta_cm=%.2f"),
                    LiveTick, *Pair.Key, Drift);
         TArray<FResidentPeer, TInlineAllocator<8>> Peers;
-        if (!Motion->Seated && !Motion->FacePeer.IsEmpty())
+        float Turn = 0.f;
+        if (!Motion->FacePeer.IsEmpty())
             if (auto *Partner = WorldAgents.FindRef(Motion->FacePeer).Get())
             {
                 const FVector ToPartner = Partner->GetActorLocation() - Motion->Expected;
-                if (ToPartner.SizeSquared2D() > 1)
+                if (Motion->Seated && Motion->Route.IsEmpty() && Motion->Seat >= .99f)
+                    Turn = SeatedTurn(Actor->GetActorRotation().Yaw, ToPartner);
+                else if (!Motion->Seated && ToPartner.SizeSquared2D() > 1)
                     Motion->Facing = ToPartner.Rotation().Yaw - 90;
             }
+        Motion->PeerTurn = MotionRate == 0 ? Turn
+            : FMath::FInterpTo(Motion->PeerTurn, Turn, MotionRate / 30.f, 7.f);
         for (const auto &Other : WorldAgents)
         {
             if (Motion->Route.IsEmpty())

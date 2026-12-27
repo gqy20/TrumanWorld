@@ -18,6 +18,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSandboxTest, "TrumanWorld.Sandbox",
 
 bool FSandboxTest::RunTest(const FString& Parameters)
 {
+    TestTrue(TEXT("Seated gaze left"), SeatedTurn(0, FVector(100,0,0)) < -.8f);
+    TestTrue(TEXT("Seated gaze wraps yaw"), SeatedTurn(90, FVector(0,-100,0)) > .8f);
+    TestEqual(TEXT("No neck flip behind seat"), SeatedTurn(0, FVector(0,-100,0)), 0.f);
+    TestEqual(TEXT("Ignore distant peer"), SeatedTurn(0, FVector(400,0,0)), 0.f);
     TArray<FVector> Route;
     const FVector Start(-100,0,0), Goal(100,0,0);
     const TArray<FBox> Table = {FBox::BuildAABB(FVector::ZeroVector, FVector(40,40,1))};

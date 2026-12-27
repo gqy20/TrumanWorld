@@ -328,6 +328,28 @@ class LiveTest(LiveFixture):
         self.assertNotIn("upper_clip", row)
         self.assertEqual(row["action"], "walk")
 
+    def test_simultaneous_groups_face_the_public_speaker_not_the_next_turn(self):
+        for character in self.bridge.assets[2].values():
+            character["clips"]["talk"] = "speech"
+        a, b, c, d, e = [agent["id"] for agent in self.data["agents"][:5]]
+        self.data["conversations"] = [
+            dict(id="one", active_speaker_id=b, participant_ids=[a, b, c]),
+            dict(id="two", active_speaker_id=e, participant_ids=[d, e]),
+        ]
+        self.data["recent_events"] = [
+            dict(id=key, tick_no=4, event_type="speech", actor_agent_id=actor,
+                 target_agent_id=target, payload={"conversation_id": group, "message": "Hi"},
+                 visibility=visibility)
+            for key, group, actor, target, visibility in [
+                ("1", "one", a, c, "public"),
+                ("2", "two", d, e, "public"),
+                ("3", "two", e, d, "private"),
+            ]
+        ]
+        rows = {i["id"]: i for i in self.poll()["items"]}
+        self.assertEqual([rows[i]["face_peer"] for i in (a, b, c, d, e)], [c, a, a, e, d])
+        self.assertEqual([rows[i]["interaction"] for i in (a, d)], ["talk", "talk"])
+
     def test_conversation_tracks_active_speaker_and_ignores_walkers(self):
         for character in self.bridge.assets[2].values():
             character["clips"].update(talk="speech", phone="handset", queue="wait")

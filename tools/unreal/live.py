@@ -37,7 +37,7 @@ ACTIVITY_CLIPS = {
 }
 
 
-def live_actions(scene, data, characters):
+def live_actions(scene, data, characters, events):
     agents = snapshot.index(data["agents"])
     rows = {r["id"]: r for r in scene["items"] if r["kind"] == "agent"}
     occupied = {
@@ -120,8 +120,19 @@ def live_actions(scene, data, characters):
             if action in clips:
                 row.update(action=action, clip=clips[action])
 
-    conversations = list(data.get("conversations", []))
-    # The conversation summary can already point at the next speaker.
+    # Each group has its own speaker. The summary may already point to the next turn.
+    turns = {
+        event["conversation_id"]: event
+        for _, event in events
+        if event["tick"] == data["tick"] and event["event_type"] == "speech"
+        and event["conversation_id"]
+    }
+    conversations = []
+    for group in data.get("conversations", []):
+        turn = turns.get(group.get("id"))
+        if turn and turn["actor_id"] in group["participant_ids"]:
+            group = dict(group, active_speaker_id=turn["actor_id"], target=turn["target_id"])
+        conversations.append(group)
     if scene.get("story"):
         event = scene["story"][-1]
         if event["event_type"] == "speech" and event["tick"] == data["tick"]:
@@ -145,13 +156,9 @@ def live_actions(scene, data, characters):
             continue
         for key in present:
             row = rows[key]
-            peer = (
-                speaker
-                if key != speaker
-                else next((p for p in present if p != key), None)
-            )
-            if not peer:
-                continue
+            peer = speaker if key != speaker else conversation.get("target")
+            if peer not in present or peer == key:
+                peer = next(p for p in present if p != key)
             row["face_peer"] = peer
             role = "talk" if key == speaker else "listen"
             row.update(
@@ -382,7 +389,7 @@ class Live:
         events = list(public_events(data))
         scene["story"] = story(data, self.last["story"] if self.last else (), events)
         scene["timeline"] = timeline(data, events, self.last["timeline"] if self.last else ())
-        live_actions(scene, data, self.assets[2])
+        live_actions(scene, data, self.assets[2], events)
         cafe = next((p for p in data["locations"] if p["location_type"] == "cafe"), {})
         # Both residences have type "home". Only run-local IDs distinguish their circuits.
         scene["blackout_location_ids"] = sorted(

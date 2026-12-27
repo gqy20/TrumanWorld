@@ -91,6 +91,9 @@ struct FResidentProxy : FAnimInstanceProxy
     TArray<FJoint> Fingers;
     TWeakObjectPtr<USkeletalMesh> Rig;
     int32 HeadIndex = INDEX_NONE;
+    int32 ChestIndex = INDEX_NONE;
+    FVector ChestAxis = FVector::UpVector;
+    float ChestTurn = 0;
     FVector HeadAxis = FVector::ForwardVector;
     FVector LookAxis = FVector::UpVector;
     float GripR = 0, GripL = 0, HeadNod = 0, HeadTurn = 0;
@@ -119,6 +122,12 @@ struct FResidentProxy : FAnimInstanceProxy
         CupIndex = Ref.FindBoneIndex(TEXT("prop_drink"));
         PhoneIndex = Ref.FindBoneIndex(TEXT("prop_phone"));
         HeadIndex = Ref.FindBoneIndex(TEXT("head"));
+        ChestIndex = Ref.FindBoneIndex(TEXT("spine_01"));
+        if (ChestIndex == INDEX_NONE)
+            ChestIndex = Ref.FindBoneIndex(TEXT("spine"));
+        if (ChestIndex != INDEX_NONE)
+            ChestAxis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, ChestIndex)
+                .GetRotation().UnrotateVector(FVector::UpVector);
         if (HeadIndex != INDEX_NONE)
         {
             const FQuat Basis = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, HeadIndex).GetRotation();
@@ -170,7 +179,8 @@ struct FResidentProxy : FAnimInstanceProxy
         GripR = Motion->RightGrip;
         GripL = Motion->LeftGrip;
         HeadNod = Motion->Nod;
-        HeadTurn = Motion->Glance;
+        ChestTurn = ChestIndex == INDEX_NONE ? 0.f : Motion->PeerTurn * .29f;
+        HeadTurn = Motion->Glance + Motion->PeerTurn - ChestTurn;
         Current = Motion->Current;
         Previous = Motion->Previous;
         Time = Motion->Time;
@@ -202,9 +212,7 @@ struct FResidentProxy : FAnimInstanceProxy
             // Keep seated hips and legs. The Studio wrist carries the cup and phone bones.
             const auto &Bones = Output.Pose.GetBoneContainer();
             const auto &Ref = Bones.GetReferenceSkeleton();
-            int32 Spine = Ref.FindBoneIndex(TEXT("spine_01"));
-            if (Spine == INDEX_NONE)
-                Spine = Ref.FindBoneIndex(TEXT("spine"));
+            const int32 Spine = ChestIndex;
             if (Spine != INDEX_NONE)
             {
                 FPoseContext Overlay(Output);
@@ -227,6 +235,8 @@ struct FResidentProxy : FAnimInstanceProxy
                 Local.SetRotation((Local.GetRotation() * FQuat(Axis, Angle)).GetNormalized());
             }
         };
+        if (ChestIndex != INDEX_NONE && ChestTurn != 0.f)
+            Rotate(ChestIndex, ChestAxis, ChestTurn);
         if (HeadIndex != INDEX_NONE)
         {
             Rotate(HeadIndex, HeadAxis, HeadNod);

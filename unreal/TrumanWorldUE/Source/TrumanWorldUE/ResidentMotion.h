@@ -10,6 +10,16 @@ struct FResidentPeer
     FVector Direction;
 };
 
+// Actors face local +Y. Keep the pelvis anchored to the seat.
+inline float SeatedTurn(float ActorYaw, const FVector& ToPeer)
+{
+    if (ToPeer.SizeSquared2D() < 1 || ToPeer.SizeSquared2D() > 350 * 350)
+        return 0.f;
+    const float Angle = FMath::FindDeltaAngleDegrees(ActorYaw + 90.f, float(ToPeer.Rotation().Yaw));
+    return FMath::DegreesToRadians(FMath::Clamp(Angle, -52.f, 52.f))
+        * (1.f - FMath::SmoothStep(125.f, 170.f, FMath::Abs(Angle)));
+}
+
 FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<FResidentPeer> Peers,
                      TConstArrayView<FBox> Barriers);
 bool ResidentMakeWay(FVector Start, TArray<FVector> &Route, TConstArrayView<FResidentPeer> Peers,
@@ -54,6 +64,7 @@ class UResidentMotion : public UAnimInstance
     float UpperTime = 0, UpperWeight = 0;
     bool UseUpper = false, Yielding = false, Jogging = false;
     FString FacePeer;
+    float PeerTurn = 0;
     TArray<FBox> Barriers;
     float Time = 0, PreviousTime = 0, Blend = 1, Seat = 0;
     FVector Target, Expected;
