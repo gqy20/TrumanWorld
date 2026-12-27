@@ -190,6 +190,7 @@ class WorldState:
         self.market_listings = market_listings or {}
         self.economic_balances = economic_balances or {}
         self.town_business = town_business
+        self.play_visits: dict[str, str] = {}
         self.player_controls: dict[str, dict | None] = {}
         self._pending_activity_transitions: list[ActivityTransition] = []
         self._reconcile_resource_claims()

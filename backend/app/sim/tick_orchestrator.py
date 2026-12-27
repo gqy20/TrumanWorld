@@ -107,7 +107,7 @@ class TickOrchestrator:
             session=self.session, run_id=run_id, agents=list(agents)
         )
         for agent in agents:
-            if agent.id in world.player_controls:
+            if agent.id in world.player_controls or agent.id in world.play_visits:
                 continue
             state = get_agent(world, agent.id)
             recent_events = agent_recent_events.get(agent.id, [])
@@ -352,7 +352,7 @@ class TickOrchestrator:
             *(
                 decide_for_agent(snapshot)
                 for snapshot in agent_data
-                if snapshot.id not in world.player_controls
+                if snapshot.id not in world.player_controls and snapshot.id not in world.play_visits
             )
         )
         intents = [result for result in results if result is not None]
@@ -574,6 +574,11 @@ class TickOrchestrator:
                 for actor, action in world.player_controls.items()
                 if action is not None and action["action_type"] not in ACTIONS
             )
+        if world.play_visits:
+            intents = [i for i in intents if i.agent_id not in world.play_visits]
+            for actor, loc in world.play_visits.items():
+                if world.agents[actor].location_id != loc:
+                    intents.append(ActionIntent(actor, "move", target_location_id=loc))
         result = runner.tick(intents)
         for record in self.llm_records:
             if (

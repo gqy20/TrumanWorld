@@ -11,6 +11,7 @@ from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.context import get_run_world_effects
 from app.store.models import Agent, Event, Memory, SimulationRun, Location
 from app.sim import play_social as social
+from app.sim.play_plans import negotiate, request, CONFIRM
 from app.sim.play import map_points, close_enough
 
 ACTIONS = {"investigate", "ask", "talk", "share", "buy"} | social.ITEMS
@@ -165,6 +166,8 @@ async def dialogue_action(text):
         not settings.play_dialogue_llm_enabled
         or settings.agent_backend != "langgraph"
         or subject == "incident"
+        or request(text)
+        or text.rstrip("。！! ") in CONFIRM
     ):
         return action
     try:
@@ -350,8 +353,13 @@ async def record_inquiries(session, run, controls, new_tick):
                         clue.source_event_id,
                     )
         elif kind == "talk" and subject != "incident":
-            code = "chat"
-            reply = action.get("answer") or await chat(session, run, peer, actor, loc, subject)
+            reply = await negotiate(
+                session, run, state, actor, peer, text, relation, controls, new_tick
+            )
+            code = "proposal" if reply else "chat"
+            reply = (
+                reply or action.get("answer") or await chat(session, run, peer, actor, loc, subject)
+            )
             remember(session, run, peer, new_tick, loc, "listened", actor, subject=subject)
         else:
             code, source = await evidence(session, run, loc)

@@ -742,3 +742,60 @@ async def test_group_history_and_items(client, db_session, protected, caplog):
         result = await view(token)
         assert not any(result[k] for k in ("history", "relations", "inventory"))
     assert private not in (await client.get(path + "/world", headers=ADMIN)).text
+
+
+@pytest.mark.parametrize("kind", ["借款", "合作"])
+async def test_confirmed_deal(client, protected, db_session, kind):
+    from app.store.models import LedgerEntry
+
+    path, actor, peer, view, step = await scene_at_cafe(client, db_session)
+    key = path.split("/")[-1]
+    reason = "loan_principal" if kind == "借款" else "cooperation_contribution"
+    stmt = select(LedgerEntry.amount_cents).where(
+        LedgerEntry.run_id == key,
+        LedgerEntry.reason == reason,
+        LedgerEntry.from_account == "agent:" + peer,
+    )
+    assert "确认" in (await step("talk", kind + "十元"))["reply"]
+    await step("talk", "好的")
+    assert not await db_session.scalar(stmt)
+    result = await step("talk", "确认" + kind)
+    assert "已生效" in result["history"][-1]["reply"]
+    await step("talk", "确认" + kind)
+    assert list(await db_session.scalars(stmt)) == [1000]
+    assert "经营" in (await step("talk", "价格太贵了"))["reply"]
+    assert "空间" in (await step("talk", "请保持距离"))["reply"]
+    assert "不能" in (await step("talk", "合作吗"))["reply"]
+
+
+async def test_confirmed_visit_and_outage_fork(client, protected, db_session):
+    path, actor, peer, view, step = await scene_at_cafe(client, db_session)
+    key = path.split("/")[-1]
+    assert "确认" in (await step("talk", "明天三点约咖啡"))["reply"]
+    assert "约好了" in (await step("talk", "确认"))["reply"]
+    run = await db_session.get(SimulationRun, key)
+    visit = run.metadata_json["play"]["visits"][0]
+    run.current_tick = visit["due"] - 2
+    await db_session.commit()
+    engine = db_session.bind
+    branch = await fork(engine, await capture(engine, key), label="power")
+    fork_path = "/api/runs/" + branch.run_id
+    player, _ = await grant(client, fork_path, "truman")
+    director, _ = await grant(client, fork_path, "director")
+    other = await db_session.get(SimulationRun, branch.run_id)
+    cafe = other.metadata_json["play"]["visits"][0]["location"]
+    (
+        await client.post(
+            fork_path + "/play/interventions",
+            headers=director,
+            json=dict(event_type="power_outage", location_id=cafe, duration_ticks=4),
+        )
+    ).raise_for_status()
+    for _ in range(2):
+        await step()
+        await SimulationService(db_session).run_tick(branch.run_id, [])
+    assert "如约" in (await view())["history"][-1]["reply"]
+    other_view = (
+        (await client.get(fork_path + "/play/view", headers=player)).raise_for_status().json()
+    )
+    assert "改约" in other_view["history"][-1]["reply"]

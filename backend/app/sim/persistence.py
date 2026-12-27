@@ -18,6 +18,7 @@ from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.dynamic_rules import DynamicRuleService
 from app.sim.economic_persistence import EconomicPersistence
 from app.sim.event_utils import build_event
+from app.sim import play_plans
 from app.sim.investigation import record_inquiries, purchase_feedback
 from app.sim.governance_persistence import GovernancePersistence
 from app.sim.market_persistence import MarketPersistence
@@ -173,6 +174,8 @@ class PersistenceManager:
                 town_deliberation.apply(ctx, new_tick - result.tick_delta)
                 await town_civic.advance(ctx)
                 await town_org.advance(ctx)
+                await ctx.refresh_cash()
+                await play_plans.settle(ctx, blocked)
                 await ctx.refresh_cash()
                 await town_space.advance(ctx)
                 await ctx.save()
