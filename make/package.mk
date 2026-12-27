@@ -12,7 +12,7 @@ UE_QUALITY ?= medium
 UE_FPS ?= 60
 UE_PLAY = "$(UE_CLIENT)/Client/Python/python.exe" -EsSB -X utf8 "$(UE_CLIENT)/Client/tools/unreal/packaged_play.py" --resolution $(UE_DISPLAY) --quality $(UE_QUALITY) --fps $(UE_FPS)
 
-.PHONY: ue-package-play ue-package-host ue-package-test
+.PHONY: ue-package-play ue-package-host ue-package-test ue-package-soak
 ue-package-play: ## 启动独立游戏，支持 UE_DISPLAY、UE_QUALITY 和 UE_FPS
 	$(UE_PLAY)
 
@@ -21,3 +21,6 @@ ue-package-host: ## 使用随包运行时验证离线后端、四种身份与读
 
 ue-package-test: ## 离屏验证独立包菜单、建档、身份切换和退出，需 FFmpeg
 	$(UE_PLAY) --check showcase
+
+ue-package-soak: ## 30 人离屏长测，DURATION 为秒，不录制，退出后复核读档
+	$(UE_PLAY) --check live --duration "$(DURATION)"

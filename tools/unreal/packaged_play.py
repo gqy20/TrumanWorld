@@ -143,16 +143,28 @@ def stage(name, *, user, display, **opts):
         if opts.get("showcase"):
             args += ["-TWShowcase", "-TWRecordHUD"]
             markers.append("TW_HUD_RECORD_DONE")
+        timeout = None
+        if automated:
+            timeout = (
+                420 if opts.get("showcase") else max(300, opts.get("duration", 0) + 180)
+            )
         ue.execute(
             "packaged",
             args,
             markers,
-            timeout=420 if opts.get("showcase") else 300 if automated else None,
+            timeout=timeout,
             cwd=ROOT / "TrumanWorldUE",
             live=bridge,
         )
         if automated and name == "live":
             metrics = performance(folder)
+            (folder / "performance.json").write_text(
+                json.dumps(
+                    dict(metrics, display=display, requested_seconds=opts["duration"]),
+                    indent=2,
+                ),
+                encoding="utf8",
+            )
             ue.event("play.performance", **metrics)
             print(json.dumps(metrics), flush=True)
         if opts.get("duration"):
@@ -234,8 +246,15 @@ def main():
     parser.add_argument("--quality", choices=QUALITY, default="medium")
     parser.add_argument("--fps", type=int, choices=(30, 60), default=60)
     parser.add_argument("--check", choices=("host", "menu", "live", "showcase"))
+    parser.add_argument(
+        "--duration", type=int, help="Seconds for a 30-resident --check live run"
+    )
     parser.add_argument("--restore", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.duration is not None and (args.check != "live" or args.duration <= 0):
+        parser.error(
+            "--duration requires --check live and a positive number of seconds"
+        )
     os.environ.pop("UE_ROOT", None)
     # -S skips site and .pth execution. Only import dependencies staged for this host.
     deps = ROOT / "Client/dependencies"
@@ -285,6 +304,8 @@ def main():
                     showcase=args.check == "showcase",
                 )
             )
+            if args.duration is not None:
+                start = partial(play.game, check=True, check_seconds=args.duration)
             asyncio.run(
                 live_demo.run(
                     Path(folder), 0, play=partial(check_host, save=save, start=start)
