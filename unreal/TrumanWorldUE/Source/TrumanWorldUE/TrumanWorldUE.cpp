@@ -30,6 +30,11 @@ void ASandboxGameMode::StartPlay()
         return;
     }
 #if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(), TEXT("TWRecordHUD")))
+    {
+        extern void StartHudRecording(const FString &Directory);
+        StartHudRecording(EvidenceDir());
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
     {
         FParse::Value(FCommandLine::Get(), TEXT("TWArchiveFrames="), ArchiveFrames);

@@ -1,0 +1,125 @@
+#include "Async/Async.h"
+#include "Engine/GameEngine.h"
+#include "FrameGrabber.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/CoreDelegates.h"
+#include "Slate/SceneViewport.h"
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+struct FHudRecording
+{
+    TUniquePtr<FFrameGrabber> Grabber;
+    FProcHandle Encoder;
+    void *Input = nullptr;
+    TFuture<bool> Write;
+    FDelegateHandle Tick;
+    int32 Written = 0, Dropped = 0, Pending = 0;
+    double Next = 0;
+
+    bool Open(const FString &Directory, TSharedRef<FSceneViewport> View)
+    {
+        const FString Exe = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_FFMPEG"));
+        const FString Output = Directory / TEXT("HUD.mp4");
+        if (FPaths::IsRelative(Exe) || !FPaths::FileExists(Exe) || FPaths::FileExists(Output))
+            return false;
+        const FIntPoint Size = View->GetSizeXY();
+        if (Size.X < 2 || Size.Y < 2)
+            return false;
+        void *Read = nullptr;
+        if (!FPlatformProcess::CreatePipe(Read, Input, true))
+            return false;
+        const FString Args = FString::Printf(
+            TEXT("-hide_banner -loglevel error -nostdin -n -f rawvideo -pix_fmt bgra -s %dx%d ")
+            TEXT("-filter_threads 2 -framerate 30 -use_wallclock_as_timestamps 1 -i pipe:0 -an -r 30 -fps_mode cfr ")
+            TEXT("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v h264_nvenc -preset p3 -cq 20 ")
+            TEXT("-pix_fmt yuv420p -movflags +faststart \"%s\""), Size.X, Size.Y, *Output);
+        Encoder = FPlatformProcess::CreateProc(*Exe, *Args, false, true, true, nullptr, 0, nullptr, nullptr, Read);
+        FPlatformProcess::ClosePipe(Read, nullptr);
+        if (!Encoder.IsValid())
+        {
+            FPlatformProcess::ClosePipe(nullptr, Input);
+            return false;
+        }
+        Grabber = MakeUnique<FFrameGrabber>(View, Size);
+        Grabber->StartCapturingFrames();
+        UE_LOG(LogTemp, Display, TEXT("TW_HUD_RECORD_START width=%d height=%d"), Size.X, Size.Y);
+        return true;
+    }
+
+    void Pump()
+    {
+        auto Frames = Grabber->GetCapturedFrames();
+        if (Write.IsValid() && Write.IsReady())
+        {
+            if (!Write.Consume())
+            {
+                UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED reason=encoder"));
+                FCoreDelegates::OnBeginFrame.Remove(Tick);
+                return;
+            }
+            ++Written;
+        }
+        // Keep one pipe write in flight. Encoder backpressure must never stall gameplay.
+        Pending -= Frames.Num();
+        Dropped += Frames.Num();
+        if (!Frames.IsEmpty() && !Write.IsValid())
+        {
+            --Dropped;
+            Write = Async(EAsyncExecution::ThreadPool, [Pipe = Input, Pixels = MoveTemp(Frames.Last().ColorBuffer)] {
+                int32 Bytes = 0;
+                const int32 Size = Pixels.Num() * sizeof(FColor);
+                return FPlatformProcess::WritePipe(Pipe, reinterpret_cast<const uint8*>(Pixels.GetData()), Size, &Bytes)
+                    && Bytes == Size;
+            });
+        }
+        const double Now = FPlatformTime::Seconds();
+        if (Now >= Next && Pending < 3)
+        {
+            ++Pending;
+            Grabber->CaptureThisFrame(nullptr);
+            Next = FMath::Max(Now + .001, Next + 1. / 30.);
+        }
+    }
+
+    void Finish()
+    {
+        FCoreDelegates::OnBeginFrame.Remove(Tick);
+        Grabber->StopCapturingFrames();
+        FlushRenderingCommands();
+        Grabber->Shutdown();
+        Grabber.Reset();
+        if (Write.IsValid() && Write.Consume())
+            ++Written;
+        FPlatformProcess::ClosePipe(nullptr, Input);
+        FPlatformProcess::WaitForProc(Encoder);
+        int32 Code = -1;
+        FPlatformProcess::GetProcReturnCode(Encoder, &Code);
+        FPlatformProcess::CloseProc(Encoder);
+        if (Code == 0 && Written > 0)
+        {
+            UE_LOG(LogTemp, Display, TEXT("TW_HUD_RECORD_DONE frames=%d dropped=%d"), Written, Dropped);
+        }
+        else
+        {
+            UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED exit=%d frames=%d"), Code, Written);
+        }
+    }
+};
+}
+
+void StartHudRecording(const FString &Directory)
+{
+    UGameEngine *Game = Cast<UGameEngine>(GEngine);
+    auto Capture = MakeShared<FHudRecording>();
+    if (Directory.IsEmpty() || !Game || !Game->SceneViewport ||
+        !Capture->Open(Directory, Game->SceneViewport.ToSharedRef()))
+    {
+        UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED reason=setup"));
+        return;
+    }
+    Capture->Tick = FCoreDelegates::OnBeginFrame.AddSP(Capture, &FHudRecording::Pump);
+    FCoreDelegates::OnEnginePreExit.AddLambda([Capture] { Capture->Finish(); });
+}
+#endif
