@@ -25,6 +25,8 @@ class ASandboxGameMode : public AGameModeBase
     struct FPublicResident
     {
         FString Name, Occupation, LocationId, Action;
+        FString ActivityLabel, Reaction, PeerId, PublicMood;
+        float ActivityProgress = -1.f;
     };
     struct FPublicPlace
     {
@@ -36,10 +38,12 @@ class ASandboxGameMode : public AGameModeBase
     {
         FString ActorId, TargetId, Message;
         int32 Tick = 0;
+        FString EventId, ConversationId;
     };
     TMap<FString, FPublicResident> PublicResidents;
     TMap<FString, FPublicPlace> PublicPlaces;
     TArray<FPublicSpeech> PublicSpeech;
+    int32 PublicTick = -1;
     struct FTimelineEvent
     {
         FString ActorId, TargetId, LocationId, Kind, Message, Stamp;

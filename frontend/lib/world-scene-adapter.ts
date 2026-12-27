@@ -1,4 +1,4 @@
-import { inferAgentStatus, type AgentStatus } from "@/lib/agent-utils";
+import { inferAgentStatus, parseMentalState, type AgentStatus } from "@/lib/agent-utils";
 import { EVENT_MOVE, EVENT_SPEECH, EVENT_TALK } from "@/lib/simulation-protocol";
 import type { AgentSummary, WorldSnapshot } from "@/lib/types";
 import {
@@ -49,6 +49,8 @@ export type SceneAgent = {
   slotIndex: number;
   visual?: SceneAgentVisual;
   movementId?: string;
+  reaction?: { id: string; label: string };
+  directorNote?: string;
   activity?: {
     label: string;
     marker: string;
@@ -77,6 +79,9 @@ export type SceneNavigation = {
 
 export type SceneBubble = {
   id: string;
+  conversationId?: string;
+  listenerId?: string;
+  tick?: number;
   text: string;
   speakerAgentId?: string;
   speakerName: string;
@@ -85,6 +90,8 @@ export type SceneBubble = {
 };
 
 export type SceneWorld = {
+  directorAccess?: boolean;
+  tick?: number;
   runId: string;
   isRunning: boolean;
   locations: SceneLocation[];
@@ -107,13 +114,19 @@ export type SceneWorld = {
   };
 };
 
-export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
+export function buildSceneWorld(world: WorldSnapshot, directorAccess = false): SceneWorld {
   const agents: SceneAgent[] = [];
   const { agentNameMap } = buildWorldNameMaps(world);
   const locationIds = new Set(world.locations.map((location) => location.id));
   const timeOfDay = getTimeOfDay(world.world_clock?.hour ?? 12);
   const timeStyle = getTimeOfDayStyle(timeOfDay);
   const worldAgents = resolveWorldAgents(world);
+  const tick = world.run.current_tick ?? world.tick ?? 0;
+  const events = world.recent_events.filter((event) =>
+    (event.visibility === undefined || event.visibility === "public") &&
+    event.tick_no <= tick
+  );
+  const current = events.filter((event) => event.tick_no === tick);
   const navigation = centerNavigation(world.navigation);
   const agentsByAnchorLocation = new Map<string, AgentSummary[]>();
 
@@ -131,7 +144,7 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
       .forEach((agent, index) => {
         const status = agent.movement
           ? "moving"
-          : inferAgentStatus(agent.id, world.recent_events);
+          : inferAgentStatus(agent.id, current);
         const agentVisualConfig = world.ui_config?.stage?.agents?.statuses?.[
           status
         ];
@@ -144,6 +157,8 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
           slotIndex: index,
           movementId: agent.movement?.id,
           activity: describeSceneActivity(agent),
+          reaction: publicReaction(agent, current),
+          directorNote: directorAccess ? describeMind(agent) : undefined,
           visual: {
             visualPreset: agentVisualConfig?.visual_preset ?? undefined,
             marker: agentVisualConfig?.marker ?? undefined,
@@ -185,6 +200,8 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
 
   return {
     runId: world.run.id,
+    tick,
+    directorAccess,
     isRunning: world.run.status === "running",
     locations: world.locations.map((location) => {
       const visualConfig = world.ui_config?.stage?.location_types?.[location.location_type];
@@ -200,12 +217,12 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
         y: location.y,
         capacity: location.capacity,
         occupantCount: location.occupants.length,
-        heat: calculateLocationHeat(location.id, world.recent_events),
+        heat: calculateLocationHeat(location.id, events),
       };
     }),
     agents,
     activeMovements,
-    moveTrails: world.recent_events
+    moveTrails: events
       .filter((event) => event.event_type === EVENT_MOVE)
       .slice(0, 4)
       .map((event, index) => {
@@ -233,15 +250,18 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
         (trail) => locationIds.has(trail.fromLocationId) && locationIds.has(trail.toLocationId)
       )
       .filter((trail) => !activeMovementIds.has(trail.id)),
-    bubbles: world.recent_events
+    bubbles: events
       .filter((event) => event.event_type === EVENT_SPEECH || event.event_type === EVENT_TALK)
-      .slice(0, 2)
       .map((event, index) => {
-        const text = String(event.payload.message ?? "").trim();
+        const text = typeof event.payload.message === "string" ? event.payload.message.trim() : "";
         const locationId = String(event.location_id ?? "");
         return {
           id: event.id,
-          text: text.length > 22 ? `${text.slice(0, 22)}…` : text,
+          text,
+          tick: event.tick_no,
+          listenerId: event.target_agent_id,
+          conversationId: typeof event.payload.conversation_id === "string"
+            ? event.payload.conversation_id : undefined,
           speakerAgentId: event.actor_agent_id,
           speakerName:
             agentNameMap[event.actor_agent_id ?? ""] ?? event.actor_name ?? event.actor_agent_id ?? "某人",
@@ -249,7 +269,8 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
           recencyIndex: index,
         };
       })
-      .filter((bubble) => bubble.text.length > 0 && locationIds.has(bubble.locationId)),
+      .filter((bubble) => bubble.text.length > 0 && locationIds.has(bubble.locationId))
+      .filter((bubble, i, turns) => turns.findIndex((turn) => turn.id === bubble.id) === i),
     navigation,
     ambience: {
       label: timeStyle.label,
@@ -273,6 +294,31 @@ export function buildSceneWorld(world: WorldSnapshot): SceneWorld {
   };
 }
 
+function publicReaction(agent: AgentSummary, events: WorldSnapshot["recent_events"]) {
+  for (const event of events) {
+    if (event.event_type === "director_power_outage" && event.location_id === agent.current_location_id && event.location_id)
+      return { id: event.id, label: "ϟ 停电" };
+    if (event.actor_agent_id === agent.id && event.event_type.endsWith("_rejected"))
+      return { id: event.id, label: "! 受阻" };
+    if (event.event_type !== EVENT_SPEECH || event.target_agent_id !== agent.id) continue;
+    const impact = event.payload.relationship_impact;
+    if (impact && typeof impact === "object" && "applied" in impact && impact.applied === true &&
+        "affinity_delta" in impact && typeof impact.affinity_delta === "number" &&
+        Number.isFinite(impact.affinity_delta) && impact.affinity_delta > 0)
+      return { id: event.id, label: "♥ 好感提升" };
+  }
+}
+
+function describeMind(agent: AgentSummary) {
+  const emotions = parseMentalState(agent.status)?.emotions;
+  const labels = { joy: "喜悦", sadness: "难过", fear: "害怕", anger: "生气" };
+  const strongest = emotions && (Object.keys(labels) as (keyof typeof labels)[])
+    .sort((a, b) => emotions[b] - emotions[a])[0];
+  const mood = strongest && emotions[strongest] > 0
+    ? `${labels[strongest]} ${Math.round(emotions[strongest] * 100)}%` : "";
+  return [mood, agent.current_goal].filter(Boolean).join(" · ");
+}
+
 function describeSceneActivity(agent: AgentSummary): SceneAgent["activity"] {
   const activity = agent.activity;
   if (!activity || ["completed", "interrupted", "failed", "cancelled"].includes(activity.status)) {
@@ -286,6 +332,9 @@ function describeSceneActivity(agent: AgentSummary): SceneAgent["activity"] {
   const activityLabels: Record<string, string> = {
     drink_coffee: "喝咖啡",
     plaza_jog: "慢跑",
+    prepare_meal: "准备餐点",
+    relax_at_home: "居家休息",
+    sit_in_plaza: "广场小坐",
   };
   const visualMarkers: Record<string, string> = {
     drink: "☕",
@@ -301,7 +350,8 @@ function describeSceneActivity(agent: AgentSummary): SceneAgent["activity"] {
     activityLabels[activity.activity_type] ??
     activity.activity_type.replaceAll("_", " ");
   return {
-    label: activity.status === "paused" ? `交谈中，稍后继续${label}` : label,
+    label: activity.status === "waiting_for_resource" ? "排队等候" :
+      activity.status === "paused" ? (activity.paused_for_conversation_id ? "交谈中" : "已暂停") : label,
     marker: visualMarkers[activity.visual_state ?? ""] ?? "•",
     progress: activity.progress ?? undefined,
   };

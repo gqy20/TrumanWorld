@@ -425,7 +425,8 @@ export function syncBubbles(
   bubbleNodes: Map<string, BubbleNode>,
   world: SceneWorld,
 ): void {
-  const activeIds = new Set(world.bubbles.map((bubble) => bubble.id));
+  const visible = world.bubbles.filter((b) => world.tick === undefined || b.tick === world.tick).slice(0, 2);
+  const activeIds = new Set(visible.map((bubble) => bubble.id));
   const locationMap = new Map(world.locations.map((location) => [location.id, location]));
   const agentMap = new Map(world.agents.map((agent) => [agent.id, agent]));
 
@@ -439,7 +440,7 @@ export function syncBubbles(
     bubbleNodes.delete(bubbleId);
   }
 
-  for (const bubble of world.bubbles) {
+  for (const bubble of visible) {
     const location = locationMap.get(bubble.locationId);
     if (!location) {
       continue;
@@ -451,7 +452,8 @@ export function syncBubbles(
       : context.mapWorldToCanvas(location.x, location.y, world.locations);
     const bubbleX = Math.min(650, Math.max(150, anchorPoint.x));
     const bubbleY = Math.min(430, Math.max(72, anchorPoint.y - 54 - bubble.recencyIndex * 18));
-    const textValue = `${bubble.speakerName}: ${bubble.text}`;
+    const chars = Array.from(bubble.text);
+    const textValue = `${bubble.speakerName}: ${chars.length > 22 ? chars.slice(0, 22).join("") + "…" : bubble.text}`;
     const bubbleWidth = Math.min(150, Math.max(92, textValue.length * 5.8));
     const bubbleAlpha = Math.max(0.48, 0.92 - bubble.recencyIndex * 0.16);
     const existing = bubbleNodes.get(bubble.id);

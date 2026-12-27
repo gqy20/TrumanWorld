@@ -25,7 +25,7 @@ describe("useSpeechBubbles", () => {
   });
 
   it("creates a bubble for a speech event and expires it after the ttl", () => {
-    const { result } = renderHook(({ events }) => useSpeechBubbles(events), {
+    const { result } = renderHook(({ events }) => useSpeechBubbles(events, 1), {
       initialProps: { events: [speechEvent("event-1", "agent-1", "hello")] },
     });
 
@@ -40,7 +40,7 @@ describe("useSpeechBubbles", () => {
 
   it("does not recreate a bubble when the same event id is rendered again", () => {
     const events = [speechEvent("event-1", "agent-1", "hello")];
-    const { result, rerender } = renderHook(({ currentEvents }) => useSpeechBubbles(currentEvents), {
+    const { result, rerender } = renderHook(({ currentEvents }) => useSpeechBubbles(currentEvents, 1), {
       initialProps: { currentEvents: events },
     });
     const initialKey = result.current["agent-1"].key;
@@ -60,7 +60,7 @@ describe("useSpeechBubbles", () => {
       speechEvent("event-5", "agent-5", "five"),
     ];
 
-    const { result } = renderHook(({ currentEvents }) => useSpeechBubbles(currentEvents), {
+    const { result } = renderHook(({ currentEvents }) => useSpeechBubbles(currentEvents, 1), {
       initialProps: { currentEvents: events },
     });
 
@@ -70,7 +70,7 @@ describe("useSpeechBubbles", () => {
   });
 
   it("ignores talk and speech events without a string message", () => {
-    const { result } = renderHook(({ events }) => useSpeechBubbles(events), {
+    const { result } = renderHook(({ events }) => useSpeechBubbles(events, 1), {
       initialProps: {
         events: [
           { ...speechEvent("event-1", "agent-1", "hello"), payload: {} },
@@ -79,6 +79,18 @@ describe("useSpeechBubbles", () => {
       },
     });
 
+    expect(result.current).toEqual({});
+  });
+
+  it("shows only the latest public turn per resident and clears past ticks", () => {
+    const events = [
+      { ...speechEvent("private", "a", "secret"), visibility: "private" },
+      speechEvent("new", "a", "new"),
+      speechEvent("older", "a", "older"),
+    ];
+    const { result, rerender } = renderHook((tick) => useSpeechBubbles(events, tick), { initialProps: 1 });
+    expect(result.current.a.message).toBe("new");
+    rerender(2);
     expect(result.current).toEqual({});
   });
 });

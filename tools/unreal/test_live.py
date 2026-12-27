@@ -215,6 +215,9 @@ class LiveTest(LiveFixture):
             speech(3, a, b),
             speech(4, a, b, "other"),
         ]
+        self.data["recent_events"][0]["payload"]["relationship_impact"] = {
+            "applied": True, "affinity_delta": 0.05,
+        }
         for character in self.bridge.assets[2].values():
             character["clips"]["talk"] = "speech"
         self.data["conversations"] = [dict(active_speaker_id=a, participant_ids=[a, b])]
@@ -226,6 +229,10 @@ class LiveTest(LiveFixture):
         self.assertEqual(cast[b]["interaction_id"], "one")
         self.assertEqual(cast[b]["intent"], "talk")
         self.assertEqual(cast[a]["interaction"], "listen")
+        self.assertEqual(cast[a]["activity_label"], "倾听中")
+        self.assertEqual(cast[a]["reaction"], "好感提升")
+        self.assertEqual(cast[b]["activity_label"], "交谈中")
+        self.assertEqual(cast[b]["activity_progress"], -1)
         self.assertNotEqual(cast[a]["action"], "talk")
         self.assertEqual([r["id"] for r in rows], ["one-3", "one-4"])
         self.assertEqual((rows[-1]["actor_name"], rows[-1]["text"]), ("A B", "原话 4"))

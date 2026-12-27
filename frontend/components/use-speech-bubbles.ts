@@ -14,14 +14,26 @@ export type SpeechBubbleMap = Record<string, SpeechBubble>;
 const MAX_BUBBLES = 4;
 const BUBBLE_TTL_MS = 6000;
 
-export function useSpeechBubbles(recentEvents: WorldEvent[]): SpeechBubbleMap {
+export function useSpeechBubbles(recentEvents: WorldEvent[], tick: number): SpeechBubbleMap {
   const [speechBubbles, setSpeechBubbles] = useState<SpeechBubbleMap>({});
   const bubbleTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const prevEventIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    prevEventIdsRef.current.clear();
+    setSpeechBubbles({});
+    return () => {
+      for (const timer of Object.values(bubbleTimersRef.current)) {
+        clearTimeout(timer);
+      }
+      bubbleTimersRef.current = {};
+    };
+  }, [tick]);
+
+  useEffect(() => {
     const speechEvents = recentEvents.filter(
       (event) =>
+        event.tick_no === tick && (event.visibility === undefined || event.visibility === "public") &&
         (event.event_type === "speech" || event.event_type === "talk") && event.actor_agent_id,
     );
 
@@ -29,13 +41,13 @@ export function useSpeechBubbles(recentEvents: WorldEvent[]): SpeechBubbleMap {
     for (const event of speechEvents) {
       const agentId = event.actor_agent_id;
       const message = typeof event.payload.message === "string" ? event.payload.message : null;
-      if (!agentId || !message || prevEventIdsRef.current.has(event.id)) {
+      if (!agentId || !message || newBubbles[agentId] || prevEventIdsRef.current.has(event.id)) {
         continue;
       }
       newBubbles[agentId] = { message, key: Date.now() };
     }
 
-    prevEventIdsRef.current = new Set(recentEvents.map((event) => event.id));
+    speechEvents.forEach((event) => prevEventIdsRef.current.add(event.id));
 
     if (Object.keys(newBubbles).length === 0) {
       return;
@@ -72,16 +84,7 @@ export function useSpeechBubbles(recentEvents: WorldEvent[]): SpeechBubbleMap {
       }
       return next;
     });
-  }, [recentEvents]);
-
-  useEffect(() => {
-    return () => {
-      for (const timer of Object.values(bubbleTimersRef.current)) {
-        clearTimeout(timer);
-      }
-      bubbleTimersRef.current = {};
-    };
-  }, []);
+  }, [recentEvents, tick]);
 
   return speechBubbles;
 }

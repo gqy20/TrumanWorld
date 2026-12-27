@@ -166,10 +166,18 @@ def public_label(value, limit=40):
     return text if text.isprintable() else ""
 
 
-def public_speech(snapshot, agents):
+def public_window(snapshot):
+    # Legacy world snapshots omit visibility on their already-public events.
+    return [
+        e for e in snapshot.get("recent_events", [])
+        if isinstance(e, dict) and e.get("visibility", "public") == "public"
+    ]
+
+
+def public_speech(events, tick_limit, agents):
     """Keep public turns across conversations independently of the active camera story."""
     turns = {}
-    for event in snapshot.get("recent_events", []):
+    for event in events:
         if event.get("event_type") != "speech":
             continue
         key, tick = event.get("id"), event.get("tick_no")
@@ -177,23 +185,87 @@ def public_speech(snapshot, agents):
         payload = event.get("payload")
         if (
             not isinstance(key, str)
-            or not key
+            or not 0 < len(key) <= 320
+            or not key.isprintable()
             or key in turns
             or type(tick) is not int
-            or not 0 <= tick <= snapshot["tick"]
+            or not 0 <= tick <= tick_limit
             or not isinstance(actor, str)
             or actor not in agents
             or not isinstance(payload, dict)
         ):
             continue
         if text := public_label(payload.get("message"), 160):
+            conversation = payload.get("conversation_id")
+            if not (
+                isinstance(conversation, str) and len(conversation) <= 320 and conversation.isprintable()
+            ):
+                conversation = ""
             turns[key] = dict(
+                event_id=key,
+                conversation_id=conversation,
                 actor_id=actor,
                 target_id=target if isinstance(target, str) and target in agents else "",
                 message=text,
                 tick=tick,
             )
     return sorted(turns.values(), key=lambda row: row["tick"], reverse=True)[:32]
+
+
+ACTIVITY_LABELS = {
+    "work": "工作中", "rest": "休息中", "listen": "倾听中", "speech": "交谈中",
+    "prepare_meal": "备餐中", "relax_at_home": "居家休息", "sit_in_plaza": "广场小坐",
+    "order_coffee": "点咖啡", "drink_coffee": "喝咖啡", "plaza_jog": "慢跑中",
+    "drink": "喝咖啡", "read": "阅读中", "read_book": "阅读中", "talk": "交谈中",
+    "phone": "通话中", "sit": "入座", "wait": "等候中", "queue": "排队中",
+    "run": "跑步中", "sleep": "睡眠中", "wave": "打招呼", "carry": "搬运中",
+}
+
+
+REACTIONS = {
+    "move_rejected": "行动受阻", "talk_rejected": "交谈未果",
+    "activity_completed": "已完成", "activity_waiting_for_resource": "等候中",
+    "activity_interrupted": "已中断", "start_activity_rejected": "行动受阻",
+}
+
+
+def resident_signals(agent, locations, event, reaction):
+    move = agent.get("movement") or {}
+    activity = agent.get("activity") or {}
+    place = locations.get(agent.get("current_location_id")) or {}
+    if place.get("power_outage") is True:
+        reaction = "停电"
+    elif place.get("closed_by_director") is True:
+        reaction = "已停业"
+    label = ACTIVITY_LABELS.get(event, "空闲")
+    progress = None
+    mood = ""
+    if move.get("state") == "in_transit":
+        destination = locations.get(move.get("to_location_id")) or {}
+        name = public_label(destination.get("name"), 12)
+        label = "前往" + name if name else "在路上"
+        progress = move.get("progress")
+    elif activity.get("status") == "waiting_for_resource":
+        label = "等待点单" if activity.get("current_action") == "order_coffee" else "排队中"
+    elif activity.get("status") == "performing":
+        visual = activity.get("visual_state")
+        mood = {"surprised": "惊讶", "celebrate": "欢呼", "think": "思考"}.get(visual, "")
+        label = (
+            ACTIVITY_LABELS.get(activity.get("current_action"))
+            or ACTIVITY_LABELS.get(activity.get("activity_type"))
+            or ACTIVITY_LABELS.get(visual)
+            or mood
+            or "活动中"
+        )
+        progress = activity.get("progress")
+    elif move.get("state") == "paused" or activity.get("status") == "paused":
+        label = ACTIVITY_LABELS.get(event, "已暂停")
+    return dict(
+        activity_label=label,
+        activity_progress=progress if type(progress) in (float, int) and 0 <= progress <= 1 else -1,
+        reaction=reaction,
+        public_mood=mood,
+    )
 
 
 def project(snapshot, world, models, characters, cafe_models=None, *, allow_empty=False):
@@ -237,6 +309,25 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
             )
         )
     positions = {key: centimeters(a["position_meters"]) for key, a in agents.items()}
+    events = public_window(snapshot)
+    current_events, reactions = {}, {}
+    for event in events:
+        actor, kind = event.get("actor_agent_id"), event.get("event_type")
+        if type(event.get("tick_no")) is not int or event["tick_no"] != tick:
+            continue
+        if not isinstance(actor, str) or not isinstance(kind, str):
+            continue
+        if kind in ("speech", "listen", "work", "rest"):
+            current_events.setdefault(actor, kind)
+            payload = event.get("payload")
+            impact = payload.get("relationship_impact") if isinstance(payload, dict) else None
+            target = event.get("target_agent_id")
+            if kind == "speech" and isinstance(impact, dict) and isinstance(target, str):
+                delta = impact.get("affinity_delta")
+                if impact.get("applied") is True and type(delta) in (int, float) and delta > 0:
+                    reactions.setdefault(target, "好感提升")
+        elif kind in REACTIONS:
+            reactions.setdefault(actor, REACTIONS[kind])
     counts = Counter(map(tuple, positions.values()))
     slots = Counter()
     for key, a in sorted(agents.items()):
@@ -278,6 +369,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
                 clip=info["clips"][action],
                 clips=info["clips"],
                 paused=move.get("state") == "paused",
+                **resident_signals(a, locations, current_events.get(key), reactions.get(key, "")),
             )
         )
     roads = []
@@ -293,7 +385,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         map_id=world["map_id"],
         map_content_hash=world["content_hash"],
         items=items,
-        public_speech=public_speech(snapshot, agents),
+        public_speech=public_speech(events, tick, agents),
         roads=roads,
     )
     if cafe_models is None and "park.old-oak" in models:

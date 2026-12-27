@@ -20,6 +20,8 @@
 
 #### 导演与三维小镇
 
+- UE 导演台和 Web 三维舞台增加居民头顶状态、动作进度、公开对白与事件反馈。可切换信息密度，点击对白查看同一会话。
+
 - [Windows 演示](docs/operations/TOWN_DEMO.md)支持 23 幕离线剧情（默认 10 分钟）、自由镜头和 Live。`tools/unreal/LiveDemo.cmd` 启动隔离的临时世界。[便携包](docs/operations/TOWN_DEMO.md#win64-便携包和冷启动验证)提供图形启动器、用户安装、版本与 SHA-256 校验。
 - [中文导演界面](docs/operations/TOWN_DEMO.md#中文导演视角)支持八种镜头、自动跟拍、静态遮挡检查和人物地点互跳。窗口适配 DPI 和超宽屏。可暂停、单步、以 0.25–8 倍速运行，回看最近 128 条公开事件。
 - Web 和 UE 支持[关店与停电](docs/operations/DEMO_INTERVENTIONS.md)。[工作台](docs/operations/TOWN_DEMO.md#时间剧情与干预)可查最近 32 条记录并撤销生效中的限制。已有运行默认只读。干预按运行及请求 ID 去重，等价重试不延长期限。

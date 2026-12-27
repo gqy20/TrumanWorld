@@ -916,11 +916,12 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={LiveEnvelope}")
         markers.append("Result={Success} Name={Streets}")
         markers.append("Result={Success} Name={RoomLayout}")
+        markers.append("Result={Success} Name={ResidentLabels}")
     if name == "snapshot" and getattr(opts, "director_check", False):
         args.extend(["-TWDirector", "-TWDeskCheck", "-RenderOffscreen", f"-TWEvidence={RUN.name}"])
         markers.extend(["TW_DESK_READY", "TW_DESK_CHECK_OK"])
         result = execute(name, args, markers, context=context)
-        images = [RUN / f"{view}.png" for view in ("Overview", "Follow", "Cafe")]
+        images = [RUN / f"{view}.png" for view in ("Overview", "Follow", "Cafe", "Workbench", "Labels")]
         for path in images:
             check_png(path)
         return {**result, "images": [str(path) for path in images]}

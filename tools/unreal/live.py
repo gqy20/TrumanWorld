@@ -129,6 +129,8 @@ def live_actions(scene, data, characters, events):
     }
     conversations = []
     for group in data.get("conversations", []):
+        if group.get("visibility", "public") != "public":
+            continue
         turn = turns.get(group.get("id"))
         if turn and turn["actor_id"] in group["participant_ids"]:
             group = dict(group, active_speaker_id=turn["actor_id"], target=turn["target_id"])
@@ -164,6 +166,8 @@ def live_actions(scene, data, characters, events):
             row.update(
                 intent=role,
                 interaction=role,
+                activity_label="交谈中" if key == speaker else "倾听中",
+                activity_progress=-1,
                 interaction_id=conversation.get("id") or "",
             )
             clips = characters[row["asset"]]["clips"]
@@ -381,10 +385,7 @@ class Live:
         ):
             raise ValueError("无效的运行状态或倍速")
         # Apply the visibility boundary before the resident card, animation and timeline diverge.
-        data = dict(data, recent_events=[
-            e for e in data.get("recent_events", [])
-            if isinstance(e, dict) and e.get("visibility", "public") == "public"
-        ])
+        data = dict(data, recent_events=snapshot.public_window(data))
         scene = snapshot.project(data, *self.assets, allow_empty=True)
         events = list(public_events(data))
         scene["story"] = story(data, self.last["story"] if self.last else (), events)

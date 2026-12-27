@@ -50,7 +50,7 @@ export function TownMap({
   } = useTownMapViewport();
 
   const { showNightSkip, nightSkipDay } = useNightSkipBanner(world.world_clock);
-  const speechBubbles = useSpeechBubbles(world.recent_events);
+  const speechBubbles = useSpeechBubbles(world.recent_events, world.run.current_tick ?? world.tick ?? 0);
 
   const { nodes, links, movePaths, mainRoadPath, coastPath, heatConfig } = useMemo(() => buildMapData(world), [world]);
 

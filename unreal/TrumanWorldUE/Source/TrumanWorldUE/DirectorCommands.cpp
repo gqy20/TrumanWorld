@@ -13,6 +13,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogDirectorDesk, Log, All);
 void UDirectorDesk::NativeConstruct()
 {
     Super::NativeConstruct();
+    FParse::Value(FCommandLine::Get(), TEXT("TWLabelMode="), LabelMode);
+    LabelMode = FMath::Clamp(LabelMode, 0, 2);
     if (FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
     {
         CheckStage = FParse::Param(FCommandLine::Get(), TEXT("TWWorkbenchCheck")) ? 1 : 0;

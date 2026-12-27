@@ -187,6 +187,39 @@ void UDirectorDesk::CheckControls()
                         Ok = !Click(EAction::Cancel) && Click(EAction::Close);
                         break;
                     case 23:
+                        Ok = Click(EAction::Labels) && LabelMode == 1;
+                        break;
+                    case 24:
+                        Capture(TEXT("Labels.png"));
+                        Ok = Click(EAction::Labels) && LabelMode == 2;
+                        break;
+                    case 25:
+                        Ok = Click(EAction::Labels) && LabelMode == 0;
+                        if (Ok)
+                        {
+                            auto& Turns = D->Town->PublicSpeech;
+                            Turns.Reset();
+                            for (int32 I = 0; I < 3; ++I)
+                            {
+                                auto& Turn = Turns.AddDefaulted_GetRef();
+                                Turn.Tick = D->Town->PublicTick;
+                                Turn.ActorId = D->CastList[D->Selected].Id;
+                                Turn.ConversationId = I == 1 ? TEXT("other") : TEXT("cafe");
+                                Turn.Message = FString::Printf(TEXT("第 %d 句"), I + 1);
+                            }
+                        }
+                        break;
+                    case 26:
+                        Ok = Click(EAction::Dialogue, D->Selected) && Panel == EAction::Dialogue &&
+                             DialoguePages.Num() == 2 && DialoguePages[1].Contains(TEXT("第 3 句"));
+                        break;
+                    case 27:
+                        Ok = Click(EAction::TurnPage, 1) && TurnPage == 1;
+                        break;
+                    case 28:
+                        Ok = Click(EAction::TurnPage, -1) && TurnPage == 0 && Click(EAction::Close);
+                        break;
+                    case 29:
                         UE_LOG(LogTemp, Display, TEXT("TW_DESK_CHECK_OK"));
                         FGenericPlatformMisc::RequestExit(false);
                         return;

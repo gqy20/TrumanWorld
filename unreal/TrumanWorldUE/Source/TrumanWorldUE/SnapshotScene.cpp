@@ -303,6 +303,13 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
             Person.Occupation = Label(Row, TEXT("occupation"));
             Person.LocationId = Label(Row, TEXT("current_location_id"), 320);
             Person.Action = Label(Row, TEXT("action"));
+            Person.ActivityLabel = Label(Row, TEXT("activity_label"), 48);
+            Person.Reaction = Label(Row, TEXT("reaction"), 16);
+            Person.PeerId = Label(Row, TEXT("face_peer"), 320);
+            Person.PublicMood = Label(Row, TEXT("public_mood"), 16);
+            double Progress;
+            if (Row->TryGetNumberField(TEXT("activity_progress"), Progress) && Progress >= 0 && Progress <= 1)
+                Person.ActivityProgress = float(Progress);
         }
         else if (Kind == TEXT("place"))
         {
@@ -314,10 +321,15 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
         }
     }
     for (auto &Pair : PublicResidents)
+    {
         if (!PublicPlaces.Contains(Pair.Value.LocationId))
             Pair.Value.LocationId.Reset();
+        if (Pair.Value.PeerId == Pair.Key || !PublicResidents.Contains(Pair.Value.PeerId))
+            Pair.Value.PeerId.Reset();
+    }
 
     const int32 Tick = Scene->GetIntegerField(TEXT("tick"));
+    PublicTick = Tick;
     PublicTimeline.Reset();
     const TArray<TSharedPtr<FJsonValue>> *TimelineRows;
     if (Scene->TryGetArrayField(TEXT("timeline"), TimelineRows) && TimelineRows->Num() <= 128)
@@ -357,6 +369,8 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
         Turn.ActorId = Label(*Row, TEXT("actor_id"), 320);
         Turn.TargetId = Label(*Row, TEXT("target_id"), 320);
         Turn.Message = Label(*Row, TEXT("message"), 320);
+        Turn.EventId = Label(*Row, TEXT("event_id"), 320);
+        Turn.ConversationId = Label(*Row, TEXT("conversation_id"), 320);
         if (!PublicResidents.Contains(Turn.TargetId))
             Turn.TargetId.Reset();
         if (PublicResidents.Contains(Turn.ActorId) && !Turn.Message.IsEmpty())
@@ -1714,7 +1728,8 @@ void ASandboxGameMode::StepLive()
                 UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_DONE tick=%d"), Tick);
                 FGenericPlatformMisc::RequestExit(false);
             });
-            FScreenshotRequest::RequestScreenshot(Dir / TEXT("Live.png"), false, false);
+            FScreenshotRequest::RequestScreenshot(Dir / TEXT("Live.png"),
+                FParse::Param(FCommandLine::Get(), TEXT("TWDirector")), false);
             return;
         }
         const bool bStale = Files.FileExists(*(Dir / TEXT("stale")));

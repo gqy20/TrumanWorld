@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { TownMap } from "@/components/town-map";
 import { VoxelWorldRenderer } from "@/components/voxel-world-renderer";
+import { useDemoAccess } from "@/components/demo-access-provider";
 import type { VoxelCameraFocusRequest } from "@/components/voxel/camera-controller";
 import { WorldViewToggle, type WorldView } from "@/components/world-view-toggle";
 import { isWorldView } from "@/components/world-view-toggle";
@@ -121,7 +122,11 @@ export function WorldCanvas({ runId }: Props) {
     () => (world ? getWorldAgents(world) : []),
     [world],
   );
-  const sceneWorld = useMemo(() => (world ? buildSceneWorld(world) : null), [world]);
+  const { ready, adminAuthorized, writeProtected } = useDemoAccess();
+  const directorAccess = ready && (adminAuthorized || !writeProtected);
+  const sceneWorld = useMemo(
+    () => (world ? buildSceneWorld(world, directorAccess) : null), [world, directorAccess],
+  );
   const godotSnapshot = useMemo(
     () => (world ? toGodotWorldSnapshot(world) : null),
     [world],

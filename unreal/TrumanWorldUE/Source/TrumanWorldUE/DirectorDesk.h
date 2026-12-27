@@ -10,6 +10,7 @@ class UDirectorDesk : public UUserWidget
     GENERATED_BODY()
 
     enum class EAction { Block, Lens, People, Places, Resident, Room, Close, News, Help, Page,
+                         Labels, Dialogue, TurnPage,
                          Workbench, Destination, Intervention, Duration, Review, Submit,
                          Timeline, TimelineFilter, TimelinePage, Clock, Speed, History, HistoryPage, Cancel, ConfirmCancel };
     struct FOrder
@@ -33,6 +34,12 @@ class UDirectorDesk : public UUserWidget
     };
     mutable TArray<FTarget> Targets;
     EAction Panel = EAction::Close;
+    int32 LabelMode = 0, TurnPage = 0;
+    FString DialogueId;
+    TArray<FString> DialoguePages;
+    mutable int32 LabelTick = INDEX_NONE;
+    mutable double LabelStart = 0;
+    mutable TMap<FString, TArray<FString>> BubblePages;
     FString SelectedId;
     int32 SelectedRoom = 0;
     int32 DurationTicks = 2;

@@ -58,6 +58,7 @@ import type {
   VoxelSelectionAnchor,
   VoxelVector3,
 } from "./types";
+import { ResidentOverlay, type DisplayMode, type Projection } from "./resident-overlay";
 import { useActiveVoxelStageEvents } from "./use-stage-events";
 import { resolveWorldLightingProfile, type WorldLightingProfile } from "./visual-system";
 
@@ -85,24 +86,6 @@ type CameraAnimation = {
   from: CameraPose;
   startedAt: number;
   to: CameraPose;
-};
-
-type ProjectedBubble = {
-  id: string;
-  visible: boolean;
-  x: number;
-  y: number;
-};
-
-type ProjectedActivity = {
-  agentId: string;
-  label: string;
-  marker: string;
-  name: string;
-  progress?: number;
-  visible: boolean;
-  x: number;
-  y: number;
 };
 
 const SHARED_BLOCK_GEOMETRIES: Record<VoxelGeometryKind, THREE.BufferGeometry> = {
@@ -178,12 +161,12 @@ export function VoxelCanvas({
     [sceneWorld.ambience.timeOfDay],
   );
   const [cameraResetRevision, setCameraResetRevision] = useState(0);
-  const [projectedBubbles, setProjectedBubbles] = useState<ProjectedBubble[]>([]);
-  const [projectedActivities, setProjectedActivities] = useState<ProjectedActivity[]>([]);
-  const [showStageEvents, setShowStageEvents] = useState(true);
+  const [projection, setProjection] = useState<Projection>({ points: [], width: 0, height: 0, zoom: 1 });
+  const [preference, setPreference] = useState<DisplayMode>("沉浸");
+  const mode = preference === "导演" && !sceneWorld.directorAccess ? "沉浸" : preference;
+  const showStageEvents = mode !== "电影";
   const [pixelLookEnabled, setPixelLookEnabled] = useState(true);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const stageEventCount = eventPlan.bubbles.length + eventPlan.moveTrails.length;
   const publishRendererMetrics = useCallback((metrics: VoxelRendererMetrics) => {
     if (containerRef.current) writeVoxelRendererMetrics(containerRef.current, metrics);
   }, []);
@@ -212,43 +195,33 @@ export function VoxelCanvas({
           plan={plan}
           lightingProfile={lightingProfile}
           nightGlow={sceneWorld.ambience.timeOfDay === "evening" || sceneWorld.ambience.timeOfDay === "night"}
-          highlightedLocationId={highlightedLocationId}
-          highlightedAgentId={highlightedAgentId}
+          highlightedLocationId={showStageEvents ? highlightedLocationId : null}
+          highlightedAgentId={showStageEvents ? highlightedAgentId : null}
           cameraFocusRequest={cameraFocusRequest}
           cameraResetRevision={cameraResetRevision}
           eventPlan={eventPlan}
           showStageEvents={showStageEvents}
           isSimulationPaused={!sceneWorld.isRunning}
           prefersReducedMotion={prefersReducedMotion}
-          onBubbleProjectionChange={setProjectedBubbles}
-          onActivityProjectionChange={setProjectedActivities}
+          onProjectionChange={setProjection}
           onAgentClick={onAgentClick}
           onLocationClick={onLocationClick}
         />
         <RendererDiagnostics onSample={publishRendererMetrics} />
         {pixelLookEnabled ? <PixelLookEffects /> : null}
       </Canvas>
-      <StageEventOverlay
-        bubbles={showStageEvents ? eventPlan.bubbles : []}
-        projectedBubbles={projectedBubbles}
-      />
-      <ActivityStatusOverlay activities={projectedActivities} onAgentClick={onAgentClick} />
-      {stageEventCount > 0 ? (
-        <button
-          type="button"
-          aria-pressed={showStageEvents}
-          aria-label={showStageEvents ? "隐藏舞台事件" : "显示舞台事件"}
-          title={showStageEvents ? "隐藏舞台事件" : "显示舞台事件"}
-          onClick={() => setShowStageEvents((current) => !current)}
-          className="absolute bottom-3 left-3 z-20 inline-flex h-9 items-center gap-2 rounded-sm border border-ink/15 bg-white/95 px-2.5 text-xs font-medium text-slate-600 shadow-[2px_2px_0_rgba(23,32,51,0.18)] transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3"
-        >
-          <StageEventsIcon />
-          <span className="hidden sm:inline">{showStageEvents ? "隐藏事件" : "显示事件"}</span>
-          <span className="min-w-4 rounded-full bg-slate-100 px-1 text-[10px] tabular-nums text-slate-500">
-            {stageEventCount}
-          </span>
-        </button>
-      ) : null}
+      {showStageEvents && (
+        <ResidentOverlay key={sceneWorld.runId} world={sceneWorld} bubbles={eventPlan.bubbles}
+          projection={projection} mode={mode} selected={highlightedAgentId} onAgentClick={onAgentClick} />
+      )}
+      <select aria-label="居民信息显示模式" value={mode}
+        className="absolute bottom-3 left-3 z-20 h-9 rounded-full border border-[#e0bd79] bg-[#103f42] px-3 text-xs font-semibold text-[#fff5dc] shadow-md"
+        onChange={(event) => setPreference(event.target.value as DisplayMode)}>
+        <option>电影</option>
+        <option>沉浸</option>
+        <option>观察</option>
+        <option disabled={!sceneWorld.directorAccess}>导演</option>
+      </select>
       <div className="absolute right-3 bottom-3 z-10 flex items-center gap-2">
         <button
           type="button"
@@ -336,8 +309,7 @@ function StageScene({
   showStageEvents,
   isSimulationPaused,
   prefersReducedMotion,
-  onBubbleProjectionChange,
-  onActivityProjectionChange,
+  onProjectionChange,
   onAgentClick,
   onLocationClick,
 }: {
@@ -352,8 +324,7 @@ function StageScene({
   showStageEvents: boolean;
   isSimulationPaused: boolean;
   prefersReducedMotion: boolean;
-  onBubbleProjectionChange: (bubbles: ProjectedBubble[]) => void;
-  onActivityProjectionChange: (activities: ProjectedActivity[]) => void;
+  onProjectionChange: (projection: Projection) => void;
   onAgentClick?: (agentId: string) => void;
   onLocationClick?: (locationId: string) => void;
 }) {
@@ -435,16 +406,8 @@ function StageScene({
       <SeaGlintsLayer blocks={plan.blocks} />
       <NightLampGlowLayer plots={plan.plots} visible={nightGlow} />
       <MoveTrailLayer trails={showStageEvents ? eventPlan.moveTrails : []} />
-      <BubbleProjectionBridge
-        bubbles={showStageEvents ? eventPlan.bubbles : []}
-        agentPosesRef={agentPosesRef}
-        onProjectionChange={onBubbleProjectionChange}
-      />
-      <ActivityProjectionBridge
-        agents={plan.agents}
-        agentPosesRef={agentPosesRef}
-        onProjectionChange={onActivityProjectionChange}
-      />
+      {showStageEvents && <ResidentProjectionBridge agents={plan.agents} bubbles={eventPlan.bubbles}
+        agentPosesRef={agentPosesRef} onProjectionChange={onProjectionChange} />}
       <SelectionLayer
         locationAnchor={
           highlightedLocationId ? plan.locationAnchors[highlightedLocationId] : undefined
@@ -690,200 +653,44 @@ function RendererConfiguration({ exposure }: { exposure: number }) {
   return null;
 }
 
-function StageEventOverlay({
-  bubbles,
-  projectedBubbles,
-}: {
-  bubbles: VoxelEventBubble[];
-  projectedBubbles: ProjectedBubble[];
-}) {
-  const projectionById = new Map(projectedBubbles.map((bubble) => [bubble.id, bubble]));
-  const visibleBubbles = resolveBubbleCollisions(
-    bubbles.flatMap((bubble) => {
-      const projection = projectionById.get(bubble.id);
-      return projection?.visible ? [{ bubble, projection }] : [];
-    }),
-  );
-
-  return (
-    <div
-      className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-      aria-live="polite"
-      aria-atomic="false"
-    >
-      {visibleBubbles.map(({ bubble, projection }) => (
-        <div
-          key={bubble.id}
-          data-testid={`voxel-event-bubble-${bubble.id}`}
-          className={`absolute -translate-x-1/2 -translate-y-full px-2 pb-3 ${
-            bubble.recencyIndex > 0 ? "hidden sm:block" : ""
-          }`}
-          style={{ left: projection.x, top: projection.y }}
-        >
-          <div className="voxel-stage-event-bubble relative min-w-36 max-w-[210px] rounded-sm border-2 border-ink bg-white px-3 py-2 text-left shadow-[3px_3px_0_rgba(23,32,51,0.28)]">
-            <p className="truncate text-[10px] font-semibold text-moss">{bubble.speakerName}</p>
-            <p className="mt-0.5 line-clamp-2 text-xs leading-[1.4] text-slate-700">
-              {bubble.text}
-            </p>
-            <span
-              aria-hidden="true"
-              className="absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-ink bg-white"
-            />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ActivityStatusOverlay({
-  activities,
-  onAgentClick,
-}: {
-  activities: ProjectedActivity[];
-  onAgentClick?: (agentId: string) => void;
-}) {
-  return (
-    <div className="pointer-events-none absolute inset-0 z-10" aria-live="polite">
-      {activities
-        .filter((activity) => activity.visible)
-        .map((activity) => (
-          <button
-            key={activity.agentId}
-            type="button"
-            className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full items-center gap-2 rounded-sm border-2 border-ink bg-slate-950/90 px-2.5 py-1.5 text-left text-white shadow-[3px_3px_0_rgba(23,32,51,0.32)] transition-colors hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            style={{ left: activity.x, top: activity.y }}
-            onClick={() => onAgentClick?.(activity.agentId)}
-            aria-label={`聚焦 ${activity.name}，当前${activity.label}`}
-          >
-            <span aria-hidden="true" className="text-sm leading-none">
-              {activity.marker}
-            </span>
-            <span className="min-w-0">
-              <span className="block max-w-28 truncate text-[10px] font-semibold text-white">
-                {activity.name}
-              </span>
-              <span className="block max-w-36 truncate text-[10px] text-slate-300">
-                {activity.label}
-              </span>
-              {activity.progress !== undefined ? (
-                <span className="mt-1 block h-0.5 w-full overflow-hidden rounded-full bg-white/20">
-                  <span
-                    className="block h-full rounded-full bg-emerald-300"
-                    style={{ width: `${Math.round(activity.progress * 100)}%` }}
-                  />
-                </span>
-              ) : null}
-            </span>
-          </button>
-        ))}
-    </div>
-  );
-}
-
-
-function ActivityProjectionBridge({
-  agents,
-  agentPosesRef,
-  onProjectionChange,
+function ResidentProjectionBridge({
+  agents, bubbles, agentPosesRef, onProjectionChange,
 }: {
   agents: VoxelScenePlan["agents"];
-  agentPosesRef: AgentPoseMap;
-  onProjectionChange: (activities: ProjectedActivity[]) => void;
-}) {
-  const invalidate = useThree((state) => state.invalidate);
-  const lastProjectionRef = useRef("");
-
-  useEffect(() => {
-    if (agents.every((agent) => !agent.source.activity)) {
-      lastProjectionRef.current = "";
-      onProjectionChange([]);
-    }
-    invalidate();
-  }, [agents, invalidate, onProjectionChange]);
-
-  useFrame(({ camera, size }) => {
-    const projected = agents.flatMap((agent) => {
-      const activity = agent.source.activity;
-      if (!activity) return [];
-      const livePosition = agentPosesRef.current.get(agent.id);
-      const anchor = livePosition ?? new THREE.Vector3(
-        agent.anchor.position.x,
-        agent.anchor.position.y,
-        agent.anchor.position.z,
-      );
-      const point = new THREE.Vector3(anchor.x, anchor.y + 1.35, anchor.z).project(camera);
-      return [{
-        agentId: agent.id,
-        label: activity.label,
-        marker: activity.marker,
-        name: agent.source.name,
-        progress: activity.progress,
-        visible: point.z >= -1 && point.z <= 1,
-        x: Math.round(Math.min(size.width - 90, Math.max(90, (point.x * 0.5 + 0.5) * size.width))),
-        y: Math.round(Math.min(size.height - 44, Math.max(100, (-point.y * 0.5 + 0.5) * size.height))),
-      }];
-    });
-    const signature = projected
-      .map((activity) => `${activity.agentId}:${Number(activity.visible)}:${activity.x}:${activity.y}:${activity.label}`)
-      .join("|");
-    if (signature === lastProjectionRef.current) return;
-    lastProjectionRef.current = signature;
-    onProjectionChange(projected);
-  });
-
-  return null;
-}
-
-function BubbleProjectionBridge({
-  bubbles,
-  agentPosesRef,
-  onProjectionChange,
-}: {
   bubbles: VoxelEventBubble[];
   agentPosesRef: AgentPoseMap;
-  onProjectionChange: (bubbles: ProjectedBubble[]) => void;
+  onProjectionChange: (projection: Projection) => void;
 }) {
   const invalidate = useThree((state) => state.invalidate);
-  const lastProjectionRef = useRef("");
-
-  useEffect(() => {
-    if (bubbles.length === 0) {
-      lastProjectionRef.current = "";
-      onProjectionChange([]);
-    }
-    invalidate();
-  }, [bubbles, invalidate, onProjectionChange]);
+  const last = useRef("");
+  useEffect(() => { invalidate(); }, [agents, bubbles, invalidate]);
 
   useFrame(({ camera, size }) => {
-    const horizontalMargin = Math.min(106, size.width * 0.25);
-    const minimumBubbleY = size.width < 640 ? 160 : 118;
-    const projected = bubbles.map((bubble) => {
-      const liveAgentPosition = bubble.speakerAgentId
-        ? agentPosesRef.current.get(bubble.speakerAgentId)
-        : undefined;
-      const point = new THREE.Vector3(
-        liveAgentPosition?.x ?? bubble.position.x,
-        bubble.position.y,
-        liveAgentPosition?.z ?? bubble.position.z,
-      ).project(camera);
-      const rawX = (point.x * 0.5 + 0.5) * size.width;
-      const rawY = (-point.y * 0.5 + 0.5) * size.height;
-      return {
-        id: bubble.id,
-        visible: point.z >= -1 && point.z <= 1,
-        x: Math.round(Math.min(size.width - horizontalMargin, Math.max(horizontalMargin, rawX))),
-        y: Math.round(Math.min(size.height - 28, Math.max(minimumBubbleY, rawY))),
-      };
-    });
-    const signature = projected
-      .map((bubble) => `${bubble.id}:${Number(bubble.visible)}:${bubble.x}:${bubble.y}`)
-      .join("|");
-    if (signature === lastProjectionRef.current) return;
-    lastProjectionRef.current = signature;
-    onProjectionChange(projected);
+    const points: Projection["points"] = [];
+    const point = new THREE.Vector3();
+    function project(id: string, position: { x: number; y: number; z: number }, lift: number) {
+      point.set(position.x, position.y + lift, position.z).project(camera);
+      if (Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) > 1) return;
+      points.push({
+        id,
+        x: Math.round((point.x * 0.5 + 0.5) * size.width),
+        y: Math.round((-point.y * 0.5 + 0.5) * size.height),
+      });
+    }
+    for (const agent of agents) {
+      project(agent.id, agentPosesRef.current.get(agent.id) ?? agent.anchor.position, 1.18);
+    }
+    for (const bubble of bubbles) {
+      if (!agents.some((agent) => agent.id === bubble.speakerAgentId)) {
+        project(bubble.id, bubble.position, 0);
+      }
+    }
+    const next = { points, width: size.width, height: size.height, zoom: camera.zoom };
+    const signature = JSON.stringify(next);
+    if (signature === last.current) return;
+    last.current = signature;
+    onProjectionChange(next);
   });
-
   return null;
 }
 
@@ -954,28 +761,6 @@ function MoveTrailMarkers({ trail }: { trail: VoxelMoveTrail }) {
 
 function BatchGeometry({ kind }: { kind: VoxelGeometryKind }) {
   return <primitive attach="geometry" object={SHARED_BLOCK_GEOMETRIES[kind]} />;
-}
-
-function resolveBubbleCollisions(
-  items: Array<{ bubble: VoxelEventBubble; projection: ProjectedBubble }>,
-): Array<{ bubble: VoxelEventBubble; projection: ProjectedBubble }> {
-  const resolved: Array<{ bubble: VoxelEventBubble; projection: ProjectedBubble }> = [];
-  for (const item of items) {
-    const projection = { ...item.projection };
-    const collision = resolved.find(
-      (candidate) =>
-        Math.abs(candidate.projection.x - projection.x) < 150 &&
-        Math.abs(candidate.projection.y - projection.y) < 68,
-    );
-    if (collision) {
-      projection.y =
-        collision.projection.y >= 176
-          ? collision.projection.y - 78
-          : collision.projection.y + 78;
-    }
-    resolved.push({ bubble: item.bubble, projection });
-  }
-  return resolved;
 }
 
 function interpolateTrailPoints(points: VoxelVector3[]): VoxelVector3[] {
@@ -1525,25 +1310,6 @@ function ResetCameraIcon() {
         strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function StageEventsIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
-      <path
-        d="M4.2 5.3h11.6v7.5H9.4l-3.1 2.3v-2.3H4.2V5.3Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M7 8h6M7 10.3h3.8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
       />
     </svg>
   );

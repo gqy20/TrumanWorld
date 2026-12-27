@@ -23,7 +23,7 @@ class SnapshotTest(unittest.TestCase):
         agent = self.source["agents"][0]
         agent.update(
             name="另一个居民", occupation="咖啡师", current_location_id=None,
-            movement=dict(state="in_transit", to_location_id="fixture-office"),
+            movement=dict(state="in_transit", to_location_id="fixture-office", progress=.25),
             private_memory="never-render", trust_score=42,
         )
         scene = self.plan()
@@ -32,6 +32,8 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual((resident["name"], resident["occupation"]), ("另一个居民", "咖啡师"))
         self.assertEqual(resident["current_location_id"], "")
         self.assertEqual(rows["fixture-office"]["name"], "港务办公室")
+        self.assertEqual(resident["activity_label"], "前往港务办公室")
+        self.assertEqual(resident["activity_progress"], .25)
         self.assertNotIn("never-render", str(scene))
         self.assertNotIn("trust_score", str(scene))
         del agent["name"], agent["occupation"]
@@ -48,15 +50,46 @@ class SnapshotTest(unittest.TestCase):
         self.source.update(tick=2, recent_events=[
             speech, speech, speech | dict(id="future", tick_no=3),
             speech | dict(id="unknown", actor_agent_id="foreign"),
-            speech | dict(id="second", tick_no=2, target_agent_id="foreign"),
+            speech | dict(id="second", tick_no=2, target_agent_id="foreign",
+                          payload={"message": "早上 好", "conversation_id": "pair"}),
+            speech | dict(id="hidden", visibility="private"),
             speech | dict(id="secret", event_type="reflection"),
         ])
         self.assertEqual(self.plan()["public_speech"], [
-            dict(actor_id=speaker, target_id="", message="早上 好", tick=2),
-            dict(actor_id=speaker, target_id=listener, message="早上 好", tick=1),
+            dict(actor_id=speaker, target_id="", message="早上 好", tick=2,
+                 event_id="second", conversation_id="pair"),
+            dict(actor_id=speaker, target_id=listener, message="早上 好", tick=1,
+                 event_id="one", conversation_id=""),
         ])
         self.source["recent_events"] = [speech | dict(id=str(i)) for i in range(40)]
         self.assertEqual(len(self.plan()["public_speech"]), 32)
+
+    def test_overhead_uses_current_public_signals_only(self):
+        a, b, c = self.source["agents"][:3]
+        a.update(activity=dict(status="performing", activity_type="prepare_meal",
+                               progress=.5, visual_state="surprised"))
+        b.update(activity=dict(status="waiting_for_resource", current_action="order_coffee"))
+        c.update(status={"mental_state": {"emotions": "secret"}},
+                 activity=dict(status="completed", visual_state="celebrate", progress=1))
+        self.source.update(tick=3, recent_events=[
+            dict(tick_no=3, actor_agent_id=c["id"], event_type="move_rejected", visibility="private"),
+            dict(tick_no=2, actor_agent_id=c["id"], event_type="move_rejected"),
+        ])
+        rows = {i["id"]: i for i in self.plan()["items"]}
+        self.assertEqual(rows[a["id"]]["activity_label"], "备餐中")
+        self.assertEqual(rows[a["id"]]["activity_progress"], .5)
+        self.assertEqual(rows[a["id"]]["public_mood"], "惊讶")
+        self.assertEqual(rows[b["id"]]["activity_label"], "等待点单")
+        self.assertEqual(rows[c["id"]]["activity_progress"], -1)
+        self.assertFalse(rows[c["id"]]["reaction"] or rows[c["id"]]["public_mood"])
+        self.assertNotIn("secret", str(rows))
+        a["activity"]["progress"] = float("nan")
+        self.source["recent_events"].append(
+            dict(tick_no=3, actor_agent_id=c["id"], event_type="move_rejected")
+        )
+        rows = {i["id"]: i for i in self.plan()["items"]}
+        self.assertEqual(rows[a["id"]]["activity_progress"], -1)
+        self.assertEqual(rows[c["id"]]["reaction"], "行动受阻")
 
     def test_axes_and_overlap(self):
         self.assertEqual(centimeters([1, 2, 3]), [-300, 100, 200])

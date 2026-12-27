@@ -16,7 +16,35 @@ export type ActiveVoxelStageEvents = {
 export const VOXEL_BUBBLE_TTL_MS = 9000;
 export const VOXEL_MOVE_TRAIL_TTL_MS = 7000;
 
-const MAX_ACTIVE_BUBBLES = 2;
+const MAX_ACTIVE_BUBBLES = 4;
+export const PAGE_DURATION_MS = 3500;
+
+export function speechPages(text: string) {
+  const pages: string[] = [];
+  let line = "";
+  for (const char of text.replace(/\s+/g, " ")) {
+    line += char;
+    if (line.length >= 26 || (line.length >= 10 && /[。？！.!?]/.test(char))) {
+      pages.push(line.trim());
+      line = "";
+    }
+  }
+  if (line.trim()) pages.push(line.trim());
+  return pages;
+}
+
+function latestTurns({ bubbles, tick }: SceneWorld) {
+  const speakers = new Set<string>();
+  const conversations = new Set<string>();
+  return bubbles.filter(({ speakerAgentId, conversationId, tick: turnTick }) => {
+    if (tick !== undefined && turnTick !== tick) return false;
+    if (conversationId && conversations.has(conversationId)) return false;
+    if (conversationId) conversations.add(conversationId);
+    if (speakerAgentId && speakers.has(speakerAgentId)) return false;
+    if (speakerAgentId) speakers.add(speakerAgentId);
+    return true;
+  }).slice(0, MAX_ACTIVE_BUBBLES);
+}
 const MAX_ACTIVE_MOVE_TRAILS = 1;
 const MAX_SEEN_EVENT_KEYS = 2048;
 
@@ -37,9 +65,9 @@ export function useActiveVoxelStageEvents(sceneWorld: SceneWorld): ActiveVoxelSt
 
   useEffect(() => {
     const visibleCandidates = [
-      ...sceneWorld.bubbles.slice(0, MAX_ACTIVE_BUBBLES).map((bubble) => ({
+      ...latestTurns(sceneWorld).map((bubble) => ({
         key: eventKey("bubble", bubble.id),
-        ttlMs: VOXEL_BUBBLE_TTL_MS,
+        ttlMs: Math.max(VOXEL_BUBBLE_TTL_MS, speechPages(bubble.text).length * PAGE_DURATION_MS),
       })),
       ...sceneWorld.moveTrails.slice(0, MAX_ACTIVE_MOVE_TRAILS).map((trail) => ({
         key: eventKey("move", trail.id),
@@ -83,14 +111,15 @@ export function useActiveVoxelStageEvents(sceneWorld: SceneWorld): ActiveVoxelSt
 
   return useMemo(
     () => ({
-      bubbles: sceneWorld.bubbles
-        .slice(0, MAX_ACTIVE_BUBBLES)
-        .filter((bubble) => activeKeys.has(eventKey("bubble", bubble.id))),
+      bubbles: latestTurns(sceneWorld).filter((bubble) =>
+        activeKeys.has(eventKey("bubble", bubble.id)) ||
+        (!sceneWorld.isRunning && bubble.tick !== undefined && bubble.tick === sceneWorld.tick)
+      ),
       moveTrails: sceneWorld.moveTrails
         .slice(0, MAX_ACTIVE_MOVE_TRAILS)
         .filter((trail) => activeKeys.has(eventKey("move", trail.id))),
     }),
-    [activeKeys, sceneWorld.bubbles, sceneWorld.moveTrails],
+    [activeKeys, sceneWorld],
   );
 }
 

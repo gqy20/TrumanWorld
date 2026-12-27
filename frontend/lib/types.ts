@@ -158,6 +158,7 @@ export type AgentActivity = {
 
 export type WorldEvent = {
   id: string;
+  visibility?: string;
   tick_no: number;
   event_type: EventType;
   importance?: number;

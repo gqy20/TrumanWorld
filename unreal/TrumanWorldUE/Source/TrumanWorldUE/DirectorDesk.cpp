@@ -1,4 +1,5 @@
 #include "DirectorDesk.h"
+#include "ResidentLabels.h"
 #include "TownDirector.h"
 #include "SandboxGameMode.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -193,6 +194,15 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
             Box(P.X - 4, P.Y - 4, 8, 8, Gold, true);
         }
     }
+    struct FAnchor
+    {
+        int32 Index;
+        FVector2D Head;
+        bool Hover;
+        bool Focus;
+        float Height;
+    };
+    TArray<FAnchor> Anchors;
     for (int32 I = 0; I < D->CastList.Num(); ++I)
     {
         auto *Actor = D->ActorAt(I);
@@ -205,16 +215,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         const float B = FMath::Clamp(float(FVector2D::Distance(Head, Feet) * .42), 14.f, 58.f);
         const bool Hover = Area(Head.X - B, Head.Y - 10, 2 * B, FMath::Max(26., Feet.Y - Head.Y + 10),
                                 EAction::Resident, I, D->CastList[I].Id);
-        const bool Current = I == D->Selected && (D->Mode == 3 || D->Mode == 4 || D->Mode == 5);
-        if (Hover || Current)
-        {
-            const float Left = FMath::Clamp(float(Head.X) - 41, 0.f, W - 82);
-            const float Top = FMath::Max(float(Head.Y) - 34, 0.f);
-            Box(Left, Top, 82, 24, Gold, true);
-            Text(Left, Top, 82, 24, DisplayName(D->CastList[I].Id), Ink, 10, true);
-        }
-        else if (Wide && D->CastList.Num() <= 12)
-            Box(Head.X - 3, Head.Y - 7, 6, 6, Mint, true);
+        Anchors.Add({I, Head, Hover, I == D->Selected, float(FVector2D::Distance(Head, Feet))});
     }
     WorldTargets = false;
     Card(18, 16, 205, 42);
@@ -260,6 +261,9 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
               : FString::Printf(TEXT("%d 位居民"), D->CastList.Num()),
          Muted, 11, true);
     Card(W - 137, 16, 119, 42);
+    static const TCHAR* LabelModes[] = {TEXT("沉浸"), TEXT("观察"), TEXT("导演")};
+    Card(W - 370, 16, 93, 42);
+    Button(W - 365, 21, 83, 32, FString(LabelModes[LabelMode]) + TEXT("  ›"), EAction::Labels, LabelMode > 0);
     Card(W - 269, 16, 124, 42);
     Button(W - 264, 21, 114, 32, TEXT("导演工作台"), EAction::Workbench, Panel == EAction::Workbench);
     Button(W - 132, 21, 109, 32, TEXT("操作指南  ?"), EAction::Help, Panel == EAction::Help);
@@ -291,7 +295,23 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         }
     }
 #include "DirectorDetails.inl"
-    if (Panel == EAction::Workbench)
+    if (Panel == EAction::Dialogue && DialoguePages.IsValidIndex(TurnPage))
+    {
+        const float L = W - 382, Top = 76;
+        Card(L, Top, 364, 328);
+        Text(L + 18, Top, 280, 46, DisplayName(DialogueId) + TEXT("   ·   公开对话"), Gold, 13);
+        Button(L + 318, Top + 7, 34, 32, TEXT("×"), EAction::Close);
+        Box(L + 6, Top + 46, 352, 224, Paper);
+        TArray<FString> Lines;
+        DialoguePages[TurnPage].ParseIntoArrayLines(Lines);
+        for (int32 I = 0; I < Lines.Num(); ++I)
+            Text(L + 19, Top + 55 + I * 25, 326, 25, Lines[I], Ink, 12);
+        Button(L + 12, Top + 280, 86, 34, TEXT("上一页"), EAction::TurnPage, false, -1);
+        Text(L + 98, Top + 280, 168, 34, FString::Printf(TEXT("%d / %d"), TurnPage + 1,
+             DialoguePages.Num()), White, 11, true);
+        Button(L + 266, Top + 280, 86, 34, TEXT("下一页"), EAction::TurnPage, false, 1);
+    }
+    else if (Panel == EAction::Workbench)
     {
 #include "DirectorWorkbench.inl"
     }
@@ -322,7 +342,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         Box(L + 5, Top + 46, 250, A - 51, Paper);
         static const TCHAR *Tips[] = {TEXT("左键    选择居民或地点"),        TEXT("右键拖动    旋转镜头"),
                                       TEXT("中键拖动    平移镜头"),          TEXT("滚轮    调整视野"),
-                                      TEXT("1–8    切换镜头     H    隐藏"), TEXT("Tab    跟随下一位居民")};
+                                      TEXT("1–8  镜头   H  电影模式"), TEXT("Tab  跟随   右上角切换标签")};
         for (int32 I = 0; I < N; ++I)
         {
             const int32 Index = I + Start;
@@ -357,6 +377,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
             Button(L + 170, Top + A - 43, 76, 32, TEXT("下一页"), EAction::Page, false, 1);
         }
     }
+#include "DirectorLabels.inl"
     return Layer;
 }
 
@@ -372,6 +393,37 @@ void UDirectorDesk::Activate(const FTarget &Target)
         CancelId.Reset();
     switch (Target.Action)
     {
+    case EAction::Labels:
+        LabelMode = (LabelMode + 1) % 3;
+        break;
+    case EAction::Dialogue:
+    {
+        const auto* Current = D->Town->PublicSpeech.FindByPredicate([&](const auto& Turn) {
+            return Turn.ActorId == Target.Id && Turn.Tick == D->Town->PublicTick;
+        });
+        if (!Current)
+            break;
+        DialoguePages.Reset();
+        DialogueId = Target.Id;
+        TurnPage = 0;
+        for (const auto& Speech : D->Town->PublicSpeech)
+        {
+            if (Current->ConversationId.IsEmpty() ? &Speech != Current
+                                                  : Speech.ConversationId != Current->ConversationId)
+                continue;
+            const auto* Actor = D->Town->PublicResidents.Find(Speech.ActorId);
+            const FString Title = FString::Printf(TEXT("第 %d 步   %s"), Speech.Tick,
+                Actor ? *Actor->Name : TEXT("居民"));
+            for (const auto& Body : ResidentLabels::Pages(Speech.Message, 18, 7))
+                DialoguePages.Add(Title + TEXT("\n") + Body);
+        }
+        if (!DialoguePages.IsEmpty())
+            Panel = EAction::Dialogue;
+        break;
+    }
+    case EAction::TurnPage:
+        TurnPage = FMath::Clamp(TurnPage + Target.Index, 0, DialoguePages.Num() - 1);
+        break;
     case EAction::Lens:
         D->SelectMode(Target.Index);
         break;
