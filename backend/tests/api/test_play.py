@@ -494,7 +494,8 @@ async def test_closure_feedback_rolls_back_and_never_exposes_director_payload(
     assert "never-return-memory-content" not in str(await view())
 
 
-async def test_walk_talk_and_return(client, protected, db_session, caplog):
+async def test_walk_talk_and_return(client, protected, db_session, caplog, monkeypatch):
+    from app.sim import play as play_sim
     from app.store.models import Agent, Memory, Relationship
 
     path = await create(client)
@@ -532,6 +533,8 @@ async def test_walk_talk_and_return(client, protected, db_session, caplog):
     await walk(player, 30, 409)
     await walk(player, 1, 409, tick=1)
     await walk(player, 1.6)
+    now = play_sim.time()
+    monkeypatch.setattr(play_sim, "time", lambda: now)
     await walk(resident, -1.6)
     assert peer not in (await view(player))["nearby_ids"]
     text = "你好，private-marker"
@@ -549,6 +552,9 @@ async def test_walk_talk_and_return(client, protected, db_session, caplog):
     assert next(
         a["position_meters"] for a in (await view(resident))["agents"] if a["id"] == peer
     ) == [x - 1.6, y, z]
+    # Reacquiring control must not reset the resident's walking speed limit.
+    await walk(resident, 0, 409)
+    now += 0.3
     await walk(resident, 0)
     assert (await talk()).status_code == 200
     assert (await view(player))["pending"]
