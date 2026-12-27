@@ -9,6 +9,7 @@ from app.sim.play import close_enough, map_points
 from app.store.models import Agent, Relationship, Location
 from app.store.repositories import RelationshipRepository
 
+DISCLOSURE_TRUST = 0.3
 ITEMS = {"take", "gift", "brew", "sit", "use"}
 
 
@@ -67,8 +68,15 @@ def note(state, a, b, value):
 async def contact(session, run, a, b, delta):
     repo = RelationshipRepository(session)
     for one, other in ((a, b), (b, a)):
+        # A first positive exchange must not revoke a stranger's permission to testify.
+        new_pair = delta > 0 and await repo.get_pair(run.id, one, other) is None
         await repo.upsert_interaction(
-            run.id, one, other, familiarity_delta=0.03, trust_delta=delta, affinity_delta=delta
+            run.id,
+            one,
+            other,
+            familiarity_delta=0.03,
+            trust_delta=delta + (DISCLOSURE_TRUST if new_pair else 0),
+            affinity_delta=delta,
         )
 
 

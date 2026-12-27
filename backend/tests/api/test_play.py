@@ -698,7 +698,7 @@ async def scene_at_cafe(client, db_session):
     people = list(await db_session.scalars(select(Agent).where(Agent.run_id == key)))
     for person in people:
         person.current_location_id = cafe
-    peer = next(p.id for p in people if p.id != actor)
+    peer = min(p.id for p in people if p.id != actor)
     await db_session.commit()
 
     async def view(token=player):
@@ -709,7 +709,7 @@ async def scene_at_cafe(client, db_session):
             body = dict(action=action, tick=(await view(token))["tick"])
             if text:
                 body["text"] = text
-            if action in ("gift", "talk"):
+            if action in ("gift", "talk", "ask"):
                 body["agent_id"] = peer
             (await client.post(path + "/play/actions", headers=token, json=body)).raise_for_status()
         await SimulationService(db_session).run_tick(key, [])
@@ -799,3 +799,48 @@ async def test_confirmed_visit_and_outage_fork(client, protected, db_session):
         (await client.get(fork_path + "/play/view", headers=player)).raise_for_status().json()
     )
     assert "改约" in other_view["history"][-1]["reply"]
+
+
+async def test_first_greeting_preserves_testimony_but_not_distrusted_pairs(
+    client, db_session, protected
+):
+    from sqlalchemy import delete
+    from app.store.models import Relationship
+
+    path, actor, peer, view, step = await scene_at_cafe(client, db_session)
+    await db_session.execute(delete(Relationship).where(Relationship.other_agent_id == actor))
+    await db_session.commit()
+    director, _ = await grant(client, path, "director")
+    loc = next(p["location_id"] for p in (await view())["agents"] if p["id"] == actor)
+    (
+        await client.post(
+            path + "/play/interventions",
+            headers=director,
+            json=dict(event_type="power_outage", location_id=loc, duration_ticks=12),
+        )
+    ).raise_for_status()
+    first = await step()
+    who = first["history"][0]["agent_id"]
+    assert who == peer
+    row = await db_session.scalar(
+        select(Relationship).where(
+            Relationship.agent_id == who, Relationship.other_agent_id == actor
+        )
+    )
+    assert row.trust >= 0.3
+    await step("investigate")
+    assert "转述" in (await step("ask"))["feedback"]
+    row = await db_session.scalar(
+        select(Relationship).where(
+            Relationship.agent_id == peer, Relationship.other_agent_id == actor
+        )
+    )
+    if not row:
+        row = Relationship(
+            id="low", run_id=path.split("/")[-1], agent_id=peer, other_agent_id=actor
+        )
+        db_session.add(row)
+    row.trust = 0.1
+    await db_session.commit()
+    await step("talk", "你好")
+    assert "不愿" in (await step("ask"))["feedback"]

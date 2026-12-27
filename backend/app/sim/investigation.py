@@ -324,7 +324,11 @@ async def record_inquiries(session, run, controls, new_tick):
             reply = await social.item(session, run, state, actor, peer, loc, kind, new_tick)
         elif kind == "talk" and target.activity:
             code, reply = "busy", "我正忙着，稍后再聊吧。"
-        elif relation and relation.trust < 0.3 and (kind != "talk" or subject == "incident"):
+        elif (
+            relation
+            and relation.trust < social.DISCLOSURE_TRUST
+            and (kind != "talk" or subject == "incident")
+        ):
             code = "withheld"
         elif kind == "ask" and action.get("clue_id"):
             code, source, reply = await follow_up(session, run, actor, peer, loc, action["clue_id"])
@@ -386,11 +390,9 @@ async def record_inquiries(session, run, controls, new_tick):
                         + "，现在现场没有发现异常。"
                     )
         if code in ("chat", "shared"):
-            for a, b in ((actor, peer), (peer, actor)):
+            for a in (actor, peer):
                 satisfy(await session.get(Agent, a), "belonging", 0.1)
-                await repo.upsert_interaction(
-                    run.id, a, b, familiarity_delta=0.03, trust_delta=0.01, affinity_delta=0.01
-                )
+            await social.contact(session, run, actor, peer, 0.01)
         if peer and not reply:
             reply = describe(code, True)
         remember(session, run, actor, new_tick, loc, code, peer, source, reply, subject)
