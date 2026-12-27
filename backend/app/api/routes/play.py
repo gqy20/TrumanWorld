@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import require_demo_admin_access
 from app.api.errors import api_error
 from app.api.routes.run_world import resolve_subject_agent_id
+from app.sim.play_social import panel, journal, save
 from app.sim.play import walk, map_points, close_enough, point, profile
 from app.infra.read_cache import invalidate_world_reads
 from app.sim.context import get_run_world_time
@@ -63,7 +64,21 @@ class Grant(Request):
 
 class Action(Request):
     tick: int = Field(ge=0)
-    action: Literal["move", "work", "rest", "investigate", "ask", "talk", "share", "buy"]
+    action: Literal[
+        "move",
+        "work",
+        "rest",
+        "investigate",
+        "ask",
+        "talk",
+        "share",
+        "buy",
+        "gift",
+        "take",
+        "use",
+        "sit",
+        "brew",
+    ]
     text: str | None = Field(None, min_length=1, max_length=240)
     clue_id: str | None = Field(None, min_length=1, max_length=64)
     agent_id: str | None = Field(None, min_length=1, max_length=64)
@@ -71,7 +86,7 @@ class Action(Request):
 
     @model_validator(mode="after")
     def target(self):
-        if (self.action in {"ask", "talk", "share"}) != (self.agent_id is not None):
+        if (self.action in {"ask", "talk", "share", "gift"}) != (self.agent_id is not None):
             raise ValueError("Invalid agent target")
         if (self.action == "talk") != (self.text is not None) or (
             self.text and not self.text.strip()
@@ -195,6 +210,9 @@ async def view(session: Session, lease: Lease):
         profile=await profile(session, run, own) if own else None,
         reply=reply,
         nearby_ids=[p["id"] for p in agents if own and p["id"] != own.id],
+        **await panel(
+            session, run, lease.agent_id, [p["id"] for p in agents if own and p["id"] != own.id]
+        ),
         can_investigate=bool(own and close_enough(own, coords)),
         locations=[
             dict(id=p.id, name=p.name, x=p.x, y=p.y, position_meters=coords[p.id]) for p in places
@@ -270,12 +288,18 @@ async def submit(body: Action, session: Session, lease: Lease):
             session, lease.run_id, lease.agent_id, body.clue_id
         ):
             raise error("CLUE_NOT_FOUND", 404)
+    if body.text:
+        run = await session.get(SimulationRun, lease.run_id)
+        state = journal(run)
+        draft = token_urlsafe(12)
+        state.setdefault("drafts", {})[lease.agent_id] = dict(id=draft, text=body.text.strip())
+        save(run, state)
     lease.queued_tick = current
     lease.action = dict(
         action_type=body.action,
         target_location_id=body.location_id,
         target_agent_id=body.agent_id,
-        **(await dialogue_action(body.text) if body.text else {}),
+        **(dict(await dialogue_action(body.text), draft=draft) if body.text else {}),
         **({"clue_id": body.clue_id} if body.clue_id else {}),
     )
     await session.commit()

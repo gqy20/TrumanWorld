@@ -95,6 +95,9 @@ async def test_scoped_view_exclusive_takeover_and_director(client, protected, ex
             "profile",
             "reply",
             "nearby_ids",
+            "history",
+            "relations",
+            "inventory",
             "can_investigate",
         }
         assert all(
@@ -682,3 +685,60 @@ def test_apartment_walk_reaches_street_but_stays_on_island(monkeypatch):
         monkeypatch.setattr(play, "time", lambda t=step: t + 100)
         assert bool(play.walk(person, coords, [-12, 0, z])) == (z <= 14.7)
     assert not play.close_enough(person, coords)
+
+
+async def scene_at_cafe(client, db_session):
+    from app.store.models import Agent
+
+    path = await create(client)
+    key = path.split("/")[-1]
+    run = await db_session.get(SimulationRun, key)
+    player, actor = await grant(client, path, "truman")
+    cafe = run.metadata_json["town_society"]["businesses"][0]["location_id"]
+    people = list(await db_session.scalars(select(Agent).where(Agent.run_id == key)))
+    for person in people:
+        person.current_location_id = cafe
+    peer = next(p.id for p in people if p.id != actor)
+    await db_session.commit()
+
+    async def view(token=player):
+        return (await client.get(path + "/play/view", headers=token)).raise_for_status().json()
+
+    async def step(action=None, text=None, token=player):
+        if action:
+            body = dict(action=action, tick=(await view(token))["tick"])
+            if text:
+                body["text"] = text
+            if action in ("gift", "talk"):
+                body["agent_id"] = peer
+            (await client.post(path + "/play/actions", headers=token, json=body)).raise_for_status()
+        await SimulationService(db_session).run_tick(key, [])
+        return await view(token)
+
+    return path, actor, peer, view, step
+
+
+async def test_group_history_and_items(client, db_session, protected, caplog):
+    path, actor, peer, view, step = await scene_at_cafe(client, db_session)
+    assert (await step())["history"][-1]["text"] == ""
+    private = "大家，你好，这是第一次见面"
+    group = await step("talk", private)
+    turns = [r for r in group["history"] if r["tick"] == group["tick"]]
+    assert len({r["agent_id"] for r in turns}) >= 2
+    assert turns[0]["text"] == private and turns[0]["agent_id"] == peer
+    again = await step("talk", "你好")
+    assert "又见面" in again["reply"]
+    assert private not in caplog.text
+    assert (await step("take"))["inventory"] == ["咖啡豆"]
+    assert (await step("take"))["inventory"] == ["咖啡豆"]
+    assert (await step("brew"))["inventory"] == ["手冲咖啡"]
+    assert not (await step("gift"))["inventory"]
+    assert "坐下" in (await step("sit"))["feedback"]
+    resident, _ = await grant(client, path, "resident", agent_id=peer)
+    assert (await view(resident))["inventory"] == ["手冲咖啡"]
+    assert "已享用" in (await step("use", token=resident))["feedback"]
+    for role in ("director", "observer"):
+        token, _ = await grant(client, path, role)
+        result = await view(token)
+        assert not any(result[k] for k in ("history", "relations", "inventory"))
+    assert private not in (await client.get(path + "/world", headers=ADMIN)).text
