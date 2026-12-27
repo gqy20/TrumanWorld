@@ -177,26 +177,32 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         Binding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, Callback);
         InputComponent->KeyBindings.Add(MoveTemp(Binding));
     };
-    int32 LensIndex = 0;
-    for (const FKey &Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four,
-                             EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight})
+    int32 PlayRole = 0;
+    FParse::Value(FCommandLine::Get(), TEXT("TWPlayRole="), PlayRole);
+    if (PlayRole == 2) Mode = 3;
+    if (PlayRole != 2 && !FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
     {
-        ++LensIndex;
-        Bind(Key, [this,LensIndex] { SelectMode(LensIndex); });
+        int32 LensIndex = 0;
+        for (const FKey &Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four,
+                                 EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight})
+        {
+            ++LensIndex;
+            Bind(Key, [this,LensIndex] { SelectMode(LensIndex); });
+        }
+        Bind(EKeys::Tab, [this] {
+            if (CastList.IsEmpty())
+                return;
+            Selected = (Selected + 1) % CastList.Num();
+            if (Desk)
+                Desk->FollowSelection(CastList[Selected].Id);
+            SelectMode(3);
+        });
+        Bind(EKeys::H, [this] {
+            HideOverlay = !HideOverlay;
+            if (Desk)
+                Desk->SetVisibility(HideOverlay ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+        });
     }
-    Bind(EKeys::Tab, [this] {
-        if (CastList.IsEmpty())
-            return;
-        Selected = (Selected + 1) % CastList.Num();
-        if (Desk)
-            Desk->FollowSelection(CastList[Selected].Id);
-        SelectMode(3);
-    });
-    Bind(EKeys::H, [this] {
-        HideOverlay = !HideOverlay;
-        if (Desk)
-            Desk->SetVisibility(HideOverlay ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-    });
     Bind(EKeys::SpaceBar, [this] {
         if (Script)
         {
@@ -871,7 +877,13 @@ void ATownDirector::Frame()
     TArray<FVector, TInlineAllocator<6>> Subjects;
     FVector Eye;
     float Fov = 55;
-    if (Lens == 1)
+    if (Lens == 1 && FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
+    {
+        Aim = {80,-1550,0};
+        Eye = {-3570,-1550,2980};
+        Fov = 84;
+    }
+    else if (Lens == 1)
     {
         Aim = {80,0,0};
         Eye = FRotator(0,Script ? 10 * FMath::Sin(Seconds*.07f) : 0,0).RotateVector({-2420,0,3550});

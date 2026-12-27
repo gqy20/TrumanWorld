@@ -42,7 +42,7 @@ def verify_reconnect(trace):
 
 async def run(
     folder, duration, check_reconnect=False, backend_root=ROOT / "backend", check_workbench=False,
-    society=None, record=None,
+    society=None, record=None, play=None,
 ):
     backend_root = backend_root.resolve()
     if not (backend_root / "app/main.py").is_file():
@@ -67,6 +67,14 @@ async def run(
         TRUMANWORLD_REDIS_URL="redis://127.0.0.1:1/0",
         TRUMANWORLD_LOG_LEVEL="WARNING",
     )
+    if play:
+        import secrets
+
+        password = secrets.token_urlsafe(32)
+        os.environ.update(
+            TRUMANWORLD_PLAY_SESSIONS_ENABLED="true",
+            TRUMANWORLD_DEMO_ADMIN_PASSWORD=password,
+        )
     from app.infra.db import async_engine
     from app.main import app
     if Path(sys.modules["app.main"].__file__).resolve() != backend_root / "app/main.py":
@@ -105,6 +113,10 @@ async def run(
                         await task
                         raise RuntimeError("Local simulation failed to start")
                     await asyncio.sleep(0.1)
+            if play:
+                os.environ.pop("TRUMANWORLD_DEMO_ADMIN_PASSWORD")
+                await asyncio.to_thread(play, api, password)
+                return
             async with httpx.AsyncClient(trust_env=False, timeout=60) as client:
                 response = await client.post(
                     f"{api}/runs",

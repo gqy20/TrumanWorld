@@ -411,6 +411,7 @@ class Live:
             if url.scheme == "https"
             else http.client.HTTPConnection
         )
+        self.world_headers = {}
         self.host = url.netloc
         self.local_world = url.hostname in {"127.0.0.1", "localhost", "::1"}
         self.run = str(uuid.UUID(run))
@@ -599,7 +600,7 @@ class Live:
         conn = self.connection(self.host, timeout=3)
         stage = "request"
         try:
-            conn.request("GET", self.path, headers={"X-Request-ID": request_id})
+            conn.request("GET", self.path, headers={"X-Request-ID": request_id, **self.world_headers})
             # Local SQLite simulation can hold a world read for part of its 7 s tick.
             if self.local_world and conn.sock is not None:
                 conn.sock.settimeout(7)

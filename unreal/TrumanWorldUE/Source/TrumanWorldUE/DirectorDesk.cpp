@@ -154,6 +154,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         Box(X, Y + 3, B, A, FLinearColor(0, 0, 0, .24f));
         Box(X, Y, B, A, Ink);
     };
+    #include "GameMenu.inl"
     int32 VX, VY;
     PC->GetViewportSize(VX, VY);
     // All markers in this paint share the same camera and constrained viewport.
@@ -429,6 +430,11 @@ void UDirectorDesk::Activate(const FTarget &Target)
     auto *D = GetOwningPlayer()->GetHUD<ATownDirector>();
     if (!D || !D->Town.IsValid())
         return;
+    if (Target.Action == EAction::Menu)
+    {
+        MenuInput(Target.Index);
+        return;
+    }
     if (Target.Action != EAction::Submit && Target.Action != EAction::Review &&
         Target.Action != EAction::Block && Target.Action != EAction::News)
         bReview = false;

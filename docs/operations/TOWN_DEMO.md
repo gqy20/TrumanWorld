@@ -2,6 +2,27 @@
 
 [镜头与人物卡](#中文导演视角) · [时间线与干预](#时间剧情与干预) · [资产重建](#从源资产重建) · [打包](#win64-便携包和冷启动验证) · [验收](#demo-整体验收) · [排障](#排查顺序)
 
+## 本地多身份游戏
+
+开发机需要 UE 5.9、已生成的小镇及 Studio 角色资产。在仓库根目录执行：
+
+```powershell
+uv run --project backend --frozen python tools/unreal/ue.py build
+uv run --project backend --frozen python tools/unreal/play.py
+```
+
+新建世界可选 6、12、30 人。继续游戏从本机存档选择世界，再选身份。进入小镇和返回菜单时会重启 UE 游戏进程，启动终端需保持打开。UE 确认首帧后开始推进。每步写入 `unreal/TrumanWorldUE/Saved/LocalWorlds/live.sqlite`，清理 Saved 前先关闭游戏并备份 LocalWorlds。
+
+| 身份 | 操作 |
+| --- | --- |
+| 观察者 | 1 全岛，2 自由镜头，Tab 切换居民，8 自动跟拍 |
+| 楚门 | 左右箭头选择地点，点击前往、休息或工作。只显示自己和同地居民，每步一次，由世界裁决 |
+| 导演 | 选择地点，提交持续三步的停业或断电。完整导演工作台仍从原入口打开 |
+
+点击“保存并返回”后，宿主暂停世界并释放身份。已排队但未执行的行动会随释放失效。异常断开时，角色租约在最后一次续期 60 秒后过期。单机宿主可重新选择身份，存档由同一个人管理。
+
+加 `--check menu` 验证四页菜单，加 `--check live` 用临时库验证 30 人世界的楚门视角。此入口使用本地规则，无需模型密钥。既有 Windows 包不含此入口。
+
 ## 已有 Windows 包
 
 完整解压后运行 `Check.cmd` 校验文件，双击 `Launch.cmd` 选择模式。仓库内的包位于 `dist/UE-Demo/Windows/`。请保留同目录下的 `scene.json`、程序和资源包。

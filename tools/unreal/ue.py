@@ -457,6 +457,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 "Development",
                 f"-Project={PROJECT}",
                 "-NoHotReloadFromIDE",
+                "-WaitMutex",
                 "-MaxParallelActions=3",
             ],
         )
@@ -738,7 +739,12 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             json.loads(path.read_text(encoding="utf-8"))
             for path in (snapshot.MAP, OUT / "models.json")
         ]
-        bridge = Live(opts.api, opts.run_id, RUN, [*assets, characters, cafe_models], event, opts.duration)
+        factory = getattr(opts, "bridge", Live)
+        bridge = factory(opts.api, opts.run_id, RUN, [*assets, characters, cafe_models], event, opts.duration)
+        if getattr(opts, "role", None):
+            args.extend(["-TWDirector", f"-TWPlayRole={opts.role}", "-ModelContextProtocolPort=18036"])
+            if opts.duration:
+                args.append("-TWActionCheck")
         bridge.connect()
         args.extend(
             [
@@ -921,6 +927,13 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={ResidentBubbleMotion}")
         markers.append("Result={Success} Name={StoryCamera}")
         markers.append("Result={Success} Name={TownAtmosphere}")
+    if name == "snapshot" and getattr(opts, "menu", False):
+        args.extend(["-TWDirector", "-TWMenu", "-ModelContextProtocolPort=18036", "-TWHour=16", f"-TWEvidence={RUN.name}"])
+        markers.append("TW_DESK_READY")
+        if opts.check:
+            args.extend(["-TWMenuCheck", "-RenderOffscreen"])
+            markers.append("TW_MENU_OK")
+        return execute(name, args, markers, timeout=300 if opts.check else None, context=context)
     if name == "snapshot" and getattr(opts, "director_check", False):
         args.extend(["-TWDirector", "-TWDeskCheck", "-RenderOffscreen", f"-TWEvidence={RUN.name}"])
         markers.extend(["TW_DESK_READY", "TW_DESK_CHECK_OK"])

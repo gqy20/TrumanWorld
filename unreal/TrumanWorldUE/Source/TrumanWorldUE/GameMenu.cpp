@@ -1,0 +1,78 @@
+#include "DirectorDesk.h"
+#include "SandboxGameMode.h"
+#include "TownDirector.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/FileHelper.h"
+#include "UnrealClient.h"
+#include "Engine/World.h"
+
+void UDirectorDesk::MenuInput(int32 Index)
+{
+    auto* D = GetOwningPlayer()->GetHUD<ATownDirector>();
+    if (!D || !D->Town.IsValid()) return;
+    const FString Dir = ASandboxGameMode::EvidenceDir();
+    if (Dir.IsEmpty()) return;
+    MenuMessage.Reset();
+    auto Write = [&](const FString& Name, const FString& Value) {
+        const FString Path = Dir / Name;
+        if (!FFileHelper::SaveStringToFile(Value, *(Path+TEXT(".tmp")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
+            !IFileManager::Get().Move(*Path, *(Path+TEXT(".tmp")), true))
+        {
+            MenuMessage = TEXT("写入失败，请检查磁盘空间");
+            return false;
+        }
+        return true;
+    };
+    if (Index == 3 || (Index == 60 && Write(TEXT("return.txt"),TEXT("menu"))))
+        FGenericPlatformMisc::RequestExit(false);
+    else if (Index == 1 || Index == 2)
+    {
+        MenuPage = Index == 1 ? 2 : 4;
+        Slot = Index == 1 ? -1 : 0;
+    }
+    else if (Index == 4) MenuPage = MenuPage==3 ? (Slot<0 ? 2 : 4) : 1;
+    else if (Index == 5)
+    {
+        if (MenuPage!=3) { MenuPage=3; Role=1; }
+        else if (Write(TEXT("choice.txt"),FString::Printf(TEXT("%d %d %d"),Slot,Population,Role)))
+            FGenericPlatformMisc::RequestExit(false);
+    }
+    else if (Index==6 || Index==12 || Index==30) Population=Index;
+    else if (Index>=41 && Index<=43) Role=Index-40;
+    else if (Index>=50 && Index<=52) Slot=Slot/3*3+Index-50;
+    else if (Index==53 || Index==54) Slot=Slot/3*3+(Index==53 ? -3 : 3);
+    else if (Index>=61 && Index<=65)
+    {
+        TArray<FString> Keys;
+        D->Town->PublicPlaces.GetKeys(Keys);
+        Keys.Sort();
+        if (!Keys.Num()) return;
+        if (Index<=62)
+        {
+            const int32 Current = Keys.IndexOfByKey(SelectedId);
+            SelectedId = Keys[(Keys.Num()+Current+(Index==61 ? -1 : 1))%Keys.Num()];
+        }
+        else if (Role==3 && Index==65) D->SelectMode(1);
+        else if ((Role==3 || Index==63) && !Keys.Contains(SelectedId)) MenuMessage=TEXT("请先选择地点");
+        else if (D->Town->bLiveStale || IFileManager::Get().FileExists(*(Dir / TEXT("action.txt"))))
+            MenuMessage=TEXT("等待世界同步");
+        else if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),D->Town->LiveTick,Index,*SelectedId)))
+            MenuMessage=TEXT("正在提交…");
+    }
+}
+
+void UDirectorDesk::CheckMenu()
+{
+    if (FScreenshotRequest::IsScreenshotRequested() || GetWorld()->GetTimeSeconds()<5.f) return;
+    const TCHAR* Names[] = {TEXT("Title"), TEXT("Population"), TEXT("Roles"), TEXT("Continue")};
+    if (CheckStage==1) {MenuInput(1); MenuInput(30);}
+    if (CheckStage==2) {MenuInput(5); MenuInput(42);}
+    if (CheckStage==3) {MenuInput(4); MenuInput(4); MenuInput(2);}
+    if (CheckStage==4)
+    {
+        UE_LOG(LogTemp, Display, TEXT("TW_MENU_OK"));
+        FGenericPlatformMisc::RequestExit(false);
+        return;
+    }
+    FScreenshotRequest::RequestScreenshot(ASandboxGameMode::EvidenceDir() / (FString(Names[CheckStage++])+TEXT(".png")), true, false);
+}

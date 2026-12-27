@@ -10,7 +10,13 @@ class UDirectorDesk : public UUserWidget
 {
     GENERATED_BODY()
 
-    enum class EAction { Block, Lens, People, Places, Resident, Room, Close, News, Help, Page,
+    int32 MenuPage = 0, Population = 6, Slot = -1, Role = 0;
+    FString MenuMessage;
+    TArray<FString> Saves;
+    bool MenuCheck = false;
+    void MenuInput(int32 Index);
+    void CheckMenu();
+    enum class EAction { Menu, Block, Lens, People, Places, Resident, Room, Close, News, Help, Page,
                          Labels, Dialogue, TurnPage, Society, SocietyTab, SocietyPage, LotView,
                          Workbench, Destination, Intervention, Duration, Review, Submit,
                          Timeline, TimelineFilter, TimelinePage, Clock, Speed, History, HistoryPage, Cancel, ConfirmCancel };

@@ -13,6 +13,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogDirectorDesk, Log, All);
 void UDirectorDesk::NativeConstruct()
 {
     Super::NativeConstruct();
+    if (FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
+    {
+        MenuPage = 1;
+        FFileHelper::LoadFileToStringArray(Saves, *(ASandboxGameMode::EvidenceDir() / TEXT("slots.txt")));
+        MenuCheck = FParse::Param(FCommandLine::Get(), TEXT("TWMenuCheck"));
+        if (MenuCheck)
+            GetWorld()->GetTimerManager().SetTimer(DeskTimer, this, &UDirectorDesk::CheckMenu, 1.5f, true);
+        return;
+    }
+    FParse::Value(FCommandLine::Get(), TEXT("TWPlayRole="), Role);
     FParse::Value(FCommandLine::Get(), TEXT("TWLabelMode="), LabelMode);
     LabelMode = FMath::Clamp(LabelMode, 0, 2);
     int32 Tab;
@@ -161,6 +171,19 @@ void UDirectorDesk::ReadHistory(const FString &Folder)
 
 void UDirectorDesk::PollDesk()
 {
+    if (Role)
+    {
+        if (!CheckStage && Role==2 && FParse::Param(FCommandLine::Get(),TEXT("TWActionCheck")))
+        {
+            MenuInput(62);
+            MenuInput(64);
+            CheckStage=1;
+        }
+        const FString File = ASandboxGameMode::EvidenceDir() / TEXT("receipt.txt");
+        if (IFileManager::Get().FileExists(*File) && FFileHelper::LoadFileToString(MenuMessage, *File))
+            IFileManager::Get().Delete(*File);
+        return;
+    }
     const FString Folder = ASandboxGameMode::EvidenceDir();
     if (Folder.IsEmpty())
         return;
