@@ -68,7 +68,7 @@ def public_event(event, agents, locations) -> WorldEventResponse:
         "state",
     }
     if row.event_type == "speech":
-        fields.add("message")
+        fields.update(("message", "outing_id"))
     payload = {
         key: value for key, value in row.payload.items() if key in fields and isinstance(value, str)
     }

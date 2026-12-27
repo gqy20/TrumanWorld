@@ -12,7 +12,9 @@ from scripts.social_week import offline_settings, start_town
 from scripts.social_matrix import database
 
 
-async def prepare(engine):
+async def prepare(engine, autonomous):
+    from app.sim.growth import latest_growth
+    from app.sim.social import outing
     from app.experiments.checkpoint import capture
     from app.sim.action_resolver import ActionIntent
     from app.sim.social import TOMORROW, CONFIRM
@@ -26,15 +28,27 @@ async def prepare(engine):
             agent.current_location_id = places["home"]
         run.current_tick = 55
         await db.commit()
-        # Only the prior evening exchange is fixed. The simulation advances through sleep.
-        for a, b, message in [(*pair, TOMORROW), (*reversed(pair), CONFIRM)]:
-            await service.run_tick(
-                run.id, [ActionIntent(a, "talk", target_agent_id=b, payload={"message": message})]
-            )
-        for _ in range(3):
-            result = await service.run_tick(run.id, [])
+        key = run.id
+        if not autonomous:
+            for a, b, message in [(*pair, TOMORROW), (*reversed(pair), CONFIRM)]:
+                await service.run_tick(
+                    key, [ActionIntent(a, "talk", target_agent_id=b, payload={"message": message})]
+                )
+        for _ in range(5 if autonomous else 3):
+            result = await service.run_tick(key, None if autonomous else [])
+            db.expire_all()
         assert result.tick_no == 144
-        return await capture(engine, run.id), pair, places
+        history = await latest_growth(db, key, pair)
+        for owner, peer in zip(pair, reversed(pair), strict=True):
+            plan = outing(history.get(owner, []))
+            if (
+                not plan
+                or plan["state"] != "open"
+                or plan["related_agent_id"] != peer
+                or plan["due"] != result.world_time[:10]
+            ):
+                raise RuntimeError("No confirmed next-day outing at this checkpoint")
+        return await capture(engine, key), pair, places
 
 
 async def replay(engine, fixture, label, duration, output):
@@ -82,6 +96,7 @@ async def replay(engine, fixture, label, duration, output):
                     "world_time",
                     "world_clock",
                     "run_status",
+                    "simulation_speed",
                     "navigation",
                     "run",
                     "subject_agent_id",
@@ -118,6 +133,9 @@ async def replay(engine, fixture, label, duration, output):
         (meeting,) = turns(CAFE_MEETING if relocated else REUNION)
         assert invite.tick_no < confirmation.tick_no < initial < meeting.tick_no
         assert meeting.location_id == venue
+        linked = [invite, confirmation, *turns(CHANGE), *turns(AGREE_CHANGE), meeting]
+        assert all(e.payload.get("outing_id") == invite.id for e in linked)
+        assert not any("outing_id" in e.payload for e in events.events if e not in linked)
         assert all(
             p
             and p["state"] == "fulfilled"
@@ -162,12 +180,12 @@ async def replay(engine, fixture, label, duration, output):
                 )
 
 
-async def main(output):
+async def main(output, autonomous):
     from app.store import models  # noqa: F401
 
     engine = await database()
     try:
-        fixture = await prepare(engine)
+        fixture = await prepare(engine, autonomous)
         for label, duration in (("control", 0), ("outage", 10), ("recovery", 1)):
             await replay(engine, fixture, label, duration, output)
     finally:
@@ -178,4 +196,10 @@ if __name__ == "__main__":
     offline_settings()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
-    asyncio.run(main(parser.parse_args().output))
+    parser.add_argument(
+        "--autonomous",
+        action="store_true",
+        help="Let residents decide every evening tick including the invitation and reply",
+    )
+    args = parser.parse_args()
+    asyncio.run(main(args.output, args.autonomous))

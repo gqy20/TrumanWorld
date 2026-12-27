@@ -39,10 +39,17 @@ def _record_outing(session, e, history, locations, blocked, previous=None):
         state="open", content=msg, location_id=plaza, due=(today + timedelta(days=1)).isoformat()
     )
     if msg == CONFIRM:
-        if plaza in blocked or any(
-            old and old["state"] == "open" and old["due"] >= today.isoformat() for old in plans
+        if (
+            previous.location_id != e.location_id
+            or plaza in blocked
+            or any(
+                old and old["state"] == "open" and old["due"] >= today.isoformat() for old in plans
+            )
         ):
             return
+        # The confirmed public invitation is the only root, never a private growth ID.
+        details["outing_id"] = previous.id
+        previous.payload = {**previous.payload, "outing_id": previous.id}
     else:
         if (
             e.world_time.hour >= 12
@@ -65,8 +72,15 @@ def _record_outing(session, e, history, locations, blocked, previous=None):
             or plan["location_id"] != partner_plan["location_id"]
         ):
             return
+        root = plan.get("outing_id")
+        if root and root == partner_plan.get("outing_id"):
+            details["outing_id"] = root
         venue = plan["location_id"]
         details.update(location_id=venue, due=plan["due"])
+        if msg in ANSWERS:
+            if venue in blocked and not plan.get("adjustment") and details.get("outing_id"):
+                e.payload = {**e.payload, "outing_id": details["outing_id"]}
+            return
         if msg in (REUNION, CAFE_MEETING):
             expected = CAFE_MEETING if plan.get("adjustment") == "relocated" else REUNION
             if venue != e.location_id or msg != expected:
@@ -93,6 +107,8 @@ def _record_outing(session, e, history, locations, blocked, previous=None):
             else:
                 return
             details.update(obstacle="location_unavailable", proposal_event_id=previous.id)
+    if details.get("outing_id"):
+        e.payload = {**e.payload, "outing_id": details["outing_id"]}
     for owner, other, old in zip(pair, reversed(pair), plans, strict=True):
         session.add(
             AgentGrowth(
@@ -121,6 +137,7 @@ async def record_social_growth(session, run_id, events, locations, *, blocked=fr
         if (
             msg
             not in (
+                *ANSWERS,
                 ACCEPT,
                 DECLINE,
                 TEACH,
@@ -139,7 +156,7 @@ async def record_social_growth(session, run_id, events, locations, *, blocked=fr
         ):
             continue
         history = await latest_growth(session, run_id, [actor, peer])
-        if msg in (REUNION, CAFE_MEETING):
+        if msg in (*ANSWERS, REUNION, CAFE_MEETING):
             _record_outing(session, e, history, locations, blocked)
             continue
         old = invite_skill(history.get(peer, []))

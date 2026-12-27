@@ -1030,7 +1030,7 @@ class ActionResolver:
             "paused_movement_ids": paused_movement_ids,
         }
         # Only the scheduler can grant access to a conversation.
-        for key in ("participant_ids", "conversation_id", "conversation_role"):
+        for key in ("participant_ids", "conversation_id", "conversation_role", "outing_id"):
             event_payload.pop(key, None)
         self._append_conversation_metadata(intent.agent_id, event_payload)
 

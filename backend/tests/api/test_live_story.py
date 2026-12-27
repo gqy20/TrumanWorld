@@ -60,7 +60,7 @@ async def test_residents_generate_linked_public_turns(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_autonomous_outing_reserves_coffee_seats_then_resumes_work(client, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "tools/unreal"))
-    from live import live_actions
+    from live import live_actions, public_events
 
     response = await client.post(
         "/api/runs",
@@ -96,6 +96,7 @@ async def test_autonomous_outing_reserves_coffee_seats_then_resumes_work(client,
             {"items": items},
             data,
             {"rig": {"clips": {"idle": "idle", "walk": "walk", "drink": "drink"}}},
+            public_events(data),
         )
         row = next(r for r in items if r["id"] == subject)
         if row["interaction"] == "drink":

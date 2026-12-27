@@ -116,16 +116,21 @@ async def test_revision_requires_same_pair_and_current_obstacle(
         return event
 
     before = await latest_growth(db_session, RUN, [A, B])
-    await say(289, B, A, reply)
+    assert "outing_id" not in (await say(289, B, A, reply)).payload
     await say(290, A, B, proposal)
-    await say(291, C, A, reply)
-    await say(292, A, B, proposal, visibility="private")
+    assert "outing_id" not in (await say(291, C, A, reply)).payload
+    assert "outing_id" not in (await say(292, A, B, proposal, visibility="private")).payload
     await say(293, B, A, reply)
     await say(294, A, B, proposal)
     await say(295, B, A, reply, unavailable=set())
     assert await latest_growth(db_session, RUN, [A, B, C]) == before
-    await say(296, A, B, proposal)
+    proposed = await say(296, A, B, proposal)
     answer = await say(297, B, A, reply)
+    assert (
+        proposed.payload["outing_id"]
+        == answer.payload["outing_id"]
+        == outing(before[A])["outing_id"]
+    )
     await record_social_growth(db_session, RUN, [answer], locations, blocked=blocked)
     await db_session.commit()
     db_session.expire_all()

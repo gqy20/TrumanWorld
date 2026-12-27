@@ -1453,3 +1453,12 @@ def test_activity_wins_over_unrequested_talk_in_either_order():
         result = SimulationRunner(world).tick(intents[::-1] if reverse else intents)
         assert [a.action_type for a in result.accepted] == ["activity_started"]
         assert [(a.action_type, a.reason) for a in result.rejected] == [("talk", "target_busy")]
+
+
+def test_speech_cannot_supply_its_own_outing_link():
+    intent = ActionIntent(
+        "alice", "talk", target_agent_id="bob", payload={"message": "hello", "outing_id": "forged"}
+    )
+    result = SimulationRunner(_build_collocated_world()).tick([intent])
+    speech = next(r for r in result.accepted if r.action_type == "talk")
+    assert "outing_id" not in speech.event_payload
