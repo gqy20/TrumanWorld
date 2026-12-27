@@ -10,9 +10,10 @@ from app.protocol.simulation import build_director_event_type
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.context import get_run_world_effects
 from app.store.models import Agent, Event, Memory, SimulationRun, Location
+from app.sim import play_social as social
 from app.sim.play import map_points, close_enough
 
-ACTIONS = {"investigate", "ask", "talk", "share", "buy"}
+ACTIONS = {"investigate", "ask", "talk", "share", "buy"} | social.ITEMS
 FACTS = {
     "power_outage": ("power_outages", "现场停电", "灯光熄灭，设备没有供电。"),
     "shutdown": ("location_shutdowns", "地点封闭", "入口已经关闭，暂时无法通行。"),
@@ -243,7 +244,7 @@ async def chat(session, run, peer, actor, loc, subject):
         "chat": ("我在听，你能再说说吗？", "这我还不太清楚，能说具体一点吗？"),
     }[subject]
     prefix = "又见面了。" if previous and previous.metadata_json.get("topic") == subject else ""
-    return prefix + options[0]
+    return prefix + options[1 if prefix else 0]
 
 
 async def follow_up(session, run, actor, peer, loc, clue_id):
@@ -291,7 +292,11 @@ async def follow_up(session, run, actor, peer, loc, clue_id):
 
 async def record_inquiries(session, run, controls, new_tick):
     repo = RelationshipRepository(session)
+    state = social.journal(run)
     for actor, action in controls.items():
+        if not action:
+            await social.greet(session, run, state, actor, controls, new_tick)
+            continue
         if not action or action["action_type"] not in ACTIONS:
             continue
         kind = action["action_type"]
@@ -301,10 +306,21 @@ async def record_inquiries(session, run, controls, new_tick):
             action["counter"] = loc
             continue
         subject = action.get("topic")
+        text = ""
+        if kind == "talk":
+            draft = state.get("drafts", {}).pop(actor, {})
+            if draft.get("id") == action.get("draft"):
+                text = draft.get("text", "")
+        target = await session.get(Agent, peer) if peer and loc else None
         relation = await repo.get_pair(run.id, peer, actor) if loc and peer else None
         code, source, reply = "away", None, ""
         if not loc:
             peer = None
+        elif kind in social.ITEMS:
+            code = "item"
+            reply = await social.item(session, run, state, actor, peer, loc, kind, new_tick)
+        elif kind == "talk" and target.activity:
+            code, reply = "busy", "我正忙着，稍后再聊吧。"
         elif relation and relation.trust < 0.3 and (kind != "talk" or subject == "incident"):
             code = "withheld"
         elif kind == "ask" and action.get("clue_id"):
@@ -370,6 +386,22 @@ async def record_inquiries(session, run, controls, new_tick):
         if peer and not reply:
             reply = describe(code, True)
         remember(session, run, actor, new_tick, loc, code, peer, source, reply, subject)
+        if target and kind in {"talk", "ask", "gift", "share"}:
+            social.line(state, new_tick, actor, target, text, reply)
+            if kind == "talk" and code == "chat" and text.startswith(("大家，", "大家,")):
+                others = [
+                    p
+                    for p in await social.neighbors(session, run, actor)
+                    if p.id != peer and p.id not in controls
+                ]
+                for person in others[:3]:
+                    answer = await chat(session, run, person.id, actor, loc, subject)
+                    social.line(state, new_tick, actor, person, "", answer)
+                    remember(
+                        session, run, person.id, new_tick, loc, "listened", actor, subject=subject
+                    )
+                    await social.contact(session, run, actor, person.id, 0.01)
+    social.save(run, state)
     await session.flush()
 
 
