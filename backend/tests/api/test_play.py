@@ -699,7 +699,7 @@ async def test_dialogue_provider_is_opt_in_and_private(monkeypatch, caplog):
     assert text not in caplog.text
 
 
-def test_apartment_walk_reaches_street_but_stays_on_island(monkeypatch):
+async def test_apartment_walk_reaches_street_but_stays_on_island(monkeypatch):
     from types import SimpleNamespace
     from app.sim import play
 
@@ -799,7 +799,13 @@ async def test_confirmed_visit_and_outage_fork(client, protected, db_session):
     assert "约好了" in (await step("talk", "确认"))["reply"]
     run = await db_session.get(SimulationRun, key)
     visit = run.metadata_json["play"]["visits"][0]
-    run.current_tick = visit["due"] - 2
+    from app.store.models import Agent, Location
+
+    person = await db_session.get(Agent, peer)
+    person.current_location_id = await db_session.scalar(
+        select(Location.id).where(Location.run_id == key, Location.location_type == "plaza")
+    )
+    run.current_tick = visit["due"] - 5
     await db_session.commit()
     engine = db_session.bind
     branch = await fork(engine, await capture(engine, key), label="power")
@@ -812,17 +818,25 @@ async def test_confirmed_visit_and_outage_fork(client, protected, db_session):
         await client.post(
             fork_path + "/play/interventions",
             headers=director,
-            json=dict(event_type="power_outage", location_id=cafe, duration_ticks=4),
+            json=dict(event_type="power_outage", location_id=cafe, duration_ticks=10),
         )
     ).raise_for_status()
-    for _ in range(2):
+    for _ in range(5):
         await step()
         await SimulationService(db_session).run_tick(branch.run_id, [])
     assert "如约" in (await view())["history"][-1]["reply"]
+    assert person.current_location_id == visit["location"]
     other_view = (
         (await client.get(fork_path + "/play/view", headers=player)).raise_for_status().json()
     )
     assert "改约" in other_view["history"][-1]["reply"]
+    other = await db_session.get(SimulationRun, branch.run_id, populate_existing=True)
+    other.current_tick = other.metadata_json["play"]["visits"][0]["due"] - 4
+    await db_session.commit()
+    for _ in range(4):
+        await SimulationService(db_session).run_tick(branch.run_id, [])
+    after = (await client.get(fork_path + "/play/view", headers=player)).raise_for_status().json()
+    assert "如约" in after["history"][-1]["reply"]
 
 
 async def test_first_greeting_preserves_testimony_but_not_distrusted_pairs(
@@ -868,3 +882,27 @@ async def test_first_greeting_preserves_testimony_but_not_distrusted_pairs(
     await db_session.commit()
     await step("talk", "你好")
     assert "不愿" in (await step("ask"))["feedback"]
+
+
+async def test_price_feedback_and_cancelled_loan(client, db_session, protected):
+    from app.store.models import LedgerEntry
+
+    path, actor, peer, view, step = await scene_at_cafe(client, db_session)
+    key = path.split("/")[-1]
+    run = await db_session.get(SimulationRun, key)
+    town = run.metadata_json["town_society"]
+    shop = town["businesses"][0]
+    staff = next(j["to_id"] for j in town["contracts"] if j["from_id"] == shop["id"])
+    await step("talk", "借我5.50元")
+    assert "写清" in (await step("talk", "借我-1元"))["reply"]
+    assert "没有待确认" in (await step("talk", "确认借款"))["reply"]
+    assert not await db_session.scalar(
+        select(LedgerEntry.id).where(
+            LedgerEntry.reason == "loan_principal", LedgerEntry.to_account == "agent:" + actor
+        )
+    )
+    await step("talk", "咖啡太贵了")
+    worker, _ = await grant(client, path, "resident", agent_id=staff)
+    await step("work", token=worker)
+    await db_session.refresh(run)
+    assert run.metadata_json["town_society"]["businesses"][0]["price"] == 140

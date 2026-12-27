@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from app.sim.context import get_run_world_time
 from app.sim.play import close_enough, map_points
 from app.store.models import Agent, Relationship, Location
 from app.store.repositories import RelationshipRepository
@@ -114,7 +115,7 @@ async def item(session, run, state, actor, peer, loc, kind, tick):
         obj = {"cafe": "咖啡豆", "plaza": "苹果", "mall": "苹果"}.get(place.location_type)
         if not obj:
             return "这里没有可拿取的物品。"
-        day = (tick * run.tick_minutes) // 1440
+        day = get_run_world_time(run).date().isoformat()
         supply = state.setdefault("supply", {})
         if len(bag) >= 8 or supply.get(loc) == day:
             return "背包已满或今日的免费样品已领完。"

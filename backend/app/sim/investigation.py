@@ -174,11 +174,17 @@ async def dialogue_action(text):
         from langsmith import tracing_context
         from app.cognition.langgraph.model_factory import build_langgraph_chat_model
 
-        # Player input stays out of the persisted queue, simulation history and traces.
+        # Only explicit, opted-in input goes to the provider. Never trace the conversation.
         with tracing_context(enabled=False):
             model = build_langgraph_chat_model(settings)
             if model is None:
                 return action
+            options = {}
+            if (
+                settings.llm_provider == "anthropic"
+                and settings.llm_model == "deepseek/deepseek-v4.1-flash"
+            ):
+                options["thinking"] = {"type": "disabled"}
             result = await asyncio.wait_for(
                 model.ainvoke(
                     [
@@ -190,8 +196,9 @@ async def dialogue_action(text):
                     ],
                     max_tokens=120,
                     config={"callbacks": []},
+                    **options,
                 ),
-                timeout=4,
+                timeout=12,
             )
             reply = result.content
             if (
