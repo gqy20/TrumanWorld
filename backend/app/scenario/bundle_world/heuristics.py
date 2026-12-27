@@ -70,6 +70,30 @@ def _continue_day(world: RuntimeWorldContext, nearby: str | None) -> RuntimeDeci
             return RuntimeDecision(action_type="move", target_location_id=workplace)
     if not workplace or goal not in ("work", "commute") or workplace in blocked:
         return None
+    offer = world.get("cafe_offer")
+    if where == workplace and offer and not conversation:
+        # Keep an hour of living expenses before choosing a morning coffee break.
+        if (
+            place == "office"
+            and world.get("hour") == 10
+            and world.get("minute", 0) < 15
+            and offer["stock"] > 0
+            and offer["cash"] >= offer["price"] + 60
+            and "drink_coffee" not in world.get("recent_activity_completions", [])
+            and offer["location_id"] not in blocked
+            and any(
+                activity["activity_type"] == "drink_coffee"
+                and offer["location_id"] in activity["target_location_ids"]
+                for activity in world.get("available_activities", [])
+            )
+        ):
+            return RuntimeDecision(
+                action_type="start_activity",
+                target_location_id=offer["location_id"],
+                payload={"activity_type": "drink_coffee"},
+            )
+        if place == "cafe" or offer["cash"] < offer["price"] + 60:
+            return RuntimeDecision(action_type="work")
     if where == workplace and not nearby:
         return RuntimeDecision(action_type="work")
     if place == "cafe" and where != workplace and memories:

@@ -1,0 +1,148 @@
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+
+from app.scenario.bundle_world.heuristics import _continue_day
+from app.sim.economic_state_service import EconomicStateService
+from app.sim.town import TownTick, seed_town
+from app.sim.town_business import advance, purchase_error
+from app.sim.world import AgentState, WorldState
+from app.store.models import Event, LedgerEntry
+
+
+@pytest_asyncio.fixture
+async def town(db_session):
+    await db_session.begin()
+    agents = {
+        name: AgentState(id=name, name=name, location_id=place, workplace_id=place, status={})
+        for name, place in (("barista", "cafe"), ("customer", "office"))
+    }
+    run = SimpleNamespace(id="run", scenario_type="narrative_world", metadata_json={})
+    seed_town(
+        run, list(agents.values()), [SimpleNamespace(location_type="cafe", id="cafe", name="Cafe")]
+    )
+    state = run.metadata_json["town_society"]
+    world = WorldState(
+        current_time=datetime(2026, 1, 1, 10),
+        current_tick=1,
+        agents=agents,
+        locations={},
+        town_business=state["businesses"][0],
+        economic_balances={"customer": 10000},
+    )
+    return TownTick(db_session, run, 1, [], [], world, state)
+
+
+def event(ctx, kind, owner="customer", activity="order"):
+    ctx.events.append(
+        Event(
+            run_id=ctx.run.id,
+            tick_no=ctx.tick,
+            event_type=kind,
+            actor_agent_id=owner,
+            location_id=ctx.world.agents[owner].location_id,
+            payload={
+                "activity_id": activity,
+                "activity_type": "drink_coffee",
+                "target_entity_id": "cafe",
+            },
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_order_holds_quote_until_delivery_and_refunds_interruption(town):
+    service = EconomicStateService(town.session)
+    buyer = await service.ensure_economic_state(town.world, "customer", 1, town.run.id)
+    event(town, "activity_started")
+    await advance(town)
+    assert buyer.cash_cents == 9850 and town.business["sales"] == 0
+    town.tick += 1
+    event(town, "activity_interrupted")
+    await advance(town)
+    assert buyer.cash_cents == 10000 and town.business["stock"] == 12
+    town.tick += 1
+    event(town, "activity_started", activity="second")
+    await advance(town)
+    town.business["price"] = 180
+    town.tick += 1
+    event(town, "activity_completed", owner="barista", activity="second")
+    event(town, "activity_completed", activity="second")
+    event(town, "activity_completed", activity="second")
+    await advance(town)
+    await advance(town)
+    assert buyer.cash_cents == 9850 and town.business["balance"] == 8650
+    assert town.business["stock"] == 11 and town.business["sales"] == 150
+    sales = (
+        await town.session.scalars(select(LedgerEntry).where(LedgerEntry.reason == "cafe_purchase"))
+    ).all()
+    assert [(row.amount_cents, row.ref_id) for row in sales] == [(150, "customer")]
+
+
+@pytest.mark.asyncio
+async def test_actual_work_pays_once_and_restocks_from_shop_cash(town):
+    shop = town.business
+    shop.update(stock=4, price=180)
+    event(town, "work", "barista")
+    event(town, "work", "barista")
+    event(town, "work")
+    await advance(town)
+    service = EconomicStateService(town.session)
+    for owner in ("barista", "customer"):
+        state = await service.process_work_income(town.world, owner, town.tick, town.run.id)
+        assert state.cash_cents == 10030
+    assert shop["wages"] == 30 and shop["stock"] == 12 and shop["price"] == 150
+    assert shop["costs"] == 325 and shop["balance"] == 8500 - 30 - 325
+    town.world.agents["customer"].location_id = "cafe"
+    town.tick += 1
+    event(town, "work")
+    await advance(town)
+    state = await service.process_work_income(town.world, "customer", town.tick, town.run.id)
+    assert state.cash_cents == 10030 and shop["wages"] == 30
+    await town.session.rollback()
+    assert not (await town.session.scalars(select(LedgerEntry))).all()
+
+
+@pytest.mark.asyncio
+async def test_arrears_repaid_from_future_receipts(town):
+    shop = town.business
+    shop["balance"] = 10
+    event(town, "work", "barista")
+    event(town, "activity_started")
+    await advance(town)
+    assert shop["balance"] == 0 and shop["price"] == 180
+    assert town.residents["barista"]["arrears"] == shop["arrears"] == 20
+    town.tick += 1
+    event(town, "activity_completed")
+    await advance(town)
+    assert town.residents["barista"]["arrears"] == shop["arrears"] == 0
+    assert shop["balance"] == 130 and shop["wages"] == 30
+
+
+def test_spending_and_reserving_the_last_drink(town):
+    context = dict(
+        current_location_type="office",
+        current_location_id="office",
+        current_goal="work",
+        workplace_location_id="office",
+        hour=10,
+        minute=5,
+        available_activities=[dict(activity_type="drink_coffee", target_location_ids=["cafe"])],
+        cafe_offer=dict(price=150, cash=210, stock=1, location_id="cafe"),
+    )
+    assert _continue_day(context, None).action_type == "start_activity"
+    context["cafe_offer"]["price"] = 180
+    assert _continue_day(context, None).action_type == "work"
+    world = town.world
+    world.economic_balances["customer"] = 149
+    assert purchase_error(world, "customer", "drink_coffee", "cafe") == "cafe_insufficient_cash"
+    world.economic_balances["customer"] = 150
+    assert purchase_error(world, "customer", "drink_coffee", "cafe") is None
+    town.business["stock"] = 1
+    world.agents["barista"].activity = SimpleNamespace(
+        activity_type="drink_coffee", target_entity_id=None, is_active=True
+    )
+    assert purchase_error(world, "customer", "drink_coffee", "cafe") == "cafe_out_of_stock"

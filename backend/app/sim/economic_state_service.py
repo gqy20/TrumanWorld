@@ -33,6 +33,7 @@ DEFAULT_FOOD_COST = 2.0  # Cash deducted per tick for food
 
 # Integer-cent mirrors of the float defaults (ledger amounts are cents-only)
 DEFAULT_SEED_CAPITAL_CENTS = 10000
+TOWN_WAGE_PER_MINUTE = 6
 DEFAULT_WORK_INCOME_CENTS = round(DEFAULT_WORK_INCOME * 100)
 
 # Ledger account naming
@@ -202,6 +203,16 @@ class EconomicStateService:
             run_id = self._get_run_id(world)
         state = await self.ensure_economic_state(world, agent_id, tick_no, run_id)
 
+        shop = getattr(world, "town_business", None)
+        if shop:
+            worker = world.agents[agent_id]
+            if (
+                worker.location_id != worker.workplace_id
+                or worker.location_id == shop["location_id"]
+            ):
+                # The cafe pays from its own account in town_business.advance.
+                return state
+
         # Check if agent has work_ban
         if world.has_restriction(agent_id, "work_ban", scope_value="work"):
             return state
@@ -211,7 +222,9 @@ class EconomicStateService:
             tick_no=tick_no,
             from_account=SYSTEM_EXTERNAL_ACCOUNT,
             to_account=agent_account(agent_id),
-            amount_cents=DEFAULT_WORK_INCOME_CENTS,
+            amount_cents=TOWN_WAGE_PER_MINUTE * world.tick_minutes
+            if shop
+            else DEFAULT_WORK_INCOME_CENTS,
             reason=REASON_WORK_INCOME,
         )
         if settled > 0:

@@ -24,6 +24,15 @@ class EconomicPersistence:
         agents = await self.agent_repo.list_for_run(run_id)
         accepted_work_agents = _accepted_work_agent_ids(result)
 
+        costs = {}
+        if world.town_business:
+            # One cent per elapsed minute, including the overnight time skip.
+            costs = dict(
+                daily_living_cost=world.tick_minutes * result.tick_delta / 100,
+                food_cost=0,
+                housing_cost=0,
+            )
+
         for agent in agents:
             agent_id = agent.id
             tick_no = result.tick_no
@@ -38,6 +47,7 @@ class EconomicPersistence:
                 )
 
             await service.process_tick_consumption(
+                **costs,
                 world=world,
                 agent_id=agent_id,
                 tick_no=tick_no,

@@ -76,6 +76,8 @@ async def fork(engine, checkpoint: Checkpoint, *, label: str) -> Branch:
     old = parent["id"]
     new = uuid4()
     ids = {old: str(new)}
+    if parent["metadata"].get("town_society"):
+        ids[f"{old}-shop"] = f"{new}-shop"
     for table in TABLES:
         if table is RUN:
             continue
@@ -129,7 +131,7 @@ async def fork(engine, checkpoint: Checkpoint, *, label: str) -> Branch:
                     elif (
                         isinstance(value, (dict, list))
                         or key.endswith("_id")
-                        or key == "current_goal"
+                        or key in {"current_goal", "from_account", "to_account"}
                     ):
                         row[key] = translate(value, ids)
                 batch.append(row)

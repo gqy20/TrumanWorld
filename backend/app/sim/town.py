@@ -4,11 +4,12 @@ from copy import deepcopy
 from dataclasses import dataclass
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sim.economic_state_service import DEFAULT_SEED_CAPITAL_CENTS
 from app.sim.world import WorldState
-from app.store.models import Agent, Event, SimulationRun
+from app.store.models import Agent, Event, SimulationRun, LedgerEntry, AgentEconomicState
 
 
 def seed_town(run, agents, locations):
@@ -99,3 +100,30 @@ class TownTick:
         self.session.add(event)
         self.events.append(event)
         return event
+
+    async def refresh_residents(self):
+        await self.session.flush()
+        entries = await self.session.scalars(
+            select(LedgerEntry).where(
+                LedgerEntry.run_id == self.run.id, LedgerEntry.tick_no == self.tick
+            )
+        )
+        for row in entries:
+            if row.reason == "work_income":
+                self.residents[row.to_account.removeprefix("agent:")]["income"] += row.amount_cents
+            elif row.reason == "living_cost":
+                self.residents[row.from_account.removeprefix("agent:")]["spent"] += row.amount_cents
+            elif row.reason == "cafe_purchase":
+                self.residents[row.ref_id]["spent"] += row.amount_cents
+        await self.refresh_cash()
+
+    async def refresh_cash(self):
+        for row in await self.session.scalars(
+            select(AgentEconomicState).where(AgentEconomicState.run_id == self.run.id)
+        ):
+            if row.agent_id in self.residents:
+                self.residents[row.agent_id]["cash"] = row.cash_cents
+
+    async def save(self):
+        self.state["settled_tick"] = self.tick
+        self.run.metadata_json = {**self.run.metadata_json, "town_society": self.state}

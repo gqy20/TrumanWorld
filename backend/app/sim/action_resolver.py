@@ -771,6 +771,8 @@ class ActionResolver:
         governance_execution: GovernanceExecutionResult | None,
     ) -> ActionResult:
         agent = world.get_agent(intent.agent_id)
+        from app.sim.town_business import purchase_error
+
         activity_type = intent.payload.get("activity_type")
         duration_seconds = intent.payload.get("duration_seconds")
         if agent is None:
@@ -796,6 +798,10 @@ class ActionResolver:
             reason = "activity_recently_completed"
         elif world.get_activity_definition(activity_type) is None and duration_seconds is None:
             reason = "missing_activity_duration"
+        elif error := purchase_error(
+            world, agent.id, activity_type, intent.target_location_id or agent.location_id
+        ):
+            reason = error
         else:
             activity = world.start_agent_activity(
                 intent.agent_id,
@@ -1116,9 +1122,9 @@ class ActionResolver:
                 action_type="rest",
                 reason="downgraded_invalid_work_context",
                 event_payload={
+                    **intent.payload,
                     "agent_id": intent.agent_id,
                     "location_id": agent.location_id,
-                    **intent.payload,
                 },
                 rule_evaluation=rule_evaluation,
                 governance_execution=governance_execution,
@@ -1129,9 +1135,9 @@ class ActionResolver:
             action_type="work",
             reason="accepted",
             event_payload={
+                **intent.payload,
                 "agent_id": intent.agent_id,
                 "location_id": agent.location_id,
-                **intent.payload,
             },
             rule_evaluation=rule_evaluation,
             governance_execution=governance_execution,

@@ -6,7 +6,10 @@ after each simulation tick.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING
+from app.sim import town_business
+from app.sim.town import TownTick
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,6 +102,10 @@ class PersistenceManager:
         world: WorldState,
         new_tick: int,
     ) -> list[Event]:
+        run = await self.run_repo.get(run_id)
+        town = (run.metadata_json or {}).get("town_society") if run else None
+        if town and town["settled_tick"] >= new_tick:
+            return []
         # Update agent locations and sync goal with schedule
         agents = await self.agent_repo.list_for_run(run_id) if world.agents else []
         for agent in agents:
@@ -115,20 +122,28 @@ class PersistenceManager:
         await self.session.flush()
 
         # Update tick number
-        run = await self.run_repo.get(run_id)
         if run:
             await self.run_repo.set_tick(run, new_tick)
 
         # Build and persist events
         events = self.build_tick_events(run_id, result)
-        if events:
-            persisted = await self.add_tick_events(events, result)
+        if events or town:
+            persisted = await self.add_tick_events(events, result) if events else []
+            ctx = (
+                TownTick(
+                    self.session, run, new_tick, agents, list(persisted), world, deepcopy(town)
+                )
+                if town and run
+                else None
+            )
             await self.persist_tick_rule_proposals(run_id, persisted)
             await self.persist_tick_governance_records(run_id, persisted)
             await self.persist_tick_governance_cases(run_id, result, world)
             # Market settles BEFORE consumption so purchases clear against the
             # balances the resolver validated (FEATURE_ECONOMY.md §4.3).
             await self.persist_tick_market_state(run_id, result, world)
+            if ctx:
+                await town_business.advance(ctx)
             await self.persist_tick_economic_state(run_id, result, world)
             await self.persist_tick_memories(run_id, persisted)
             await self.persist_tick_relationships(run_id, persisted)
@@ -143,6 +158,10 @@ class PersistenceManager:
             await record_social_growth(
                 self.session, run_id, persisted, world.locations, blocked=blocked
             )
+            if ctx:
+                await ctx.refresh_residents()
+                await ctx.save()
+                return ctx.events
             return persisted
         return []
 

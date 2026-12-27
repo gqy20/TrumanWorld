@@ -109,6 +109,18 @@ def build_agent_world_context(
         "self_status": current_status or {},
         **world.time_context(),
     }
+    from app.sim.town_business import purchase_error
+
+    _inject_world_effects(context, world, current_location_id)
+    business = world.town_business
+    unavailable = context.get("unavailable_location_ids", [])
+    if business and agent_id and business["location_id"] not in unavailable:
+        context["cafe_offer"] = {
+            "price": business["price"],
+            "stock": business["stock"],
+            "cash": world.economic_balances.get(agent_id, 0),
+            "location_id": business["location_id"],
+        }
     mental_state_summary = derive_mental_state_summary(current_status)
     if mental_state_summary is not None:
         context["self_mental_state"] = mental_state_summary
@@ -132,8 +144,10 @@ def build_agent_world_context(
                 "target_location_ids": sorted(
                     location_id
                     for location_id in world.locations
-                    if world.validate_activity_target(activity_type, location_id, location_id)
+                    if location_id not in unavailable
+                    and world.validate_activity_target(activity_type, location_id, location_id)
                     is None
+                    and not purchase_error(world, agent_id, activity_type, location_id)
                 ),
                 "steps": [step.action for step in definition.steps],
             }
@@ -212,7 +226,6 @@ def build_agent_world_context(
 
     if world_role:
         context["world_role"] = world_role
-    _inject_world_effects(context, world, current_location_id)
     _inject_world_rules_summary(
         context,
         world,
