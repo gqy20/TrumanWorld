@@ -93,3 +93,50 @@ def test_interrupt_stops_service(tmp_path, monkeypatch):
 
     monkeypatch.setattr(dev, "command", command)
     assert dev.run(["backend"], 1, 2) == 130
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="system TCP inventory requires root on macOS")
+def test_stop_owned_listener(tmp_path):
+    # Run the real supervisor with a small local stand-in for uvicorn.
+    script = tmp_path / "scripts/dev_services.py"
+    script.parent.mkdir()
+    script.write_bytes(SCRIPT.read_bytes())
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (backend / "uvicorn.py").write_text(
+        "import socket,sys,time\n"
+        "s=socket.socket()\n"
+        "s.bind(('127.0.0.1', int(sys.argv[-1])))\n"
+        "s.listen()\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(20)\n"
+    )
+    with socket.socket() as sock, socket.socket() as other:
+        sock.bind(("127.0.0.1", 0))
+        other.bind(("127.0.0.1", 0))
+        env = dict(
+            os.environ,
+            BACKEND_PORT=str(sock.getsockname()[1]),
+            FRONTEND_PORT=str(other.getsockname()[1]),
+        )
+    with subprocess.Popen(
+        [sys.executable, str(script), "backend-dev"],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.PIPE,
+        encoding="utf8",
+    ) as proc:
+        assert proc.stdout
+        try:
+            assert any(line.strip() == "ready" for line in proc.stdout)
+            subprocess.run(
+                [sys.executable, str(script), "kill-ports", "--confirm"],
+                cwd=tmp_path,
+                env=env,
+                timeout=18,
+                check=True,
+            )
+            assert proc.wait(timeout=5) == 0
+        finally:
+            if proc.poll() is None:
+                dev.shutdown(proc)
