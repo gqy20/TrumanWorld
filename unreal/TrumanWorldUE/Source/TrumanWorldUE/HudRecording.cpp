@@ -1,5 +1,6 @@
 #include "Async/Async.h"
 #include "Engine/GameEngine.h"
+#include "Containers/Ticker.h"
 #include "FrameGrabber.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/CoreDelegates.h"
@@ -23,7 +24,11 @@ struct FHudRecording
         const FString Exe = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_FFMPEG"));
         const FString Output = Directory / TEXT("HUD.mp4");
         if (FPaths::IsRelative(Exe) || !FPaths::FileExists(Exe) || FPaths::FileExists(Output))
+        {
+            UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED reason=path encoder=%d exists=%d"),
+                FPaths::FileExists(Exe), FPaths::FileExists(Output));
             return false;
+        }
         const FIntPoint Size = View->GetSizeXY();
         if (Size.X < 2 || Size.Y < 2)
             return false;
@@ -111,15 +116,25 @@ struct FHudRecording
 
 void StartHudRecording(const FString &Directory)
 {
-    UGameEngine *Game = Cast<UGameEngine>(GEngine);
-    auto Capture = MakeShared<FHudRecording>();
-    if (Directory.IsEmpty() || !Game || !Game->SceneViewport ||
-        !Capture->Open(Directory, Game->SceneViewport.ToSharedRef()))
-    {
-        UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED reason=setup"));
-        return;
-    }
-    Capture->Tick = FCoreDelegates::OnBeginFrame.AddSP(Capture, &FHudRecording::Pump);
-    FCoreDelegates::OnEnginePreExit.AddLambda([Capture] { Capture->Finish(); });
+    // Offscreen game startup can enter StartPlay before Slate lays out its viewport.
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Directory, Attempts = 0](float) mutable {
+        UGameEngine *Game = Cast<UGameEngine>(GEngine);
+        if (!Game || !Game->SceneViewport || Game->SceneViewport->GetSizeXY().GetMin() < 2 || Attempts < 2)
+        {
+            if (++Attempts < 120)
+                return true;
+            UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED reason=viewport"));
+            return false;
+        }
+        auto Capture = MakeShared<FHudRecording>();
+        if (Directory.IsEmpty() || !Capture->Open(Directory, Game->SceneViewport.ToSharedRef()))
+        {
+            UE_LOG(LogTemp, Error, TEXT("TW_HUD_RECORD_FAILED reason=setup"));
+            return false;
+        }
+        Capture->Tick = FCoreDelegates::OnBeginFrame.AddSP(Capture, &FHudRecording::Pump);
+        FCoreDelegates::OnEnginePreExit.AddLambda([Capture] { Capture->Finish(); });
+        return false;
+    }));
 }
 #endif
