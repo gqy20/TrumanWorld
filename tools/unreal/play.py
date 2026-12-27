@@ -405,6 +405,21 @@ class PlayerBridge(Live):
             finally:
                 read.unlink(missing_ok=True)
 
+    def submit_action(self, endpoint, payload):
+        response = self.client.post(endpoint, json=payload)
+        # Only setting weather is idempotent across a tick boundary.
+        if (
+            endpoint == "environment"
+            and payload["action"] in ("clear", "cloudy", "rain")
+            and response.status_code == 409
+            and "ACTION_CONFLICT" in response.text
+        ):
+            tick = self.client.get("view").raise_for_status().json()["tick"]
+            if tick == payload["tick"] + 1:
+                self.event("play.weather_retry", tick=tick, action=payload["action"])
+                return self.client.post(endpoint, json=dict(payload, tick=tick))
+        return response
+
     def poll(self):
         if time.monotonic() >= self.renew:
             response = self.client.post("heartbeat")
@@ -438,7 +453,7 @@ class PlayerBridge(Live):
                     peer,
                     {n["id"] for n in player["notes"]},
                 )
-                response = self.client.post(endpoint, json=payload)
+                response = self.submit_action(endpoint, payload)
                 if (
                     response.status_code == 409
                     and "RUN_TICK_IN_PROGRESS" in response.text

@@ -191,6 +191,30 @@ class PlayTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 command(role, line, set(), "emma")
 
+    def test_only_weather_retries_at_next_tick(self):
+        conflict = httpx.Response(409, text="ACTION_CONFLICT")
+        bridge = Mock()
+        bridge.client.post.side_effect = [
+            conflict,
+            httpx.Response(200),
+            conflict,
+            conflict,
+        ]
+        view = bridge.client.get.return_value.raise_for_status.return_value
+        view.json.return_value = {"tick": 10}
+        submit = PlayerBridge.submit_action
+        rain = dict(tick=9, action="rain")
+        self.assertEqual(submit(bridge, "environment", rain).status_code, 200)
+        bridge.client.post.assert_called_with(
+            "environment", json=dict(tick=10, action="rain")
+        )
+        self.assertIs(
+            submit(bridge, "environment", dict(tick=9, action="restock")), conflict
+        )
+        view.json.return_value = {"tick": 11}
+        self.assertIs(submit(bridge, "environment", rain), conflict)
+        self.assertEqual(bridge.client.post.call_count, 4)
+
     def test_environment_requires_director(self):
         self.assertEqual(
             command(3, "9 262", set()), ("environment", dict(tick=9, action="rain"))
