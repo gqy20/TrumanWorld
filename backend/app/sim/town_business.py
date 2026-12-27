@@ -208,13 +208,19 @@ async def _settle(ctx, shop):
 
     if cafe:
         # A walk-in needs a staffed counter and a free seat. Prepaid orders go first.
-        waiting = shop.setdefault("waiting", [])
+        controls = ctx.world.player_controls
+        requests = {
+            k
+            for k, v in controls.items()
+            if v and v["action_type"] == "buy" and v.get("counter") == location
+        }
+        waiting = [k for k in shop.setdefault("waiting", []) if k not in controls]
         reserved = {order["owner"] for order in orders.values()}
         present = {
             a.id
             for a in ctx.world.agents.values()
             if a.location_id == location
-            and a.workplace_id != location
+            and (a.id in requests or (a.id not in controls and a.workplace_id != location))
             and not a.movement
             and not a.activity
             and a.id not in reserved
@@ -224,7 +230,11 @@ async def _settle(ctx, shop):
         open_now = workers and not cafe_closed(ctx.world, location)
         if open_now and "meal_sales" in shop:
             shop["meal_shift"] = ctx.tick
-        queue = waiting + sorted(present - set(waiting)) if open_now else waiting
+        queue = (
+            waiting + sorted(requests & present) + sorted(present - set(waiting) - requests)
+            if open_now
+            else waiting
+        )
         shop["waiting"] = []
         for owner in queue:
             if owner in waiting:
@@ -246,8 +256,10 @@ async def _settle(ctx, shop):
                     if paid != price:
                         raise RuntimeError("Incomplete counter payment")
                     record_sale(owner, price)
+                    if owner in requests:
+                        controls[owner]["paid"] = price
                     continue
-                if owner not in waiting:
+                if owner not in waiting and owner not in requests:
                     shop["waiting"].append(owner)
                     continue
             shop["lost"] += 1

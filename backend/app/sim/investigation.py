@@ -1,20 +1,28 @@
 """Local evidence only. Inspect pre-movement facts before committing this tick."""
 
+import asyncio
 from uuid import uuid4
+from app.infra.settings import get_settings
+from app.sim.mental_state import read_needs
+from app.store.repositories import RelationshipRepository
 from sqlalchemy import select
 from app.protocol.simulation import build_director_event_type
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
 from app.sim.context import get_run_world_effects
-from app.store.models import Agent, Event, Memory, Relationship, SimulationRun
+from app.store.models import Agent, Event, Memory, SimulationRun, Location
 from app.sim.play import map_points, close_enough
 
-ACTIONS = {"investigate", "ask"}
+ACTIONS = {"investigate", "ask", "talk", "share", "buy"}
 FACTS = {
     "power_outage": ("power_outages", "现场停电", "灯光熄灭，设备没有供电。"),
     "shutdown": ("location_shutdowns", "地点封闭", "入口已经关闭，暂时无法通行。"),
 }
 FEEDBACK = {
     "away": "需要双方都在现场才能问话。",
+    "shared": "已将线索告诉对方。",
+    "known": "对方已经知道这条线索。",
+    "invalid": "没有可分享的线索。",
+    "listened": "刚才和一位居民聊了几句。",
     "none": "现场没有发现异常。",
     "quiet": "对方没有发现异常。",
     "withheld": "对方不愿透露更多情况。",
@@ -72,45 +80,216 @@ def describe(code, heard):
     return FEEDBACK.get(code, "")
 
 
+def topic(text):
+    for key, words in {
+        "incident": ("停电", "电力", "异常", "灯", "封闭", "恢复", "线索", "真相", "关门"),
+        "food": ("吃", "喝", "咖啡", "饿", "餐"),
+        "job": ("工作", "职业", "上班"),
+        "place": ("哪", "这里", "地方"),
+        "greet": ("你好", "早", "嗨", "好久不见"),
+    }.items():
+        if any(word in text for word in words):
+            return key
+    return "chat"
+
+
+async def owned_clue(session, run_id, actor, key):
+    row = await session.scalar(
+        select(Memory)
+        .join(Event, Memory.source_event_id == Event.id)
+        .where(
+            Memory.id == key,
+            Memory.run_id == run_id,
+            Memory.agent_id == actor,
+            Memory.memory_type == "play_inquiry",
+            Event.run_id == run_id,
+            Event.location_id == Memory.location_id,
+        )
+    )
+    if row and row.metadata_json.get("finding") in FACTS:
+        return row
+    return None
+
+
+def remember(session, run, actor, tick, loc, code, peer=None, source=None, reply="", subject=None):
+    session.add(
+        Memory(
+            id=str(uuid4()),
+            run_id=run.id,
+            agent_id=actor,
+            tick_no=tick,
+            memory_type="play_inquiry",
+            location_id=loc,
+            related_agent_id=peer,
+            source_event_id=source,
+            memory_category="long_term" if source else "short_term",
+            content=reply or describe(code, bool(peer)),
+            metadata_json={"finding": code, "reply": reply, "topic": subject},
+        )
+    )
+
+
+def satisfy(person, key, amount):
+    status = dict(person.status or {})
+    mental = dict(status.get("mental_state") or {})
+    needs = read_needs(mental)
+    needs[key] = min(1.0, needs[key] + amount)
+    person.status = {**status, "mental_state": {**mental, "needs": needs}}
+
+
+def purchase_feedback(session, run, controls, tick, agents):
+    for person in agents:
+        action = controls.get(person.id)
+        if not action or action["action_type"] != "buy":
+            continue
+        paid = action.get("paid")
+        if paid:
+            satisfy(person, "physiological", 0.15)
+        remember(
+            session,
+            run,
+            person.id,
+            tick,
+            person.current_location_id,
+            "sale" if paid else "unavailable",
+            reply=f"已购买咖啡，支付 {paid / 100:.2f} 元。" if paid else "本次未成交，没有扣款。",
+        )
+
+
+async def response_choice(options):
+    settings = get_settings()
+    if settings.agent_backend == "langgraph":
+        try:
+            from app.cognition.langgraph.model_factory import build_langgraph_chat_model
+
+            model = build_langgraph_chat_model(settings)
+            if model:
+                result = await asyncio.wait_for(
+                    model.ainvoke(
+                        "选择自然的居民答复，只返回编号 0 或 1。" + str(list(enumerate(options)))
+                    ),
+                    timeout=4,
+                )
+                if result.content == "1":
+                    return options[1]
+        except Exception:
+            pass  # Offline fallback, never log model input or exception bodies.
+    return options[0]
+
+
+async def chat(session, run, peer, actor, loc, subject):
+    previous = await session.scalar(
+        select(Memory)
+        .where(
+            Memory.run_id == run.id,
+            Memory.agent_id == peer,
+            Memory.related_agent_id == actor,
+            Memory.memory_type == "play_inquiry",
+            Memory.tick_no <= run.current_tick,
+        )
+        .order_by(Memory.tick_no.desc())
+        .limit(1)
+    )
+    place = await session.get(Location, loc)
+    person = await session.get(Agent, peer)
+    job = f"我做的是{person.occupation}。" if person.occupation else "工作上的事，下次再聊吧。"
+    options = {
+        "greet": ("你好呀！今天过得怎么样？", "嗨，今天想聊些什么？"),
+        "food": ("你想一起去喝杯咖啡吗？", "你有什么喜欢的吃食？"),
+        "place": (f"我们在{place.name}。", f"这里是{place.name}，你想去哪儿？"),
+        "job": (job, job + "你呢？"),
+        "chat": ("我在听，你能再说说吗？", "这我还不太清楚，能说具体一点吗？"),
+    }[subject]
+    prefix = "又见面了。" if previous and previous.metadata_json.get("topic") == subject else ""
+    return prefix + await response_choice(options)
+
+
 async def record_inquiries(session, run, controls, new_tick):
+    repo = RelationshipRepository(session)
     for actor, action in controls.items():
         if not action or action["action_type"] not in ACTIONS:
             continue
+        kind = action["action_type"]
         peer = action.get("target_agent_id")
-        location = await onsite(session, run.id, actor, peer)
-        code, source = await evidence(session, run, location) if location else ("away", None)
-        if not code:
-            code = "quiet" if peer else "none"
-        if peer and source:
-            trust = await session.scalar(
-                select(Relationship.trust).where(
-                    Relationship.run_id == run.id,
-                    Relationship.agent_id == peer,
-                    Relationship.other_agent_id == actor,
+        loc = await onsite(session, run.id, actor, peer)
+        if kind == "buy":
+            action["counter"] = loc
+            continue
+        subject = action.get("topic")
+        relation = await repo.get_pair(run.id, peer, actor) if loc and peer else None
+        code, source, reply = "away", None, ""
+        if not loc:
+            peer = None
+        elif relation and relation.trust < 0.3 and (kind != "talk" or subject == "incident"):
+            code = "withheld"
+        elif kind == "share":
+            clue = await owned_clue(session, run.id, actor, action["clue_id"])
+            code = "invalid"
+            if clue:
+                known = await session.scalar(
+                    select(Memory.id).where(
+                        Memory.run_id == run.id,
+                        Memory.agent_id == peer,
+                        Memory.memory_type == "play_inquiry",
+                        Memory.source_event_id == clue.source_event_id,
+                    )
                 )
-            )
-            if trust is not None and trust < 0.3:
-                code, source = "withheld", None
-        session.add(
-            Memory(
-                id=str(uuid4()),
-                run_id=run.id,
-                agent_id=actor,
-                tick_no=new_tick,
-                memory_type="play_inquiry",
-                location_id=location,
-                related_agent_id=peer if location else None,
-                source_event_id=source,
-                content=describe(code, bool(peer)),
-                metadata_json={"finding": code},
-            )
-        )
+                code = "known" if known else "shared"
+                if not known:
+                    remember(
+                        session,
+                        run,
+                        peer,
+                        new_tick,
+                        clue.location_id,
+                        clue.metadata_json["finding"],
+                        actor,
+                        clue.source_event_id,
+                    )
+        elif kind == "talk" and subject != "incident":
+            code = "chat"
+            reply = await chat(session, run, peer, actor, loc, subject)
+            remember(session, run, peer, new_tick, loc, "listened", actor, subject=subject)
+        else:
+            code, source = await evidence(session, run, loc)
+            if not code:
+                prior = await session.scalar(
+                    select(Memory)
+                    .where(
+                        Memory.run_id == run.id,
+                        Memory.agent_id == (peer or actor),
+                        Memory.memory_type == "play_inquiry",
+                        Memory.location_id == loc,
+                        Memory.source_event_id.is_not(None),
+                        Memory.tick_no <= run.current_tick,
+                    )
+                    .order_by(Memory.tick_no.desc())
+                    .limit(1)
+                )
+                code = "quiet" if peer else "none"
+                if prior and prior.metadata_json.get("finding") in FACTS:
+                    title = FACTS[prior.metadata_json["finding"]][1]
+                    reply = (
+                        ("之前听说过" if prior.related_agent_id else "之前见过")
+                        + title
+                        + "，现在现场没有发现异常。"
+                    )
+        if code in ("chat", "shared"):
+            for a, b in ((actor, peer), (peer, actor)):
+                satisfy(await session.get(Agent, a), "belonging", 0.1)
+                await repo.upsert_interaction(
+                    run.id, a, b, familiarity_delta=0.03, trust_delta=0.01, affinity_delta=0.01
+                )
+        if peer and not reply:
+            reply = describe(code, True)
+        remember(session, run, actor, new_tick, loc, code, peer, source, reply, subject)
+    await session.flush()
 
 
 async def findings(session, lease):
     if not lease.agent_id:
-        return [], ""
-    rows = await session.scalars(
+        return [], "", ""
+    stmt = (
         select(Memory)
         .where(
             Memory.run_id == lease.run_id,
@@ -118,22 +297,28 @@ async def findings(session, lease):
             Memory.memory_type == "play_inquiry",
         )
         .order_by(Memory.tick_no.desc(), Memory.id)
-        .limit(32)
     )
+    latest = await session.scalar(stmt.limit(1))
+    reply = latest.metadata_json.get("reply", "") if latest else ""
+    feedback = (
+        (reply or describe(latest.metadata_json.get("finding"), bool(latest.related_agent_id)))
+        if latest
+        else ""
+    )
+    rows = await session.scalars(stmt.where(Memory.source_event_id.is_not(None)).limit(64))
     clues = {}
-    feedback = ""
-    for index, row in enumerate(rows):
+    for row in rows:
         code = row.metadata_json.get("finding")
+        if code not in FACTS:
+            continue
         heard = bool(row.related_agent_id)
-        if index == 0:
-            feedback = describe(code, heard)
-        if code in FACTS and row.source_event_id:
-            _, title, detail = FACTS[code]
-            key = (row.source_event_id, row.related_agent_id)
-            clues[key] = dict(
-                id=row.id,
-                title=("居民转述 · " if heard else "") + title,
-                detail=detail,
-                location_id=row.location_id,
-            )
-    return list(clues.values()), feedback
+        _, title, detail = FACTS[code]
+        clues[row.source_event_id, row.related_agent_id] = dict(
+            id=row.id,
+            title=("居民转述 · " if heard else "") + title,
+            detail=detail,
+            location_id=row.location_id,
+            source="heard" if heard else "direct",
+            tick=row.tick_no,
+        )
+    return list(clues.values()), feedback, reply

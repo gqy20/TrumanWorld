@@ -358,7 +358,7 @@ async def test_outage_walk_investigate_and_ask_only_local_witness(
     assert len(direct["clues"]) == 1
     clue = direct["clues"][0]
     assert clue["title"] == "现场停电" and clue["location_id"] == plaza
-    assert set(clue) == {"id", "title", "detail", "location_id"}
+    assert set(clue) == {"id", "title", "detail", "location_id", "source", "tick"}
     memory = await db_session.get(Memory, clue["id"])
     assert memory.source_event_id and memory.source_event_id not in str(direct)
     assert not (await view(resident))["clues"] and not (await view(observer))["feedback"]
