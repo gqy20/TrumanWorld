@@ -1036,6 +1036,11 @@ class TownResident(BaseModel):
 
 
 class TownBusiness(BaseModel):
+    visitors: int = 0
+    served: int = 0
+    lost: int = 0
+    wait_minutes: int = 0
+    outdoor_sales: int = 0
     id: str
     name: str
     location_id: str
@@ -1093,6 +1098,11 @@ class TownOrganization(BaseModel):
 
 
 class TownProject(BaseModel):
+    site: int = 0
+    complaints: int = 0
+    moves: int = 0
+    decision: str = ""
+    source: str = "heuristic"
     id: Literal["terrace", "yard", "square"]
     name: str
     location_id: str

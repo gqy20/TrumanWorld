@@ -34,7 +34,8 @@ async def test_town_public_fields_hide_private_state_and_allow_old_runs(client, 
     employers = {b["id"] for b in summary["businesses"]}
     jobs = [c for c in summary["contracts"] if c["kind"] == "employment"]
     assert {c["from_id"] for c in jobs} == employers
-    assert all(c["status"] == "active" and c["amount"] == 6 for c in jobs)
+    assert all(c["status"] == "active" for c in jobs)
+    assert {c["amount"] for c in jobs} == {2, 6}
     assert "private-order" not in response.text
     assert summary["businesses"][0]["location_id"] in {
         p["id"] for p in data["locations"] if p["location_type"] == "cafe"

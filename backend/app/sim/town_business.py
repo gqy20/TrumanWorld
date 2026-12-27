@@ -8,6 +8,7 @@ from app.sim.economic_state_service import (
     agent_account,
 )
 from app.sim.town import employment
+from app.sim.town_civic import cafe_closed
 
 OFFICE_SERVICE_PER_MINUTE = 10
 
@@ -78,6 +79,42 @@ async def _settle(ctx, shop):
     if "last_business_tick" not in shop:
         await transfer(SYSTEM_EXTERNAL_ACCOUNT, account, shop["balance"], REASON_SEED_CAPITAL)
 
+    if cafe:
+        for field in ("served", "lost", "visitors", "wait_minutes", "outdoor_sales"):
+            shop.setdefault(field, 0)
+        next_visit = shop.setdefault("next_visit", {})
+        terrace = next(
+            (
+                p
+                for p in ctx.state.get("projects", [])
+                if p["id"] == "terrace"
+                and p["status"] == "active"
+                and ctx.world.current_time.hour < 21
+                and not cafe_closed(ctx.world, location)
+            ),
+            None,
+        )
+        outdoor = terrace["seats"] if terrace else 0
+        delivered = 0
+
+        def record_sale(owner, price, key=None):
+            nonlocal delivered
+            shop["sales"] += price
+            shop["balance"] += price
+            shop["stock"] -= 1
+            shop["served"] += 1
+            if delivered and delivered <= outdoor:
+                shop["outdoor_sales"] += price
+                emit("outdoor_sale", price, owner, key)
+            delivered += 1
+            next_visit[owner] = (
+                ctx.tick + (240 + ctx.world.tick_minutes - 1) // ctx.world.tick_minutes
+            )
+            buyers = ctx.state.setdefault("cafe_buyers", [])
+            if owner not in buyers:
+                buyers.append(owner)
+            emit("sale", price, owner, key)
+
     for event in list(ctx.events):
         owner = event.actor_agent_id
         if event.run_id != ctx.run.id or event.tick_no != ctx.tick or owner not in ctx.residents:
@@ -113,25 +150,70 @@ async def _settle(ctx, shop):
             if buyer.cash_cents < price:
                 continue
             await transfer(agent_account(owner), escrow, price, "cafe_reserve", "activity", key)
+            shop["visitors"] += 1
             orders[key] = {"owner": owner, "price": price}
             emit("reserve", price, owner, key)
         elif key in orders and orders[key]["owner"] == owner:
             price = orders[key]["price"]
             if event.event_type == "activity_interrupted":
                 await transfer(escrow, agent_account(owner), price, "cafe_refund", "activity", key)
+                shop["lost"] += 1
+                next_visit[owner] = ctx.tick + 1
                 emit("refund", price, owner, key)
             elif event.event_type == "activity_completed":
                 await transfer(escrow, account, price, "cafe_purchase", "agent", owner)
-                shop["balance"] += price
-                buyers = ctx.state.setdefault("cafe_buyers", [])
-                if owner not in buyers:
-                    buyers.append(owner)
-                shop["sales"] += price
-                shop["stock"] -= 1
-                emit("sale", price, owner, key)
+                record_sale(owner, price, key)
             else:
                 continue
             del orders[key]
+
+    if cafe:
+        # A walk-in needs a staffed counter and a free seat. Prepaid orders go first.
+        waiting = shop.setdefault("waiting", [])
+        reserved = {order["owner"] for order in orders.values()}
+        present = {
+            a.id
+            for a in ctx.world.agents.values()
+            if a.location_id == location
+            and a.workplace_id != location
+            and not a.movement
+            and not a.activity
+            and a.id not in reserved
+            and a.id in ctx.residents
+            and next_visit.get(a.id, 0) <= ctx.tick
+        }
+        open_now = workers and not cafe_closed(ctx.world, location)
+        queue = waiting + sorted(present - set(waiting)) if open_now else waiting
+        shop["waiting"] = []
+        for owner in queue:
+            if owner in waiting:
+                shop["wait_minutes"] += ctx.world.tick_minutes
+            else:
+                shop["visitors"] += 1
+            price = shop["price"]
+            buyer = await service.ensure_economic_state(ctx.world, owner, ctx.tick, ctx.run.id)
+            if (
+                open_now
+                and owner in present
+                and shop["stock"] > len(orders)
+                and buyer.cash_cents >= price + 60
+            ):
+                if delivered < 1 + outdoor:
+                    paid = await transfer(
+                        agent_account(owner), account, price, "cafe_purchase", "agent", owner
+                    )
+                    if paid != price:
+                        raise RuntimeError("Incomplete counter payment")
+                    record_sale(owner, price)
+                    continue
+                if owner not in waiting:
+                    shop["waiting"].append(owner)
+                    continue
+            shop["lost"] += 1
+            next_visit[owner] = (
+                ctx.tick + (240 + ctx.world.tick_minutes - 1) // ctx.world.tick_minutes
+            )
+            emit("lost", 0, owner)
 
     for owner in sorted(workers):
         if not cafe:
@@ -167,7 +249,10 @@ async def _settle(ctx, shop):
         cost = await transfer(
             account,
             SYSTEM_EXTERNAL_ACCOUNT,
-            min(shop["balance"], ctx.world.tick_minutes),
+            min(
+                shop["balance"],
+                (ctx.world.tick_minutes + 4) // 5 if cafe else ctx.world.tick_minutes,
+            ),
             "cafe_operating" if cafe else "office_operating",
         )
         if cost:

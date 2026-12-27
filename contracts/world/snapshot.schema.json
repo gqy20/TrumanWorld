@@ -806,6 +806,31 @@
     },
     "TownBusiness": {
       "properties": {
+        "visitors": {
+          "default": 0,
+          "title": "Visitors",
+          "type": "integer"
+        },
+        "served": {
+          "default": 0,
+          "title": "Served",
+          "type": "integer"
+        },
+        "lost": {
+          "default": 0,
+          "title": "Lost",
+          "type": "integer"
+        },
+        "wait_minutes": {
+          "default": 0,
+          "title": "Wait Minutes",
+          "type": "integer"
+        },
+        "outdoor_sales": {
+          "default": 0,
+          "title": "Outdoor Sales",
+          "type": "integer"
+        },
         "id": {
           "title": "Id",
           "type": "string"
@@ -1083,6 +1108,31 @@
     },
     "TownProject": {
       "properties": {
+        "site": {
+          "default": 0,
+          "title": "Site",
+          "type": "integer"
+        },
+        "complaints": {
+          "default": 0,
+          "title": "Complaints",
+          "type": "integer"
+        },
+        "moves": {
+          "default": 0,
+          "title": "Moves",
+          "type": "integer"
+        },
+        "decision": {
+          "default": "",
+          "title": "Decision",
+          "type": "string"
+        },
+        "source": {
+          "default": "heuristic",
+          "title": "Source",
+          "type": "string"
+        },
         "id": {
           "enum": [
             "terrace",

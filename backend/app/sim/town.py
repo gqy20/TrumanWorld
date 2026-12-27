@@ -30,6 +30,11 @@ def seed_town(run, agents, locations):
         wages=0,
         arrears=0,
         closing_hour=21,
+        visitors=0,
+        served=0,
+        lost=0,
+        wait_minutes=0,
+        outdoor_sales=0,
     )
     businesses = [shop]
     office = next((p for p in locations if p.location_type == "office"), None)
@@ -55,7 +60,7 @@ def seed_town(run, agents, locations):
                         kind="employment",
                         from_id=employer["id"],
                         to_id=worker.id,
-                        amount=TOWN_WAGE_PER_MINUTE,
+                        amount=2 if employer is shop else TOWN_WAGE_PER_MINUTE,
                         due=_term(run),
                         status="active",
                         compensation=0,

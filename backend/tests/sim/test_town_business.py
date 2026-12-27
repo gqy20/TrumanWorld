@@ -114,15 +114,15 @@ async def test_actual_work_pays_once_and_restocks_from_shop_cash(town):
     service = EconomicStateService(town.session)
     for owner in ("barista", "customer"):
         state = await service.process_work_income(town.world, owner, town.tick, town.run.id)
-        assert state.cash_cents == 10030
-    assert shop["wages"] == 30 and shop["stock"] == 12 and shop["price"] == 150
-    assert shop["costs"] == 325 and shop["balance"] == 8500 - 30 - 325
+        assert state.cash_cents == (10010 if owner == "barista" else 10030)
+    assert shop["wages"] == 10 and shop["stock"] == 12 and shop["price"] == 150
+    assert shop["costs"] == 321 and shop["balance"] == 8500 - 10 - 321
     town.world.agents["customer"].location_id = "cafe"
     town.tick += 1
     event(town, "work")
     await advance(town)
     state = await service.process_work_income(town.world, "customer", town.tick, town.run.id)
-    assert state.cash_cents == 10030 and shop["wages"] == 30
+    assert state.cash_cents == 10030 and shop["wages"] == 10
     await town.session.rollback()
     assert not (await town.session.scalars(select(LedgerEntry))).all()
 
@@ -130,17 +130,17 @@ async def test_actual_work_pays_once_and_restocks_from_shop_cash(town):
 @pytest.mark.asyncio
 async def test_arrears_repaid_from_future_receipts(town):
     shop = town.business
-    shop["balance"] = 10
+    shop["balance"] = 5
     event(town, "work", "barista")
     event(town, "activity_started")
     await advance(town)
     assert shop["balance"] == 0 and shop["price"] == 180
-    assert town.residents["barista"]["arrears"] == shop["arrears"] == 20
+    assert town.residents["barista"]["arrears"] == shop["arrears"] == 5
     town.tick += 1
     event(town, "activity_completed")
     await advance(town)
     assert town.residents["barista"]["arrears"] == shop["arrears"] == 0
-    assert shop["balance"] == 130 and shop["wages"] == 30
+    assert shop["balance"] == 145 and shop["wages"] == 10
 
 
 def test_spending_and_reserving_the_last_drink(town):
@@ -275,3 +275,27 @@ async def test_office_underfunded_payroll_carries_debt_and_uses_contract_rate(to
     assert office["wages"] == 90
     assert town.residents["customer"]["arrears"] == office["arrears"] == 0
     assert office["balance"] == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["active", "stored", "removed"])
+async def test_terrace_serves_extra_paying_customer_only_when_open(town, status):
+    town.state["projects"] = [dict(id="terrace", status=status, seats=2)]
+    town.world.agents["customer"].location_id = "cafe"
+    town.world.agents["guest"] = AgentState(id="guest", name="guest", location_id="cafe")
+    town.residents["guest"] = dict(town.residents["customer"], id="guest")
+    event(town, "work", "barista")
+    await advance(town)
+    await advance(town)
+    shop = town.business
+    assert shop["visitors"] == 2
+    assert shop["served"] == (2 if status == "active" else 1)
+    assert shop["outdoor_sales"] == (150 if status == "active" else 0)
+    assert shop["sales"] == 150 * shop["served"]
+    assert shop["stock"] == 12 - shop["served"]
+    await town.refresh_residents()
+    assert sum(r["spent"] for r in town.residents.values()) == shop["sales"]
+    town.tick += 1
+    await advance(town)
+    assert shop["lost"] == (0 if status == "active" else 1)
+    assert shop["wait_minutes"] == shop["lost"] * town.world.tick_minutes
