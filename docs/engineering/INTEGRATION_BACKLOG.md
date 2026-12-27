@@ -73,7 +73,7 @@ INT-016 的可选 `projects` 记录 `terrace`、`yard`、`square`。每条记录
 
 沿用 INT-017 租约和 INT-018 证据。以下路径相对 `/play`。仅受控本人可见新增个人字段。
 
-- `GET view` 增加 `profile`（name、job、cash、energy、hunger、social、schedule），`reply` 文本、`nearby_ids` 和 `can_investigate`。需求为 0–100，金额采用经济系统单位。clues 可附 source、tick 和关联信息。
+- `GET view` 增加 `profile`（name、job、cash、energy、hunger、social、schedule），`reply` 文本、`nearby_ids` 和 `can_investigate`。需求为 0–100，cash 单位为分。clues 带 source、tick 和同事件的本人笔记 related_ids。
 - `POST position` 提交 tick、position_meters 三元组，返回校准后 position_meters。频率与仿真步长解耦，不消耗行动。换人、在途或纠正时以宿主回读为准。
-- `POST actions` 新增 talk（agent_id、text）、buy（按当前地点）、share（agent_id、clue_id）。沿用每步一次和 queued 回执。禁止日志记录问话正文、身份令牌或私有记忆。
+- `POST actions` 支持 ask（agent_id，可选本人 clue_id）、talk（agent_id、text）、buy（按当前地点）、share（agent_id、clue_id）。沿用每步一次和 queued 回执。禁止日志记录问话正文、身份令牌或私有记忆。
 - 接管目标仅来自宿主的本局名单，角色端仅获得必要的公开名字与 ID。旧存档字段缺失时不得伪造余额、证词或交易结果。

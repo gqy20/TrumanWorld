@@ -6,13 +6,9 @@
 
 ## 当前主线 · 楚门的世界
 
-**可玩 Demo**　[多身份入口](../operations/TOWN_DEMO.md#本地多身份游戏)与[归档录制](INTEGRATION_TESTING.md#归档录制)已接入开发版。P1 已接入同局切换、楚门步行、现场调查、问话和 [HUD 录制](../operations/UE_HUD_RECORDING.md)。通过 [Make 开发入口](DEVELOPMENT.md#测试与-ci)运行编辑器验收。本轮按[可玩 P2](../product/FEATURE_PLAYABLE_TOWN.md)推进，接口见 [INT-019](INTEGRATION_BACKLOG.md#int-019-居民生活与空间交互)。Harness 管理另排。
+[可玩 P2](../product/FEATURE_PLAYABLE_TOWN.md) 三轮已合入主线，编辑器与 Win64 本机验收见 [INT-019 实录](INTEGRATION_TESTING.md#可玩小镇-int-019)。[操作指南](../operations/TOWN_DEMO.md#本地多身份游戏) · [独立包与读档](../operations/UE_OFFLINE_GAME.md) · [接口](INTEGRATION_BACKLOG.md#int-019-居民生活与空间交互)
 
-| 轮次 | 玩家能做什么 | 验收 |
-|---|---|---|
-| 一 · P2.1–2 | 选择居民、接管与交还，步行接近现场 | 权限隔离、空间裁决、恢复位置、独立包预检 |
-| 二 · P2.3–4 | 与居民交谈，查看个人状态并消费 | 对话有回应、关系与记忆有据可查、交易不重复 |
-| 三 · P2.5–6 | 回看与分享线索、继续旧存档 | 跨步追踪、打包启动、Make 综合验收和实机录像 |
+**待验证**　在第二台设备验证解压启动与读档，分别测量无录制时的帧时间和进出室内的镜头遮挡。自然对话默认离线，付费模型的效果和成本单独评估。
 
 六名居民已在同一小镇运行 T1–T4。见[自主与受控对照](INTEGRATION_TESTING.md#小镇社会)和[空间实验](INTEGRATION_TESTING.md#空间改造)。
 

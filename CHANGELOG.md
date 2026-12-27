@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [可玩小镇 P2](docs/product/FEATURE_PLAYABLE_TOWN.md) 支持接管居民、位置同步、进出室内、中文交谈、个人笔记追问与分享、查看需求及购买咖啡。新增 [Win64 离线客户端](docs/operations/UE_OFFLINE_GAME.md)，包含本地后端、画质选项与存档恢复检查。
+
 - 开发命令统一到 `make help`，新增本机临时数据库验收、UE 增量编译、游戏启动和 HUD 录像拼接检查。CI 共用测试入口。Web 单机包改用 `make package-windows`，移除独立 PowerShell 打包脚本。
 - Windows 开发服务按工作树管理，端口占用不再自动结束进程。移除 `frontend-clean-port`、`db-migrate`、`clean-logs` 和 `clean-logs-all`，分别用 `check-ports`、`migrate` 和 `logs-prune`。日志清理默认预览，删除需显式指定 `APPLY=1`。
 
