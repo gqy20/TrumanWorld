@@ -36,6 +36,9 @@ class UResidentMotion : public UAnimInstance
     virtual void NativePostEvaluateAnimation() override;
     void Express(float Delta, bool Moving);
     bool Scripted = false;
+    float GazeRemaining=0, GazeWeight=0, GazeTurn=0;
+    bool SpeakingToPlayer=false;
+    FVector PartnerDirection=FVector::ZeroVector;
     float Joy = 0, EyesClosed = 0, Mouth = 0;
     float Listening = 0, Attention = 0, YieldSeconds = 0, PassingHold = 0;
     TOptional<FVector> PassingPoint;
@@ -49,6 +52,12 @@ class UResidentMotion : public UAnimInstance
     FTransform CupRest;
     float CupLift = 0, GroundZ = 3;
     void AnimateCup(float Progress);
+    void LookAtPartner(const FVector& Direction, bool Speaking)
+    {
+        PartnerDirection=Direction;
+        SpeakingToPlayer=Speaking;
+        GazeRemaining=.18f;
+    }
     // Local presentation only. Authoritative resource claims always win.
     FString FacilityRoom, FacilitySlot, FacilityClip;
     double FacilityUntil = 0;

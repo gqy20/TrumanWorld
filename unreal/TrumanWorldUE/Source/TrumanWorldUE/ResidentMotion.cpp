@@ -533,8 +533,9 @@ void UResidentMotion::Express(float Delta, bool Moving)
     auto Ease = [Delta](float &Value, float GoalValue) {
         Value = FMath::FInterpConstantTo(Value, GoalValue, Delta, 4.f);
     };
-    Ease(Conversation, !Moving && (Talking || Action == TEXT("phone")) ? 1.f : 0.f);
-    Ease(Listening, !Moving && !Talking && !FacePeer.IsEmpty() ? 1.f : 0.f);
+    const bool Speaking = GazeRemaining>0 ? SpeakingToPlayer : Talking;
+    Ease(Conversation, !Moving && (Speaking || Action == TEXT("phone")) ? 1.f : 0.f);
+    Ease(Listening, !Moving && !Speaking && (GazeRemaining>0 || !FacePeer.IsEmpty()) ? 1.f : 0.f);
     Ease(Attention, !Moving && (Action == TEXT("read") || Action == TEXT("use_object")) ? 1.f : 0.f);
     Ease(Surprise, !Moving && Action == TEXT("surprised") ? 1.f : 0.f);
     Ease(Doubt, !Moving && Action == TEXT("think") ? 1.f : 0.f);
@@ -607,9 +608,18 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         if (!UseUpper && UpperWeight <= 0)
             Upper = nullptr;
     }
+    // Refresh only while both actors can see each other. Never overwrite a snapshot's talk flag.
+    GazeRemaining=Moving ? 0.f : FMath::Max(0.f,GazeRemaining-Delta);
+    GazeWeight=FMath::FInterpConstantTo(GazeWeight,GazeRemaining>0 ? 1.f : 0.f,Delta,4.f);
+    const bool Anchored=Seated || Seat>0 || CounterReach>0 || Action==TEXT("use_object");
+    const float Look=GazeRemaining>0 && Anchored ? SeatedTurn(Actor.GetActorRotation().Yaw,PartnerDirection) : 0.f;
+    GazeTurn=FMath::FInterpTo(GazeTurn,Look,Delta,9.f);
     Express(Delta, Moving);
+    Glance+=GazeTurn-GazeWeight*PeerTurn;
     const bool Rising = Seat > 0 && (Moving || !Seated);
     float Yaw = Facing;
+    if (!Anchored && !Moving && GazeWeight>0)
+        Yaw+=GazeWeight*FMath::FindDeltaAngleDegrees(Yaw,float(PartnerDirection.Rotation().Yaw)-90.f);
     if (Rising || (Seated && !Moving))
     {
         if (Rising)
@@ -758,6 +768,12 @@ bool FResidentStrideTest::RunTest(const FString &Parameters)
     TestTrue(TEXT("Catch up after two frames"), Sample.Offset().IsNearlyZero());
     Sample.Update(FVector(120,0,0), .4f, 1, 1.f/60, true);
     TestTrue(TEXT("Never blend a teleport"), Sample.Offset().IsNearlyZero());
+    TestTrue(TEXT("Seated gaze stays within a natural angle"),
+        FMath::IsNearlyEqual(SeatedTurn(0.f,FVector(-100,0,0)),FMath::DegreesToRadians(52.f)));
+    TestTrue(TEXT("No gaze through the back of a chair"),
+        FMath::IsNearlyZero(SeatedTurn(0.f,FVector(0,-100,0))));
+    TestTrue(TEXT("No tracking beyond conversation range"),
+        FMath::IsNearlyZero(SeatedTurn(0.f,FVector(400,0,0))));
     return true;
 }
 #endif

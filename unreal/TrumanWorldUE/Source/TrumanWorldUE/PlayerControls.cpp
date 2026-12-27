@@ -22,7 +22,7 @@ void UDirectorDesk::SelectPeer()
 void UDirectorDesk::OpenChat()
 {
     if (ChatLayer || Picking || Switching) return;
-    if (Witness.IsEmpty() || PendingInput || PausedWorld)
+    if (Witness.IsEmpty() || PendingInput || WaitingTick>=0 || PausedWorld)
     {
         MenuMessage=Witness.IsEmpty() ? TEXT("请靠近居民后再交谈") : TEXT("请等待下一步");
         return;
@@ -38,7 +38,12 @@ void UDirectorDesk::OpenChat()
                 SAssignNew(ChatInput,SEditableTextBox)
                 .HintText(FText::FromString(TEXT("向 ")+WitnessName+TEXT(" 说…    回车发送 · Esc 取消")))
                 .Font(FCoreStyle::GetDefaultFontStyle("Regular",15))
-                .RevertTextOnEscape(true)
+                // Let Slate handle IME composition and Enter. Escape cancels in one press.
+                .OnKeyDownHandler(FOnKeyDown::CreateWeakLambda(this,[this](const FGeometry&, const FKeyEvent& Key) {
+                    if (Key.GetKey()!=EKeys::Escape) return FReply::Unhandled();
+                    CloseChat();
+                    return FReply::Handled();
+                }))
                 .OnTextCommitted_UObject(this,&UDirectorDesk::SubmitChat)
             ]
         ];
@@ -60,15 +65,17 @@ void UDirectorDesk::SubmitChat(const FText& Value, ETextCommit::Type How)
 {
     if (!ChatLayer) return;
     FString Words=Value.ToString().TrimStartAndEnd();
+    Words.ReplaceInline(TEXT("\r"),TEXT(" "));
+    Words.ReplaceInline(TEXT("\n"),TEXT(" "));
     CloseChat();
     if (How!=ETextCommit::OnEnter || Words.IsEmpty()) return;
+    Words.ReplaceInline(TEXT("\t"),TEXT(" "));
     if (DialoguePeer!=Witness || Words.Len()>120)
     {
         MenuMessage=TEXT("对方已离开，或消息超过 120 字");
         return;
     }
-    Question=Words;
-    MenuInput(82);
+    Say(Words);
 }
 
 void UDirectorDesk::PlayerControls(ATownDirector& D, UResidentMotion& Motion, double Now)
@@ -87,17 +94,20 @@ void UDirectorDesk::PlayerControls(ATownDirector& D, UResidentMotion& Motion, do
         NextPosition=Now+.4;
     }
     if (!Steering) NextPosition=0;
-    if (Steering || Witness.IsEmpty() || (!ChatInput && (Reply.IsEmpty() || Now-ReplyStart>5))) return;
-    const int32 I = D.CastList.IndexOfByPredicate([&](const auto& R){return R.Id==Witness;});
+    if (Steering || Switching || !Motion.Route.IsEmpty()) return;
+    const bool Answering=!ChatInput && !Bubble.IsEmpty() && Now-BubbleStart<5.;
+    const bool Asking=WaitingTick>=0 && !Question.IsEmpty() && DialoguePeer==Witness;
+    if (!ChatInput && !Conversation && !Answering && !Asking) return;
+    const FString& Partner=ChatInput ? DialoguePeer : Answering ? Speaker : Witness;
+    if (Partner.IsEmpty() || Partner==Controlled) return;
+    const int32 I = D.CastList.IndexOfByPredicate([&](const auto& R){return R.Id==Partner;});
     if (I==INDEX_NONE) return;
     const auto* Other=D.ActorAt(I);
     if (!Other || Other->IsHidden()) return;
     auto* PeerMotion=Cast<UResidentMotion>(Other->GetSkeletalMeshComponent()->GetAnimInstance());
     const FVector ToOther=Other->GetActorLocation()-Motion.Expected;
-    if (PeerMotion && ToOther.Size2D()<450 && Motion.Route.IsEmpty() && PeerMotion->Route.IsEmpty())
-    {
-        Motion.Facing=ToOther.Rotation().Yaw-90;
-        PeerMotion->Facing=Motion.Facing+180;
-        PeerMotion->Talking=!ChatInput && Now-ReplyStart<3;
-    }
+    if (!PeerMotion || !PeerMotion->Route.IsEmpty() || FMath::Abs(ToOther.Z)>85 ||
+        ToOther.SizeSquared2D()<1 || ToOther.SizeSquared2D()>350*350) return;
+    Motion.LookAtPartner(ToOther,Asking && !Answering);
+    PeerMotion->LookAtPartner(-ToOther,Answering && Now-BubbleStart<3.);
 }
