@@ -451,7 +451,7 @@ class Live:
         conn = self.connection(self.host, timeout=2)
         try:
             path = self.path.removesuffix("/world") + f"/events/public?since_tick={start}&through_tick={end}&limit=2000"
-            conn.request("GET", path, headers={"X-Request-ID": request_id})
+            conn.request("GET", path, headers={"X-Request-ID": request_id, **self.world_headers})
             response = conn.getresponse()
             if response.status == 404:
                 self.history_available = False

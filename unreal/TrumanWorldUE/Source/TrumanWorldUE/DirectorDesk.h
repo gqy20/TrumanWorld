@@ -28,6 +28,18 @@ class UDirectorDesk : public UUserWidget
     TArray<FChoice> Roster, Neighbors, Notebook;
     FString Controlled, PlayerName, Work, Plan, Balance, Reply, Question, PlayerRoom;
     FString DialoguePeer;
+    struct FExchange { FString Id, Peer, Name, Words, Answer; int32 Tick; };
+    TArray<FExchange> Exchanges;
+    FString WatchPeer;
+    TMap<FString,FString> Bonds;
+    TArray<FString> Belongings;
+    bool FullDesk=false, Conversation=false, Journal=false;
+    int32 JournalOffset=0, WaitingTick=-1;
+    FString Speaker, Bubble;
+    double BubbleStart=-100.;
+    void ReadConversation(const FJsonObject& P, bool Changed);
+    void ChoosePerson(const FString& Id);
+    void Say(const FString& Words);
     FString DemoResident, ShopSite;
     double ShowAt = 0;
     FVector SentPosition = FVector::ZeroVector;
@@ -74,6 +86,9 @@ class UDirectorDesk : public UUserWidget
     int32 LabelMode = 0, TurnPage = 0;
     FString DialogueId;
     FString TimelineLink;
+    // Freeze public captions while live updates continue to reorder the timeline.
+    TArray<FChoice> ReplayLines;
+    double ReplayStart=0;
     int32 SocietyTab = 0, SocietyPage = 0;
     mutable int32 SocietyPages = 1;
     TArray<FString> DialoguePages;
@@ -115,6 +130,9 @@ class UDirectorDesk : public UUserWidget
     virtual FReply NativeOnMouseWheel(const FGeometry &, const FPointerEvent &) override;
     virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent &) override;
 public:
+    bool ObjectClick(ATownDirector& D,FVector2D Screen);
+    void ObjectAction(int32 Code);
+    int32 ObjectFocus=0;
     void FollowSelection(const FString &Id)
     {
         if (Panel == EAction::Resident)

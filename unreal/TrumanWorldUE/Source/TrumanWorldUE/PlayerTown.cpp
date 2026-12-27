@@ -14,12 +14,34 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
     const TSharedPtr<FJsonObject>* Data = nullptr;
     if (!Scene.TryGetObjectField(TEXT("player"),Data)) return;
     const auto& P = **Data;
+    FString Sky;
+    if (P.TryGetStringField(TEXT("weather"),Sky) && (D.Town->Raining!=(Sky==TEXT("rain")) || D.Town->Overcast!=(Sky!=TEXT("clear"))))
+    {
+        D.Town->Raining=Sky==TEXT("rain");
+        D.Town->Overcast=Sky!=TEXT("clear");
+        const float Hour=D.Town->LastHour;
+        D.Town->LastHour=-1;
+        D.Town->SetTownHour(Hour);
+    }
     const int32 Next = P.GetIntegerField(TEXT("role"));
     const FString NextId=P.GetStringField(TEXT("id"));
     const bool Changed = Next != Role || NextId!=Controlled;
     if (Changed)
     {
         CloseChat();
+        FullDesk=Conversation=Journal=false;
+        ReplayLines.Reset();
+        WatchPeer.Reset();
+        Panel=EAction::Close;
+        History.Reset();
+        Pending.Reset();
+        bWritable=bReview=HistoryAvailable=false;
+        Receipt.Reset();
+        LastOrder.Reset();
+        TimelineLink.Reset();
+        DialoguePages.Reset();
+        ObjectFocus=0;
+        WaitingTick=-1;
         Controlled=NextId;
         MenuMessage.Reset();
         NotesOpen=false;
@@ -56,7 +78,9 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
     NoteIndex=FMath::Clamp(NoteIndex,0,FMath::Max(0,Notebook.Num()-1));
     if (!Changed && !Witness.IsEmpty())
         Neighbor=Neighbors.IndexOfByPredicate([&](const FChoice& C){return C.Id==Witness;});
+    if (Neighbor==INDEX_NONE) Conversation=false;
     SelectPeer();
+    ReadConversation(P,Changed);
     PlayerName=P.GetStringField(TEXT("name"));
     Work=P.GetStringField(TEXT("job"));
     Plan=P.GetStringField(TEXT("plan"));
@@ -71,10 +95,11 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
     OnSite=P.GetBoolField(TEXT("onsite"));
     Arriving=P.GetBoolField(TEXT("transit"));
     if (Entered && !P.GetBoolField(TEXT("entered"))) D.Town->ShowInterior(TEXT(""));
-    if (Entered!=P.GetBoolField(TEXT("entered"))) MenuMessage.Reset();
+    if (Entered!=P.GetBoolField(TEXT("entered"))) { ObjectFocus=0; MenuMessage.Reset(); WatchPeer.Reset(); }
     Entered=P.GetBoolField(TEXT("entered"));
     const FString Answer=P.GetStringField(TEXT("reply"));
-    if (Reply!=Answer) {Reply=Answer; ReplyStart=GetWorld()->GetTimeSeconds();}
+    if (Reply!=Answer || (WaitingTick>=0 && D.Town->LiveTick>WaitingTick)) {Reply=Answer; ReplyStart=GetWorld()->GetTimeSeconds();}
+    if (WaitingTick>=0 && D.Town->LiveTick>WaitingTick) WaitingTick=-1;
     Finding = P.GetStringField(TEXT("feedback"));
     ClueCount = P.GetIntegerField(TEXT("count"));
     ClueTitle = P.GetStringField(TEXT("title"));
@@ -94,14 +119,14 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
 void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
 {
     const int32 Tick = D.Town->LiveTick;
-    if (Seconds>200)
+    if (Seconds>310)
     {
         UE_LOG(LogTemp,Error,TEXT("TW_TOUR_TIMEOUT stage=%d"),CheckStage);
         FGenericPlatformMisc::RequestExitWithStatus(false,1);
         return;
     }
     const double Age=Seconds-ShowAt;
-    if (Switching || PendingInput || (CheckStage!=16 && (D.LiveStatus!=TEXT("RUNNING") || D.Town->bLiveStale))) return;
+    if (Switching || PendingInput || WaitingTick>=0 || (CheckStage!=26 && (D.LiveStatus!=TEXT("RUNNING") || D.Town->bLiveStale))) return;
     auto Send = [&](int32 Code) {
         UE_LOG(LogTemp,Display,TEXT("TW_TOUR_STEP stage=%d tick=%d input=%d"),CheckStage,Tick,Code);
         if (Code) MenuInput(Code);
@@ -119,11 +144,18 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
         if (Tick>ShowTick && Age>2 && !Witness.IsEmpty())
         {
             DemoResident=Witness;
+            ChoosePerson(Witness);
+            Send(0);
+        }
+        break;
+    case 5:
+        if (Conversation && Age>1.5)
+        {
             Send(75);
             if (ChatInput) ChatInput->SetText(FText::FromString(TEXT("你还记得刚才停电时发生了什么吗？")));
         }
         break;
-    case 5:
+    case 6:
         if (Age>2 && ChatInput)
         {
             const FText Words=ChatInput->GetText();
@@ -131,11 +163,14 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
             Send(0);
         }
         break;
-    case 6: if (Tick>ShowTick && Age>3) {NoteIndex=Notebook.Num()-1; Send(78);} break;
-    case 7: if (Age>2 && DemoResident==Witness) Send(77); break;
-    case 8: if (Tick>ShowTick && Age>2) Send(78); break;
-    case 9: if (Age>5) Send(74); break;
-    case 10:
+    case 7: if (Tick>ShowTick && Age>2) {NoteIndex=Notebook.Num()-1; Send(78);} break;
+    case 8: if (Age>1.5 && DemoResident==Witness) Send(77); break;
+    case 9: if (Tick>ShowTick && Age>2) {MenuInput(78); Send(251);} break;
+    case 10: if (Tick>ShowTick && Age>2 && DemoResident==Witness && Reply.Contains(TEXT("确认赴约"))) Send(253); break;
+    case 11: if (Tick>ShowTick && Age>2 && Exchanges.Num() && Reply.StartsWith(TEXT("约好了"))) Send(96); break;
+    case 12: if (Age>2.2) Send(95); break;
+    case 13: if (Age>5) Send(74); break;
+    case 14:
     {
         const int32 Target=Roster.IndexOfByPredicate([&](const FChoice& C){return C.Id==DemoResident;});
         if (Target!=INDEX_NONE)
@@ -145,21 +180,33 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
         }
         break;
     }
-    case 11: if (Role==4 && Age>3 && !ShopSite.IsEmpty()) {SelectedId=ShopSite; Send(63);} break;
-    case 12: if (HomeSite==ShopSite && OnSite && !Arriving && Age>4) Send(80); break;
-    case 13: if (Entered && Age>3 && Tick>=14) Send(76); break;
-    case 14:
-        if (Tick>ShowTick && Age>4)
+    case 15: if (Role==4 && Age>3 && !ShopSite.IsEmpty()) {SelectedId=ShopSite; Send(63);} break;
+    case 16: if (HomeSite==ShopSite && OnSite && !Arriving && Age>4) Send(80); break;
+    case 17: if (Entered && Age>2) Send(204); break;
+    case 18: if (Age>1.3) Send(90); break;
+    case 19: if (Tick>ShowTick && Age>2 && Belongings.Num()) Send(93); break;
+    case 20: if (Tick>ShowTick && Age>2) Send(200); break;
+    case 21: if (Age>1.2) Send(92); break;
+    case 22: if (Tick>ShowTick && Age>3) Send(91); break;
+    case 23: if (Tick>ShowTick && Age>2 && Tick>=14) {MenuInput(203); Send(76);} break;
+    case 24:
+        if (Tick>ShowTick && Age>3)
         {
             if (Finding.StartsWith(TEXT("已购买咖啡"))) Send(80);
             else if (Finding.StartsWith(TEXT("本次未成交"))) { --CheckStage; Send(76); }
         }
         break;
-    case 15: if (!Entered && Age>2) Send(81); break;
-    case 16: if (PausedWorld && Age>2) Send(81); break;
-    case 17: if (!PausedWorld && Age>2) Send(71); break;
-    case 18: if (Role==1 && Age>4) Send(73); break;
-    case 19: if (Role==3 && Age>4) Send(60); break;
+    case 25: if (!Entered && Age>2) Send(81); break;
+    case 26: if (PausedWorld && Age>2) Send(81); break;
+    case 27: if (!PausedWorld && Age>2) Send(71); break;
+    case 28: if (Role==1 && Age>4) Send(73); break;
+    case 29: if (Role==3 && Age>3) Send(88); break;
+    case 30: if (FullDesk && Age>1.5) Send(262); break;
+    case 31: if (FullDesk && CanSubmit() && Age>2) {Submit(TEXT("speed"),8); Send(0);} break;
+    case 32: if (Pending.IsEmpty() && Age>2) {Panel=EAction::Society; Send(0);} break;
+    case 33: if (Age>3) {Panel=EAction::Timeline; Send(264);} break;
+    case 34: if (Age>3) Send(88); break;
+    case 35: if (!FullDesk && Age>2) Send(60); break;
     }
 }
 
@@ -169,19 +216,36 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
     if (ShowStart<0) ShowStart=Now;
     const double Elapsed = Now-ShowStart;
     if (Showcase) ShowStep(D,Elapsed);
+    if (ReplayLines.Num() && (Panel!=EAction::Timeline || Now-ReplayStart>=ReplayLines.Num()*2.5)) ReplayLines.Reset();
     if (!IsPlayer() || !D.CastList.IsValidIndex(D.Selected)) return;
+    if (!WatchPeer.IsEmpty())
+    {
+        const int32 Target=D.CastList.IndexOfByPredicate([&](const auto& R){return R.Id==WatchPeer;});
+        if (Target!=INDEX_NONE && D.ActorAt(Target) && !D.ActorAt(Target)->IsHidden() && !Entered)
+        {
+            D.Selected=Target;
+            return;
+        }
+        WatchPeer.Reset();
+    }
+    if (D.CastList[D.Selected].Id!=Controlled)
+    {
+        const int32 Own=D.CastList.IndexOfByPredicate([&](const auto& R){return R.Id==Controlled;});
+        if (Own==INDEX_NONE) return;
+        D.Selected=Own;
+    }
     auto* Hero = D.ActorAt(D.Selected);
     if (!Hero || Hero->IsHidden()) return;
     auto* Motion = Cast<UResidentMotion>(Hero->GetSkeletalMeshComponent()->GetAnimInstance());
     if (!Motion || Motion->Paused || D.Town->bLiveStale || PausedWorld || Arriving) return;
     PlayerControls(D,*Motion,Now);
-    if (Entered || !D.Town->ActiveInterior().IsEmpty() || Picking || ChatInput || Switching) return;
+    if (Entered || !D.Town->ActiveInterior().IsEmpty() || Picking || ChatInput || Switching || Conversation || Journal) return;
     auto Axis = [&](FKey A, FKey B) {
         return int(GetOwningPlayer()->IsInputKeyDown(A))-int(GetOwningPlayer()->IsInputKeyDown(B));
     };
     WalkYaw += 2.4 * Axis(EKeys::Right,EKeys::Left);
     FVector Input(Axis(EKeys::W,EKeys::S),Axis(EKeys::D,EKeys::A),0);
-    if (Showcase && CheckStage==9)
+    if (Showcase && CheckStage==13)
     {
         const double Age=Elapsed-ShowAt;
         if (Age<1.8) Input.X=-1;

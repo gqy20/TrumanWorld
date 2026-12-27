@@ -17,6 +17,7 @@ import hud_video
 import live_demo
 import ue
 from live import Live
+from workbench import Workbench
 
 ROLES = {1: "observer", 2: "truman", 3: "director", 4: "resident"}
 
@@ -29,6 +30,11 @@ def choice(text, saves):
 
 
 def command(role, text, places, peer=None, notes=()):
+    if role == 3:
+        parts = text.split()
+        controls = {"260": "clear", "261": "cloudy", "262": "rain", "263": "restock"}
+        if len(parts) == 2 and parts[0].isdecimal() and parts[1] in controls:
+            return "environment", dict(tick=int(parts[0]), action=controls[parts[1]])
     if role in (2, 4):
         fields = text.strip().split(maxsplit=3)
         if len(fields) == 4 and fields[0].isdecimal() and fields[2] == peer and peer:
@@ -45,8 +51,17 @@ def command(role, text, places, peer=None, notes=()):
                 return "actions", dict(
                     tick=int(stamp), action="share", agent_id=who, clue_id=body
                 )
-        if len(fields) == 2 and fields[0].isdecimal() and fields[1] == "76":
-            return "actions", dict(tick=int(fields[0]), action="buy")
+        if (
+            len(fields) == 3
+            and fields[0].isdecimal()
+            and fields[1] == "94"
+            and peer
+            and fields[2] == peer
+        ):
+            return "actions", dict(tick=int(fields[0]), action="gift", agent_id=peer)
+        local = {"76": "buy", "90": "take", "91": "use", "92": "sit", "93": "brew"}
+        if len(fields) == 2 and fields[0].isdecimal() and fields[1] in local:
+            return "actions", dict(tick=int(fields[0]), action=local[fields[1]])
     tick, key, *targets = text.split()
     if len(targets) > 1 or not tick.isdecimal():
         raise ValueError("Invalid action")
@@ -144,6 +159,10 @@ def player_frame(data, view, role):
         site=site,
         id=own.get("id", ""),
         roster=roster,
+        weather=view.get("weather", "clear"),
+        history=(view.get("history") or [])[-40:] if active else [],
+        relations=view.get("relations") or [] if active else [],
+        inventory=view.get("inventory") or [] if active else [],
         peers=peers,
         peer=peer.get("id", ""),
         peer_name=peer.get("name", ""),
@@ -221,9 +240,25 @@ class PlayerBridge(Live):
         self.grant = grant
         self.client, self.role = client, role
         self.world_headers = admin
+        self.sync_director()
         self.renew = time.monotonic() + 18
         self.place_ids = set()
         self.queued_at = None
+
+    def sync_director(self):
+        self.workbench = None
+        self.history_tick = None
+        for name in (
+            "director.enabled",
+            "director.json",
+            "director_result.json",
+            "director_history.json",
+        ):
+            (self.folder / name).unlink(missing_ok=True)
+        if self.role == 3:
+            self.workbench = Workbench(
+                self, self.world_headers.get("X-Demo-Admin-Password")
+            )
 
     def receipt(self, message):
         tmp = self.folder / "receipt.tmp"
@@ -231,8 +266,8 @@ class PlayerBridge(Live):
         tmp.replace(self.folder / "receipt.txt")
 
     def backfill(self, data, scene, request_id):
-        # Historical events are outside the role projection.
-        return
+        if self.role == 3:
+            super().backfill(data, scene, request_id)
 
     def project(self, data):
         view = self.client.get("view").raise_for_status().json()
@@ -274,6 +309,14 @@ class PlayerBridge(Live):
                     purchased=frame["feedback"].startswith("已购买咖啡"),
                     linked=any(n.get("related_ids") for n in view.get("clues", [])),
                     profile=bool(frame["name"]),
+                    turns=len(frame["history"]),
+                    items=len(frame["inventory"]),
+                    agreed=frame["reply"].startswith("约好了"),
+                    sky=frame["weather"],
+                    brewed="手冲咖啡" in frame["inventory"],
+                    seated=frame["feedback"].startswith("坐下"),
+                    consumed=frame["feedback"].startswith("已享用"),
+                    relationships=len(frame["relations"]),
                     paused=frame["paused"],
                 )
         if scene and self.queued_at is not None and scene["tick"] > self.queued_at:
@@ -298,6 +341,7 @@ class PlayerBridge(Live):
             raise
         self.client.headers.update(bearer)
         self.role = role
+        self.sync_director()
         self.inside = ""
         self.queued_at = None
         self.renew = time.monotonic() + 18
@@ -395,6 +439,14 @@ class PlayerBridge(Live):
                     {n["id"] for n in player["notes"]},
                 )
                 response = self.client.post(endpoint, json=payload)
+                if (
+                    response.status_code == 409
+                    and "RUN_TICK_IN_PROGRESS" in response.text
+                ):
+                    # The server never queued this action. Keep its original tick for revalidation.
+                    self.next_poll = 0
+                    super().poll()
+                    return
                 if response.is_success:
                     self.queued_at = self.last["tick"]
                     self.next_poll = 0
@@ -403,8 +455,17 @@ class PlayerBridge(Live):
                     if response.is_success
                     else "请求未接受，请刷新后重试"
                 )
+                if endpoint == "environment":
+                    self.queued_at = None
+                    message = (
+                        "已更新环境"
+                        if response.is_success
+                        else "今日已补给或尚未取样"
+                        if "RESTOCK_UNAVAILABLE" in response.text
+                        else "请刷新后重试"
+                    )
                 self.event(
-                    "play.action",
+                    "play.environment" if endpoint == "environment" else "play.action",
                     role=ROLES[self.role],
                     endpoint=endpoint,
                     action=payload.get("action") or payload.get("event_type"),
@@ -435,9 +496,40 @@ def verify_showcase(records):
     kinds = [r.get("action") for r in records if r["event"] == "play.action"]
     resident = [r for r in views if r.get("role") == "resident"]
     complete = (
-        kinds[:6] == ["power_outage", "investigate", "ask", "talk", "share", "move"]
-        and kinds[6:]
-        and all(k == "buy" for k in kinds[6:])
+        kinds[:12]
+        == [
+            "power_outage",
+            "investigate",
+            "ask",
+            "talk",
+            "share",
+            "talk",
+            "talk",
+            "move",
+            "take",
+            "brew",
+            "sit",
+            "use",
+        ]
+        and kinds[12:]
+        and all(k == "buy" for k in kinds[12:])
+        and any(r.get("agreed") for r in views)
+        and any(r.get("sky") == "rain" for r in views)
+        and any(r.get("turns", 0) >= 3 and r.get("relationships", 0) > 0 for r in views)
+        and all(
+            any(r.get(k) for r in resident) for k in ("brewed", "seated", "consumed")
+        )
+        and any(
+            r["event"] == "director.receipt"
+            and r.get("status") == "accepted"
+            and r.get("event_type") == "speed"
+            for r in records
+        )
+        and all(
+            not (r.get("turns") or r.get("items") or r.get("relationships"))
+            for r in views
+            if r.get("role") in ("director", "observer")
+        )
         and any(r.get("linked") and r.get("replied") for r in views)
         and any(r.get("clues") and r.get("profile") for r in resident)
         and any(r.get("entered") and r.get("purchased") for r in resident)
@@ -513,7 +605,7 @@ def menu(saves, check=False, showcase=False):
         return choice(path.read_text(encoding="utf8"), saves)
 
 
-def game(api, password, check=False, showcase=False, initial=None):
+def game(api, password, check=False, showcase=False, initial=None, check_seconds=38):
     admin = {"X-Demo-Admin-Password": password}
     with httpx.Client(
         base_url=api + "/runs/", headers=admin, trust_env=False, timeout=60
@@ -575,7 +667,7 @@ def game(api, password, check=False, showcase=False, initial=None):
                         run_id=run,
                         role=role,
                         bridge=bridge,
-                        duration=38 if check else 0,
+                        duration=check_seconds if check else 0,
                         showcase=showcase,
                     )
                     if check or showcase:

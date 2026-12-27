@@ -11,6 +11,7 @@ class InterventionHistoryTest(unittest.TestCase):
     def test_only_public_evidence_from_current_run_is_published(self):
         with tempfile.TemporaryDirectory() as folder:
             bridge = Mock(run="town", path="/api/runs/town/world", folder=Path(folder))
+            bridge.world_headers = {"X-Demo-Admin-Password":"fixture"}
             reply = bridge.connection.return_value.getresponse.return_value
             reply.status = 200
             reaction = dict(kind="departed", actor_id="alice", tick=2, private="hidden")
@@ -31,8 +32,11 @@ class InterventionHistoryTest(unittest.TestCase):
                 refresh_history(bridge, {"tick": 2})
 
             fetch()
+            self.assertEqual(bridge.connection.return_value.request.call_args.kwargs["headers"],
+                             bridge.world_headers)
             path = bridge.folder / "director_history.json"
             contents = path.read_bytes()
+            self.assertNotIn(b"fixture",contents)
             self.assertNotIn(b"hidden", contents)
             self.assertEqual(
                 json.loads(contents)["items"][0]["reactions"][0]["actor_id"], "alice"

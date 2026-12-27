@@ -168,27 +168,27 @@ else
             continue;
         if (!Leaving)
             Blocked.Add(Rect);
-        const bool Bubble = !Lines.IsEmpty();
-        if (Bubble)
+        const bool HasLines = !Lines.IsEmpty();
+        if (HasLines)
             PaintedBubbles.Add(Cast.Id);
-        const float L = Rect.Min.X, Top = Rect.Min.Y + (Bubble ? Slide : 0.f);
+        const float L = Rect.Min.X, Top = Rect.Min.Y + (HasLines ? Slide : 0.f);
         const bool Hovered = !Leaving && Area(L, Top, B, Height, Speech ? EAction::Dialogue : EAction::Resident,
                                    A.Index, Cast.Id);
         const bool Bright = Selected || A.Hover || Hovered;
-        const auto Fill = Bubble ? Paper : Bright ? Gold : Ink;
-        const auto Fore = Bubble || Bright ? Ink : White;
+        const auto Fill = HasLines ? Paper : Bright ? Gold : Ink;
+        const auto Fore = HasLines || Bright ? Ink : White;
         const float TailX = FMath::Clamp(float(A.Head.X), L + 10, L + B - 10);
         const float TailY = A.Head.Y >= Top + Height ? Top + Height - 2 : Top + 2;
         const auto Fade = [&](FLinearColor Color) {
-            Color.A *= Bubble ? Alpha : 1.f;
+            Color.A *= HasLines ? Alpha : 1.f;
             return Color;
         };
         FSlateDrawElement::MakeLines(Out, LeaderLayer, Geo(0, 0, W, H),
             TArray<FVector2f>{FVector2f(TailX, TailY), FVector2f(A.Head)},
-            ESlateDrawEffect::None, Fade(Bubble ? Paper : Gold), true, 1.7f);
-        Box(A.Head.X - 2.4f, A.Head.Y - 2.4f, 4.8f, 4.8f, Fade(Bubble ? Paper : Gold), true);
+            ESlateDrawEffect::None, Fade(HasLines ? Paper : Gold), true, 1.7f);
+        Box(A.Head.X - 2.4f, A.Head.Y - 2.4f, 4.8f, 4.8f, Fade(HasLines ? Paper : Gold), true);
         Box(L, Top + 2, B, Height, Fade(FLinearColor(0, 0, 0, .24f)));
-        if (Bubble)
+        if (HasLines)
         {
             Box(L, Top, B, Height, Fade(Paper));
             Text(L + 13, Top + 5, B - 78, 22, Name, Fade(Teal), 12);

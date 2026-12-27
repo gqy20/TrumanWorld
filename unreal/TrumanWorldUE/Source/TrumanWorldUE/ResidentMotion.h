@@ -59,6 +59,7 @@ class UResidentMotion : public UAnimInstance
         GazeRemaining=.18f;
     }
     // Local presentation only. Authoritative resource claims always win.
+    // The desk requests a station, but only the room allocator can grant it.
     FString FacilityRoom, FacilitySlot, FacilityClip;
     double FacilityUntil = 0;
     bool FacilityArrived = false;

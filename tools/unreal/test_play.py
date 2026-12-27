@@ -31,9 +31,14 @@ class PlayLiveTest(test_live.LiveFixture):
             admin={},
             grant=lambda role: {"token": "fresh"},
         )
+        self.assertTrue((self.folder / "director.enabled").is_file())
+        (self.folder / "director.json").write_text("{}")
         bridge.last = dict(story=["past"], timeline=["past"])
         bridge.change_role(2)
         self.assertEqual(bridge.role, 2)
+        self.assertIsNone(bridge.workbench)
+        for name in ("director.enabled", "director.json"):
+            self.assertFalse((self.folder / name).exists())
         self.assertEqual(client.headers, {"Authorization": "Bearer fresh"})
         self.assertEqual(bridge.last, dict(story=[], timeline=[]))
         client.delete.assert_called_once_with("sessions/current")
@@ -98,7 +103,14 @@ class PlayTest(unittest.TestCase):
         from play import verify_showcase
 
         rows = [
-            dict(event="play.view", clues=2, linked=True, replied=True),
+            dict(
+                event="play.view",
+                clues=2,
+                linked=True,
+                replied=True,
+                turns=3,
+                relationships=1,
+            ),
             dict(
                 event="play.view",
                 role="resident",
@@ -106,9 +118,15 @@ class PlayTest(unittest.TestCase):
                 profile=True,
                 entered=True,
                 purchased=True,
+                sky="rain",
+                agreed=True,
+                brewed=True,
+                seated=True,
+                consumed=True,
             ),
             dict(event="play.view", role="truman", onsite=False),
             dict(event="play.walk", http_status=200),
+            dict(event="director.receipt", status="accepted", event_type="speed"),
             dict(event="play.clock", state="pause"),
             dict(event="play.clock", state="resume"),
             dict(event="play.door", entered=True),
@@ -126,7 +144,13 @@ class PlayTest(unittest.TestCase):
                 "ask",
                 "talk",
                 "share",
+                "talk",
+                "talk",
                 "move",
+                "take",
+                "brew",
+                "sit",
+                "use",
                 "buy",
             )
         )
@@ -156,6 +180,24 @@ class PlayTest(unittest.TestCase):
         with self.assertRaises(httpx.HTTPStatusError):
             lease_request(denied, "sessions")
         denied.assert_called_once()
+
+    def test_local_props_and_gift_are_role_scoped(self):
+        for key, action in enumerate(("take", "use", "sit", "brew"), 90):
+            self.assertEqual(
+                command(4, f"3 {key}", set())[1], dict(tick=3, action=action)
+            )
+        self.assertEqual(command(2, "3 94 emma", set(), "emma")[1]["action"], "gift")
+        for role, line in [(3, "3 90"), (1, "3 91"), (2, "3 94 alice"), (4, "3 92 x")]:
+            with self.assertRaises(ValueError):
+                command(role, line, set(), "emma")
+
+    def test_environment_requires_director(self):
+        self.assertEqual(
+            command(3, "9 262", set()), ("environment", dict(tick=9, action="rain"))
+        )
+        for role in (1, 2, 4):
+            with self.assertRaises(ValueError):
+                command(role, "9 262", set())
 
     def test_world_selection(self):
         saves = [{"id": "saved"}]

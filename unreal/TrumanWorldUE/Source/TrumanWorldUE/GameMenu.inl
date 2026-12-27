@@ -61,10 +61,46 @@ if (MenuPage)
     }
     return Layer;
 }
-if (Role)
+if (Role && !FullDesk)
 {
     const bool Hero = IsPlayer();
     const float Mid = W*.5f;
+    if (Hero && !Picking)
+    {
+        for (int32 I=0; I<D->CastList.Num(); ++I)
+        {
+            const auto& Key=D->CastList[I].Id;
+            if (Key==Controlled) continue;
+            const auto* Actor=D->ActorAt(I);
+            if (!Actor || Actor->IsHidden()) continue;
+            FVector2D Head,Chest;
+            if (!Project(Actor->GetActorLocation()+FVector(0,0,105),Chest)) continue;
+            if (!Project(Actor->GetActorLocation()+FVector(0,0,168),Head)) Head=Chest-FVector2D(0,62);
+            const float Height=FMath::Clamp(float(Chest.Y-Head.Y),26.f,165.f);
+            const float Half=Height*.47f;
+            const bool Hover=Area(Chest.X-Half,Head.Y-12,2*Half,Height*2.65f,EAction::Menu,89,Key);
+            if (Hover && !Conversation && !Journal)
+            {
+                const auto* Profile=Town->PublicResidents.Find(Key);
+                Box(Head.X-65,Head.Y-38,130,30,Ink,true);
+                Text(Head.X-65,Head.Y-38,130,30,Profile ? Profile->Name : TEXT("交谈"),Gold,12,true);
+            }
+            if (!Bubble.IsEmpty() && Key==Speaker && !Conversation && !Journal && !ChatInput)
+            {
+                const float Age=GetWorld()->GetTimeSeconds()-BubbleStart;
+                if (Age<7.f)
+                {
+                    const float Alpha=FMath::Clamp(FMath::Min(Age*5.f,(7.f-Age)*3.f),0.f,1.f);
+                    const float BX=FMath::Clamp(float(Head.X)-128.f,258.f,W-574.f);
+                    const float BY=FMath::Clamp(float(Head.Y)-52.f+6*(1-Alpha),82.f,H-332.f);
+                    Box(BX,BY,256,42,FLinearColor(Ink.R,Ink.G,Ink.B,Alpha*.96f));
+                    Text(BX+12,BY,232,42,Bubble,FLinearColor(1,.95f,.8f,Alpha),12,true);
+                    Area(BX,BY,256,42,EAction::Menu,96);
+                }
+            }
+        }
+    }
+    WorldTargets=false;
     const auto* Site=Town->PublicPlaces.Find(HomeSite);
     const auto* Place=Town->PublicPlaces.Find(SelectedId);
     Box(22,20,250,54,Ink);
@@ -100,6 +136,7 @@ if (Role)
         Text(Mid-224,H-74,448,48,Switching ? TEXT("切换身份…") : PausedWorld ? TEXT("世界暂停  ·  按 P 继续") : TEXT("1 全岛    2 自由镜头    Tab 切换人物    8 自动跟拍"),White,12,true);
         return Layer;
     }
+    if (Role==3) Button(22,86,184,38,TEXT("导演工作台   ›"),EAction::Menu,true,88);
     if (Hero)
     {
         const auto* Near=Town->PublicPlaces.Find(NearbySite);
@@ -107,11 +144,11 @@ if (Role)
         Text(39,94,102,33,PlayerName,Paper,15);
         Text(145,94,99,33,Balance,Gold,13);
         Text(39,127,198,24,Work,Muted,11);
-        const TCHAR* Labels[]={TEXT("精力"),TEXT("饥饿"),TEXT("社交")};
+        const TCHAR* NeedLabels[]={TEXT("精力"),TEXT("饥饿"),TEXT("社交")};
         for (int32 I=0; I<3; ++I)
         {
             const float Y=155+I*27;
-            Text(39,Y,49,21,Labels[I],White,11);
+            Text(39,Y,49,21,NeedLabels[I],White,11);
             Box(87,Y+6,112,8,Teal,true);
             const float Value=FMath::Clamp(Vitals[I],0.f,100.f);
             if (Value>0) Box(87,Y+6,Value*1.12f,8,I==1 ? Gold : Mint,true);
@@ -139,13 +176,33 @@ if (Role)
             Button(R+62,296,168,34,Witness.IsEmpty() ? TEXT("保留线索") : TEXT("分享给 ")+WitnessName,EAction::Menu,true,77);
             Button(R+236,296,44,34,TEXT(">"),EAction::Menu,false,84);
         }
-        if (!Reply.IsEmpty() && GetWorld()->GetTimeSeconds()-ReplyStart<14)
+        #include "PlayerObjects.inl"
+        Button(22,359,110,33,TEXT("交谈记录"),EAction::Menu,Journal,96);
+        Button(140,359,110,33,TEXT("附近居民"),EAction::Menu,Conversation,99);
+        Box(22,397,228,33,Ink);
+        if (!WatchPeer.IsEmpty()) Button(Mid-80,84,160,35,TEXT("结束跟拍"),EAction::Menu,true,265);
+        Text(31,400,219,26,Belongings.IsEmpty() ? TEXT("随身物品  ·  空") : TEXT("随身  ·  ")+FString::Join(Belongings,TEXT("、")),Paper,11);
+        if (ChatInput) Text(Mid-215,H*.5f+32,430,30,TEXT("回车发送    ·    Esc 取消    ·    以“大家，”开头可群聊"),Paper,12,true);
+        const bool Waiting=PendingInput || WaitingTick>=0;
+        if (!ChatInput && !Waiting && !Conversation && !Journal && !Reply.IsEmpty() && GetWorld()->GetTimeSeconds()-ReplyStart<11)
         {
             const FString Words=Reply.Left(FMath::Max(1,int((GetWorld()->GetTimeSeconds()-ReplyStart)*23)));
+            const bool Offer=Reply.Contains(TEXT("确认赴约")) && DialoguePeer==Witness;
             Card(Mid-216,H-279,432,104);
+            if (Offer)
+            {
+                Button(Mid-157,H-319,151,34,TEXT("确认赴约"),EAction::Menu,true,253);
+                Button(Mid+6,H-319,151,34,TEXT("取消提议"),EAction::Menu,false,255);
+            }
             Text(Mid-198,H-273,395,27,Question.IsEmpty() ? TEXT("行动回应") : TEXT("我  ·  ")+Question,Gold,11);
             Text(Mid-198,H-242,395,27,Words.Left(24),White,13);
             Text(Mid-198,H-213,395,27,Words.Mid(24),White,13);
+        }
+        if (Waiting && !Question.IsEmpty() && !ChatInput)
+        {
+            Card(Mid-200,H-244,400,68);
+            Text(Mid-184,H-238,368,26,TEXT("我  ·  ")+Question,Paper);
+            Text(Mid-184,H-211,368,26,TEXT("等待对方回应…"),Gold);
         }
         Card(Mid-325,H-163,650,54);
         Button(Mid-315,H-155,124,38,OnSite ? TEXT("E  调查现场") : TEXT("离开现场"),EAction::Menu,OnSite,66);
@@ -161,12 +218,52 @@ if (Role)
         Text(W-280,130,240,32,Place->bPowerOutage ? TEXT("供电中断") : Place->bClosed ? TEXT("暂停开放") : TEXT("正常运行"),Paper,13);
     }
     Box(Mid-325,H-105,650,91,Ink);
-    Text(Mid-302,H-101,604,30,PausedWorld ? TEXT("世界已暂停    ·    按 P 继续") : PendingInput ? TEXT("等待下一步结算…") : MenuMessage.IsEmpty() ? (Hero ? TEXT("选择目的地，或在附近步行探索") : TEXT("选定地点后，干预将在世界推进时生效")) : MenuMessage,Muted,12);
+    Text(Mid-302,H-101,604,30,PausedWorld ? TEXT("世界已暂停    ·    按 P 继续") : (PendingInput || WaitingTick>=0) ? TEXT("等待下一步结算…") : MenuMessage.IsEmpty() ? (Hero ? TEXT("选择目的地，或在附近步行探索") : TEXT("选定地点后，干预将在世界推进时生效")) : MenuMessage,Muted,12);
     Button(Mid-305,H-66,40,38,TEXT("<"),EAction::Menu,false,61);
     Text(Mid-260,H-66,150,38,Place ? Place->Name : TEXT("选择地点"),Paper,14,true);
     Button(Mid-104,H-66,40,38,TEXT(">"),EAction::Menu,false,62);
     Button(Mid-44,H-66,112,38,Hero ? TEXT("前往") : TEXT("停业 3 步"),EAction::Menu,!Hero,63);
     Button(Mid+78,H-66,112,38,Hero ? TEXT("休息") : TEXT("断电 3 步"),EAction::Menu,false,64);
     Button(Mid+200,H-66,100,38,Hero ? TEXT("工作") : TEXT("全岛"),EAction::Menu,false,65);
+    if (Hero && (Conversation || Journal))
+    {
+        const float L=W-358, Top=82;
+        Area(0,0,W,H,EAction::Menu,95);
+        Card(L,Top,336,350);
+        Button(L+275,Top+12,47,30,TEXT("关闭"),EAction::Menu,false,95);
+        if (Conversation)
+        {
+            Text(L+18,Top+10,186,34,WitnessName,Gold,16);
+            Button(L+201,Top+12,66,30,TEXT("下一位"),EAction::Menu,false,79);
+            Text(L+18,Top+47,302,30,Bonds.FindRef(Witness),Mint,12);
+            const TCHAR* Actions[]={TEXT("自由交谈"),TEXT("询问线索"),TEXT("打招呼"),TEXT("约喝咖啡"),TEXT("问工作"),TEXT("问候大家"),TEXT("赠送物品"),TEXT("交谈记录")};
+            const int32 Codes[]={75,67,250,251,254,252,94,96};
+            for (int32 I=0;I<8;++I)
+                Button(L+16+156*(I%2),Top+86+48*(I/2),148,39,Actions[I],EAction::Menu,I==0,Codes[I]);
+            Text(L+18,Top+284,300,26,Belongings.IsEmpty() ? TEXT("暂无物品可赠送") : TEXT("赠送  ·  ")+Belongings[0],Muted);
+            Button(L+16,Top+311,148,31,TEXT("跟拍对方"),EAction::Menu,false,265);
+            Button(L+172,Top+311,148,31,TEXT("取消提议"),EAction::Menu,false,255);
+        }
+        else
+        {
+            Text(L+18,Top+10,235,32,TEXT("我的交谈记录"),Gold,15);
+            if (Exchanges.IsEmpty()) Text(L+18,Top+60,295,30,TEXT("靠近居民，按 T 开始交谈"),Muted);
+            else
+            {
+                const auto& Turn=Exchanges[Exchanges.Num()-1-JournalOffset];
+                Text(L+18,Top+45,300,28,FString::Printf(TEXT("%s   /   第 %d 步"),*Turn.Name,Turn.Tick),Mint,12);
+                const FString Said=Turn.Words.IsEmpty() ? FString(TEXT("对方发起交谈")) : TEXT("我  ·  ")+Turn.Words;
+                const int32 Rows=FMath::Clamp((Said.Len()+20)/21,1,6);
+                for (int32 I=0; I<Rows; ++I)
+                    Text(L+18,Top+75+I*17,300,17,Said.Mid(21*I,21),Muted,10);
+                for (int32 I=0; I<4; ++I)
+                    Text(L+18,Top+80+Rows*17+I*17,300,17,Turn.Answer.Mid(21*I,21),White,10);
+                Button(L+16,Top+254,96,34,TEXT("上一条"),EAction::Menu,false,97);
+                Text(L+116,Top+254,106,34,FString::Printf(TEXT("%d / %d"),Exchanges.Num()-JournalOffset,Exchanges.Num()),Paper,11,true);
+                Button(L+224,Top+254,96,34,TEXT("下一条"),EAction::Menu,false,98);
+                Button(L+16,Top+300,304,35,TEXT("继续交谈   ·   ")+Turn.Name,EAction::Menu,true,89,Turn.Peer);
+            }
+        }
+    }
     return Layer;
 }

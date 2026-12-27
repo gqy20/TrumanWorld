@@ -778,7 +778,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             name,
             args,
             markers,
-            timeout=300 if showcase else opts.duration + 150 if opts.duration else None,
+            timeout=420 if showcase else opts.duration + 150 if opts.duration else None,
             context=dict(
                 simulation_run_id=bridge.run,
                 map_id=bridge.last["map_id"],

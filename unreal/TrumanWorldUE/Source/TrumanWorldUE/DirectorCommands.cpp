@@ -186,9 +186,10 @@ void UDirectorDesk::PollDesk()
         if (IFileManager::Get().FileExists(*File) && FFileHelper::LoadFileToString(MenuMessage, *File))
         {
             IFileManager::Get().Delete(*File);
+            if (MenuMessage.Contains(TEXT("失败")) || MenuMessage.Contains(TEXT("未接受"))) WaitingTick=-1;
             if (Switching && MenuMessage.Contains(TEXT("失败"))) Switching=false;
         }
-        return;
+        if (!FullDesk) return;
     }
     const FString Folder = ASandboxGameMode::EvidenceDir();
     if (Folder.IsEmpty())
@@ -215,7 +216,7 @@ void UDirectorDesk::PollDesk()
             UE_LOG(LogDirectorDesk, Display, TEXT("TW_ORDER_RESULT request_id=%s status=%s"), *Pending,
                    Accepted ? TEXT("accepted") : Rejected ? TEXT("rejected") : TEXT("unknown"));
             Pending.Reset();
-            if (Accepted && (CheckStage == 4 || CheckStage == 7 || CheckStage == 10 ||
+            if (!Role && Accepted && (CheckStage == 4 || CheckStage == 7 || CheckStage == 10 ||
                              CheckStage == 12 || CheckStage == 14 || CheckStage == 16))
                 ++CheckStage;
         }
@@ -226,7 +227,7 @@ void UDirectorDesk::PollDesk()
             Pending.Reset();
         }
     }
-    if (CheckStage)
+    if (!Role && CheckStage)
         CheckWorkbench();
 }
 

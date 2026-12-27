@@ -154,7 +154,6 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         Box(X, Y + 3, B, A, FLinearColor(0, 0, 0, .24f));
         Box(X, Y, B, A, Ink);
     };
-    #include "GameMenu.inl"
     int32 VX, VY;
     PC->GetViewportSize(VX, VY);
     // All markers in this paint share the same camera and constrained viewport.
@@ -170,6 +169,7 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         P = FVector2D(P.X * W / VX, P.Y * H / VY);
         return P.X > 0 && P.X < W && P.Y > 0 && P.Y < H;
     };
+    #include "GameMenu.inl"
     const bool Live = Town->LiveTick >= 0;
     auto DisplayName = [&](const FString &Id) -> FString {
         const auto *Profile = Town->PublicResidents.Find(Id);
@@ -289,6 +289,15 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
         if (Feedback)
             Text(28, 149, 248, 26, LastOrder + TEXT("  ·  ") + Receipt, Muted, 10, true);
     }
+    if (FullDesk && Panel==EAction::Workbench)
+    {
+        Card(18,190,268,119);
+        Text(32,196,228,25,TEXT("环境与资源  /  每日可补给一次"),Gold,11);
+        const TCHAR* Choices[]={TEXT("晴朗"),TEXT("阴天"),TEXT("下雨"),TEXT("补样品")};
+        for (int32 I=0;I<4;++I)
+            Button(26+I*64,227,60,32,Choices[I],EAction::Menu,I==(Town->Raining ? 2 : Town->Overcast ? 1 : 0),260+I);
+        Text(31,264,238,33,MenuMessage,Muted,11);
+    }
     const int32 Minutes = FMath::RoundToInt(Town->LastHour * 60.f) % 1440;
     const FString Time = Live          ? D->LiveClock
                          : Minutes < 0 ? TEXT("--:--")
@@ -306,7 +315,8 @@ int32 UDirectorDesk::NativePaint(const FPaintArgs &, const FGeometry &G, const F
     Button(W - 365, 21, 83, 32, FString(LabelModes[LabelMode]) + TEXT("  ›"), EAction::Labels, LabelMode > 0);
     Card(W - 269, 16, 124, 42);
     Button(W - 264, 21, 114, 32, TEXT("导演工作台"), EAction::Workbench, Panel == EAction::Workbench);
-    Button(W - 132, 21, 109, 32, TEXT("操作指南  ?"), EAction::Help, Panel == EAction::Help);
+    if (FullDesk) Button(W-132,21,109,32,TEXT("返回小镇"),EAction::Menu,true,88);
+    else Button(W - 132, 21, 109, 32, TEXT("操作指南  ?"), EAction::Help, Panel == EAction::Help);
     const float Y = H - 65, X = FMath::Max(285.f, W / 2 - 241);
     Card(X, Y, 482, 47);
     for (int32 I = 1; I <= 8; ++I)
@@ -432,7 +442,8 @@ void UDirectorDesk::Activate(const FTarget &Target)
         return;
     if (Target.Action == EAction::Menu)
     {
-        MenuInput(Target.Index);
+        if (Target.Index==89) ChoosePerson(Target.Id);
+        else MenuInput(Target.Index);
         return;
     }
     if (Target.Action != EAction::Submit && Target.Action != EAction::Review &&
@@ -605,6 +616,18 @@ FReply UDirectorDesk::NativeOnMouseButtonDown(const FGeometry &G, const FPointer
     const auto Key = Event.GetEffectingButton();
     if (Key == EKeys::LeftMouseButton && Target)
         Activate(*Target);
+    if (Key==EKeys::LeftMouseButton && !Target && IsPlayer() && !Switching && !Picking)
+    {
+        int32 VX,VY;
+        GetOwningPlayer()->GetViewportSize(VX,VY);
+        const auto Size=G.GetLocalSize();
+        auto* D=GetOwningPlayer()->GetHUD<ATownDirector>();
+        if (D && Size.X>0 && Size.Y>0)
+        {
+            Conversation=Journal=false;
+            ObjectClick(*D,FVector2D(Pointer.X*VX/Size.X,Pointer.Y*VY/Size.Y));
+        }
+    }
     if ((!Target || Target->World) && (Key == EKeys::RightMouseButton || Key == EKeys::MiddleMouseButton))
     {
         Drag = Key;

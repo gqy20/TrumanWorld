@@ -24,7 +24,20 @@ const int32 Pages = FMath::Max(1, (Matches.Num() + 3) / 4);
 const int32 Current = FMath::Clamp(TimelinePage, 0, Pages - 1);
 Card(L, Top, 396, 470);
 Text(L + 18, Top, 116, 48, TimelineFilter == 4 ? TEXT("剧情追踪") : TEXT("剧情时间线"), White, 14);
-Text(L + 140, Top, 204, 48, FString::Printf(TEXT("本次观察    %d 条公开事件"), Matches.Num()), Muted, 10, true);
+if (FullDesk && Town->PublicTimeline.Num())
+{
+    Button(L+166,Top+9,170,31,ReplayLines.Num() ? TEXT("结束回放") : TEXT("回放最近公开事件"),EAction::Menu,ReplayLines.Num()!=0,264);
+    if (ReplayLines.Num())
+    {
+        const int32 RowIndex=FMath::Clamp(int32((GetWorld()->GetTimeSeconds()-ReplayStart)/2.5),0,ReplayLines.Num()-1);
+        const auto& Frame=ReplayLines[RowIndex];
+        Card(26,204,450,118);
+        Text(42,213,415,29,Frame.Id,Gold,13);
+        Text(42,249,415,32,Frame.Name,Paper,12);
+        Text(42,285,415,25,FString::Printf(TEXT("公开事件回放   %d / %d    ·    场景时间不回退"),RowIndex+1,ReplayLines.Num()),Muted,10);
+    }
+}
+else Text(L + 140, Top, 204, 48, FString::Printf(TEXT("本次观察    %d 条公开事件"), Matches.Num()), Muted, 10, true);
 Button(L + 352, Top + 8, 34, 32, TEXT("×"), EAction::Close);
 for (int32 I = 0; I < UE_ARRAY_COUNT(Filters); ++I)
     Button(L + 12 + 92 * I, Top + 49, I == 3 ? 108 : 86, 32, Filters[I], EAction::TimelineFilter,

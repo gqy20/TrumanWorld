@@ -45,7 +45,10 @@ def _project(data, run_id):
 def refresh_history(bridge, world):
     conn = bridge.connection(bridge.host, timeout=2)
     try:
-        conn.request("GET", bridge.path.removesuffix("/world") + "/director/interventions")
+        conn.request(
+            "GET", bridge.path.removesuffix("/world") + "/director/interventions",
+            headers=bridge.world_headers,
+        )
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError("History unavailable")
