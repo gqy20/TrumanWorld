@@ -927,6 +927,7 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         }
         Slot(TEXT("service"), 174, 51, 180);
         Slot(TEXT("queue"), 9, 51, 0);
+        Slot(TEXT("machine"), 9, 308, 0);
         Slot(TEXT("queue2"), -91, 51, 0);
         Slot(TEXT("standby1"), -191, 51, 0);
     }

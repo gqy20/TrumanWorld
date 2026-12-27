@@ -49,6 +49,11 @@ class UResidentMotion : public UAnimInstance
     FTransform CupRest;
     float CupLift = 0, GroundZ = 3;
     void AnimateCup(float Progress);
+    // Local presentation only. Authoritative resource claims always win.
+    FString FacilityRoom, FacilitySlot, FacilityClip;
+    double FacilityUntil = 0;
+    bool FacilityArrived = false;
+    void UseFacility(int32 Code, int32 Focus, const FString& Room, double Now);
     UPROPERTY()
     TObjectPtr<UAnimSequence> Current;
     UPROPERTY()
