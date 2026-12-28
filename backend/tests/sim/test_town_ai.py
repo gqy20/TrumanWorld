@@ -100,6 +100,28 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
         assert "answer" not in await investigation.dialogue_action("想喝咖啡吗")
 
 
+@pytest.mark.asyncio
+async def test_invalid_json_still_counts_usage_and_fences_are_unwrapped(tmp_path):
+    answers = iter(["invalid", '```json\n{"action":"keep"}\n```'])
+
+    def respond(request):
+        return httpx.Response(
+            200,
+            json={
+                "usage": {"input_tokens": 11, "output_tokens": 5},
+                "content": [{"type": "text", "text": next(answers)}],
+            },
+        )
+
+    ledger = tmp_path / "ledger"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        calls = Decisions(ledger, client, config=CONFIG)
+        assert await calls.complete(0, "reactor", "a", "", json.loads) is None
+        assert await calls.complete(0, "reactor", "a", "", json.loads) == {"action": "keep"}
+        assert report(ledger)["input_tokens"] == 22
+        assert report(ledger)["missing_usage"] == 0
+
+
 def test_no_trial_traversal_or_other_provider(tmp_path):
     with pytest.raises(ValueError):
         trial_dir(tmp_path, "../test")

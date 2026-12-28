@@ -95,12 +95,17 @@ class Decisions:
             if any(type(n) is not int or n < 0 for n in counts):
                 raise ValueError
             fresh, out, cached, written = counts
-            answer = (
-                "".join(i["text"] for i in data["content"] if i["type"] == "text")
-                .strip()
-                .strip('"')
-            )
-            choice = parse(answer)
+            try:
+                answer = (
+                    "".join(i["text"] for i in data["content"] if i["type"] == "text")
+                    .strip()
+                    .strip('"')
+                )
+                if answer.startswith("```json") and answer.endswith("```"):
+                    answer = answer[7:-3].strip()
+                choice = parse(answer)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                choice = None
             self.failures = 0
             self.record(
                 tick=tick,
@@ -110,6 +115,7 @@ class Decisions:
                 if topic not in {"dialogue", "planner", "reflector", "reactor"}
                 else None,
                 accepted=choice is not None,
+                action=getattr(choice, "action_type", None),
                 latency_ms=round((perf_counter() - started) * 1000),
                 role=role,
                 input=fresh,
@@ -120,7 +126,7 @@ class Decisions:
             )
             return choice
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
-            self.failures += 1
+            self.failures = 3 if status in (400, 401, 403, 404, 429) else self.failures + 1
             self.record(
                 tick=tick,
                 topic=topic,

@@ -51,23 +51,23 @@ async def run(output, mode, steps):
     Settings.model_config["env_file"] = None
     from scripts.town_replay import capture
 
-    folder = output / f"{mode}-{steps}"
+    folder = output / "isolated" / f"{mode}-{steps}"
     started = perf_counter()
     if folder.exists():
         raise FileExistsError(f"Trial already exists: {folder}")
     if mode == "offline":
-        await capture(folder, steps, 5, controlled=False, ordinary=24, quiet=True)
+        await capture(folder, steps, 5, controlled=False, ordinary=24, isolated=True)
     else:
         from scripts.town_ai import session
 
         async with session(mode, output) as brain:
             await capture(
-                folder, steps, 5, controlled=False, ordinary=24, ask=brain.calls, quiet=True
+                folder, steps, 5, controlled=False, ordinary=24, ask=brain.calls, isolated=True
             )
     result = dict(
         mode=mode, seed=42, elapsed_s=round(perf_counter() - started, 2), **summarize(folder)
     )
-    (output / f"{folder.name}.json").write_text(json.dumps(result, indent=2), encoding="utf8")
+    (folder.with_suffix(".json")).write_text(json.dumps(result, indent=2), encoding="utf8")
     print(json.dumps(result))
 
 

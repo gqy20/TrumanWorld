@@ -93,7 +93,7 @@ async def capture(
     ask=None,
     through=None,
     ordinary=0,
-    quiet=False,
+    isolated=False,
 ):
     from app.sim.town_deliberation import consult, pending
 
@@ -138,7 +138,10 @@ async def capture(
                     advice = await consult(data, ask, seen) if ask and data else None
                     token = pending.set(advice)
                     try:
-                        await service.run_tick(key)
+                        if isolated:
+                            await service.run_tick_isolated(key, engine)
+                        else:
+                            await service.run_tick(key)
                     finally:
                         pending.reset(token)
                     db.expire_all()
@@ -152,7 +155,7 @@ async def capture(
                     break
             if through is not None and data["tick"] != through:
                 raise RuntimeError("Insufficient steps")
-            if not quiet:
+            if not isolated:
                 print(json.dumps(data["town_society"], ensure_ascii=False))
     finally:
         await engine.dispose()

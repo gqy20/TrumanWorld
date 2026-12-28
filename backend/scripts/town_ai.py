@@ -27,6 +27,8 @@ def report(ledger):
     times = sorted(r["latency_ms"] for r in rows if "latency_ms" in r)
     return dict(
         requests=len(calls),
+        missing_usage=len(calls) - sum("input" in r for r in rows),
+        actions=dict(Counter(r["action"] for r in accepted if r.get("action"))),
         accepted=len(accepted),
         topics=dict(Counter(r["topic"] for r in accepted)),
         failures=len(calls) - len(accepted),
@@ -64,7 +66,7 @@ async def session(mode, output):
                 yield brain
             finally:
                 town_ai.reset(token)
-                summary = dict(mode=mode, **report(ledger))
+                summary = dict(last_mode=mode, **report(ledger))
                 (output / "usage.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
                 print(json.dumps(summary), flush=True)
     finally:
@@ -189,7 +191,11 @@ class TownBackend(HeuristicAgentBackend):
                     action_type="talk", target_agent_id=peer, message=obj["message"]
                 )
 
-        return (
-            await self.brain.calls.complete(tick, "reactor", invocation.agent_id, prompt, parse)
-            or base
+        decision = await self.brain.calls.complete(
+            tick, "reactor", invocation.agent_id, prompt, parse
         )
+        if decision is not None and decision != base:
+            self.brain.calls.record(
+                tick=tick, topic="override", before=base.action_type, after=decision.action_type
+            )
+        return decision or base
