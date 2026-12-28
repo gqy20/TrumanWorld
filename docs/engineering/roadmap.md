@@ -6,7 +6,7 @@
 
 ## 当前主线 · Windows 首次体验
 
-目标为本机离线试玩版 `0.1.0-alpha.1`。[交付约定 INT-021](INTEGRATION_BACKLOG.md#int-021-windows-试玩版) · [玩家流程](../product/FEATURE_PLAYABLE_TOWN.md#r1r5-首次体验)
+本机离线试玩版 `0.1.0-alpha.1` 已打包。[验收记录](INTEGRATION_TESTING.md#windows-试玩版-int-021) · [交付约定 INT-021](INTEGRATION_BACKLOG.md#int-021-windows-试玩版) · [玩家流程](../product/FEATURE_PLAYABLE_TOWN.md#r1r5-首次体验)
 
 | 阶段 | 交付与验证 |
 |---|---|
@@ -16,7 +16,7 @@
 | R4 | 首次体验引导观察、调查、交谈、换人和导演操作，允许跳过 |
 | R5 | 世界管理、备份和恢复、旧档保护、重启续玩 |
 
-后续 R6 优化交互和镜头，R7 接入 AI 配置与 Web，R8 完成独立设备、授权、安装升级和公开发布。
+后续 R6 优化交互和镜头，补充存档缩略图、镜头恢复和声音设置，R7 接入 AI 配置与 Web，R8 完成独立设备、授权、安装升级和公开发布。
 
 ## 楚门的世界
 
