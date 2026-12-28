@@ -77,6 +77,8 @@ def launch(saved, prefs, mode):
     root = tk.Tk()
     root.title("Truman World")
     root.overrideredirect(True)
+    # UE creates a black swap chain before the first scene receipt.
+    root.attributes("-topmost", True)
     root.geometry(
         "540x206+%d+%d"
         % (
