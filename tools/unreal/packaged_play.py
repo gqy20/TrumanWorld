@@ -21,11 +21,14 @@ RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
 QUALITY = ("low", "medium", "high", "epic")
 
 
-def graphics(resolution, quality, fps):
+def graphics(resolution, quality, fps, *, shipping=False):
     if resolution not in RESOLUTIONS or fps not in (30, 60):
         raise ValueError("Unsupported resolution or FPS")
     width, height = resolution.split("x")
     level = QUALITY.index(quality)
+    window = ["-windowed", f"-ResX={width}", f"-ResY={height}", "-ForceRes"]
+    if shipping:
+        return [*window, f"-TWQuality={level}", f"-TWMaxFPS={fps}"]
     settings = [
         f"sg.{key}Quality {level}"
         for key in (
@@ -42,10 +45,7 @@ def graphics(resolution, quality, fps):
         )
     ]
     return [
-        "-windowed",
-        f"-ResX={width}",
-        f"-ResY={height}",
-        "-ForceRes",
+        *window,
         "-ExecCmds=" + ",".join([*settings, f"t.MaxFPS {fps}"]),
     ]
 
@@ -97,7 +97,8 @@ def stage(name, *, user, display, **opts):
     ue.RUN, ue.CURRENT = folder, name
     print(folder, flush=True)
     ue.event("run.start", command=name, display=display)
-    exe = ROOT / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
+    exe = demo.game_executable(ROOT)
+    shipping = demo.is_shipping(ROOT)
     args = [
         exe,
         demo.ENTRY,
@@ -151,11 +152,13 @@ def stage(name, *, user, display, **opts):
         ue.execute(
             "packaged",
             args,
-            markers,
+            [] if shipping else markers,
             timeout=timeout,
             cwd=ROOT / "TrumanWorldUE",
             live=bridge,
         )
+        if shipping:
+            demo.check_ready(folder, name)
         if automated and name == "live":
             metrics = performance(folder)
             (folder / "performance.json").write_text(
@@ -255,6 +258,8 @@ def main():
         parser.error(
             "--duration requires --check live and a positive number of seconds"
         )
+    if demo.is_shipping(ROOT) and args.check not in (None, "host"):
+        parser.error("Use a Development package for automation and recording")
     os.environ.pop("UE_ROOT", None)
     # -S skips site and .pth execution. Only import dependencies staged for this host.
     deps = ROOT / "Client/dependencies"
@@ -266,7 +271,7 @@ def main():
     user = demo.user_dir()
     ue.OUT = user / "Saved/Automation"
     display = graphics(
-        args.resolution, args.quality, 30 if args.check == "showcase" else args.fps
+        args.resolution, args.quality, 30 if args.check == "showcase" else args.fps, shipping=demo.is_shipping(ROOT)
     )
     # Private host process. The existing role/lease loop owns all menu and game decisions.
     play.stage = partial(stage, user=user, display=display)
@@ -334,6 +339,9 @@ def main():
         with (folder / "host.lock").open("a+b") as lock:
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            from world_saves import protect
+
+            protect(folder)
             asyncio.run(live_demo.run(folder, 0, play=play.game))
 
 

@@ -86,12 +86,30 @@ def build(config="Development"):
     print(root / "Launch.cmd")
 
 
+def game_executable(root):
+    binaries = root / "TrumanWorldUE/Binaries/Win64"
+    shipping = binaries / "TrumanWorldUE-Win64-Shipping.exe"
+    return shipping if shipping.is_file() else binaries / "TrumanWorldUE.exe"
+
+
+def is_shipping(root):
+    return game_executable(root).name.endswith("-Shipping.exe")
+
+
+def check_ready(run, mode):
+    ready = run / "ready.txt"
+    if not ready.is_file() or ready.read_text(encoding="utf8").split()[:1] != [mode]:
+        raise RuntimeError(f"Missing Shipping {mode} startup receipt: {ready}")
+
+
 def launch(opts):
     root = opts.package.resolve()
     # Start the game directly so timeouts and exit codes refer to it, not the prerequisite bootstrap.
-    exe = root / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
+    exe = game_executable(root)
     if not exe.is_file():
         raise FileNotFoundError(exe)
+    if is_shipping(root) and (opts.run_id or opts.record or opts.story or opts.capture or opts.duration):
+        raise ValueError("Shipping supports local play and snapshots only. Use Play.cmd or Launch.cmd.")
     user = user_dir()
     run = user / "Saved/Automation/runs" / uuid4().hex
     run.mkdir(parents=True)
@@ -235,12 +253,14 @@ def run_game(opts, root, exe, user, run, password):
     result = ue.execute(
         "packaged",
         args,
-        markers,
+        [] if is_shipping(root) else markers,
         timeout=seconds + 180 if smoke else None,
         cwd=root / "TrumanWorldUE",
         live=None if opts.archive_frames else bridge,
         context={"simulation_run_id": bridge.run} if bridge else None,
     )
+    if is_shipping(root):
+        check_ready(run, "snapshot")
     if opts.archive_frames:
         from recording import encode_archive
         result["recording"] = encode_archive(run, opts.record, bridge)

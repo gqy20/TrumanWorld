@@ -7,6 +7,11 @@
 #include "TimerManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
+#if UE_BUILD_SHIPPING
+#include "GameFramework/GameUserSettings.h"
+#include "Scalability.h"
+#include "HAL/IConsoleManager.h"
+#endif
 #include "UnrealClient.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
@@ -41,7 +46,12 @@ void ASandboxGameMode::StartPlay()
     const bool bLive = FParse::Param(FCommandLine::Get(), TEXT("TWLive"));
     const bool bSnapshot = FParse::Param(FCommandLine::Get(), TEXT("TWSnapshot"));
 #if UE_BUILD_SHIPPING
-    if (bLive == bSnapshot || EvidenceDir().IsEmpty())
+    int32 Quality = 1, MaxFPS = 60;
+    FParse::Value(FCommandLine::Get(), TEXT("TWQuality="), Quality);
+    FParse::Value(FCommandLine::Get(), TEXT("TWMaxFPS="), MaxFPS);
+    auto* Settings = UGameUserSettings::GetGameUserSettings();
+    if (!Settings || Quality < 0 || Quality > 3 || (MaxFPS != 30 && MaxFPS != 60) ||
+        bLive == bSnapshot || EvidenceDir().IsEmpty())
     {
         FGenericPlatformMisc::RequestExitWithStatus(false, 1);
         return;
@@ -54,6 +64,9 @@ void ASandboxGameMode::StartPlay()
             FGenericPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }
+    Settings->SetOverallScalabilityLevel(Quality);
+    Settings->SetFrameRateLimit(float(MaxFPS));
+    Settings->ApplyNonResolutionSettings();
 #endif
     if (bLive)
     {
@@ -105,7 +118,11 @@ void ASandboxGameMode::StartPlay()
                *GetWorld()->GetMapName(), *It->GetName());
 #if UE_BUILD_SHIPPING
         // The installed engine compiles out Shipping logs. A fresh run directory replaces stdout markers.
-        if (!FFileHelper::SaveStringToFile(bLive ? TEXT("live") : TEXT("snapshot"),
+        const auto Levels = Scalability::GetQualityLevels();
+        const auto* Limit = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+        const FString Ready = FString::Printf(TEXT("%s %d %d %d"), bLive ? TEXT("live") : TEXT("snapshot"),
+            Levels.ShadowQuality, Levels.TextureQuality, Limit ? Limit->GetInt() : -1);
+        if (!FFileHelper::SaveStringToFile(Ready,
             *(EvidenceDir() / TEXT("ready.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
             FGenericPlatformMisc::RequestExitWithStatus(false, 1);
 #else
