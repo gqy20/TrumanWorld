@@ -20,6 +20,12 @@ class PlayerTests(unittest.TestCase):
             self.assertIn("r.ScreenPercentage 100", " ".join(args))
         with patch.dict("os.environ", RESOLUTION="3840x2160", FPS="60"):
             self.assertIn("-TWRecord60", video.render_args(True))
+            args = video.render_args(True, benchmark=True)
+            self.assertIn("-TWFrameTimes", args)
+            self.assertIn("-TWShowcase", args)
+            self.assertIn("-RenderOffscreen", args)
+            self.assertNotIn("-TWRecordHUD", args)
+            self.assertNotIn("-TWRecord60", args)
         for key in ("QUALITY", "FPS", "RESOLUTION"):
             with (
                 patch.dict("os.environ", {key: "30,quit"}),

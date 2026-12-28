@@ -610,20 +610,35 @@ class PlayerBridge(Live):
 
 
 def showcase_metrics(records):
-    waits = set()
+    waits = {}
+    last_time = None
     longest = 0.0
+    wall_times = []
     for row in records:
-        if row.get("code") != "TW_YIELD" or not row.get("agent_id"):
+        code = row.get("code")
+        if code not in ("TW_YIELD", "TW_AGENT_REMOVED", "TW_HUD_RECORD_DONE", "TW_TOUR_STEP"):
             continue
-        actor = row["agent_id"]
-        if row.get("waiting") == 1:
-            waits.add(actor)
+        if row.get("engine_time"):
+            last_time = datetime.strptime(row["engine_time"], "%Y.%m.%d-%H.%M.%S:%f")
+        actor = row.get("agent_id")
+        if not actor:
+            continue
+        if code == "TW_AGENT_REMOVED":
+            waits.pop(actor, None)
+        elif row.get("waiting") == 1:
+            waits[actor] = last_time
         elif row.get("waiting") == 0:
-            waits.discard(actor)
+            waits.pop(actor, None)
             longest = max(longest, row.get("seconds", 0))
+            if "wall_s" in row:
+                wall_times.append(row["wall_s"])
+    open_times = [(last_time - start).total_seconds() for start in waits.values() if start and last_time]
     capture = next((r for r in reversed(records) if r.get("code") == "TW_HUD_RECORD_DONE"), {})
     return dict(
-        still_waiting=len(waits), longest_finished_wait_s=longest,
+        still_waiting=len(waits), longest_sim_wait_s=longest,
+        longest_open_wait_s=max(open_times, default=None),
+        longest_finished_wait_s=max(wall_times, default=None),
+        waits_over_2s=sum(t > 2 for t in wall_times) if wall_times else None,
         **{k: capture.get(k) for k in ("game_fps", "capture_fps", "over_50ms", "worst_ms", "dropped")},
     )
 
@@ -727,7 +742,7 @@ def stage(name, **opts):
             ue.engine_root() / "Engine",
             opts=SimpleNamespace(studio_cast=True, film=False, **opts),
         )
-        if opts.get("showcase"):
+        if opts.get("showcase") and not opts.get("benchmark"):
             movie = ue.RUN / "HUD.mp4"
             if not movie.is_file() or not movie.stat().st_size:
                 raise RuntimeError(f"Missing HUD recording: {movie}")
@@ -783,7 +798,7 @@ def menu_choice(folder, saves, showcase=False):
         return choice(action, saves)
 
 
-def game(api, password, check=False, showcase=False, initial=None, check_seconds=38):
+def game(api, password, check=False, showcase=False, initial=None, check_seconds=38, benchmark=False):
     admin = {"X-Demo-Admin-Password": password}
     with httpx.Client(
         base_url=api + "/runs/", headers=admin, trust_env=False, timeout=60
@@ -800,7 +815,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                 (None, 30, 2) if check else menu(saves, showcase=showcase)
             )
             initial = None
-            if showcase:
+            if showcase and not benchmark:
                 menu_id = ue.RUN.name
             if not selected:
                 return
@@ -893,6 +908,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         bridge=bridge,
                         duration=check_seconds if check else 0,
                         showcase=showcase,
+                        benchmark=benchmark,
                     )
                     if check or showcase:
                         records = [
@@ -903,6 +919,13 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         ]
                         if showcase:
                             metrics = showcase_metrics(records)
+                            if benchmark:
+                                from recording import engine_metrics
+
+                                engine = engine_metrics(folder, "live.log")
+                                if not engine:
+                                    raise RuntimeError("Missing UE frame times")
+                                metrics.update(game_fps=engine["fps"], engine=engine)
                             ue.event("play.metrics", **metrics)
                             print(json.dumps(metrics), flush=True)
                             verify_showcase(records)
@@ -923,7 +946,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         lease_request(host.post, f"{run}/pause")
                     finally:
                         lease_request(client.delete, "sessions/current")
-            if showcase:
+            if showcase and not benchmark:
                 hud_video.join(menu_id, folder.name)
             if check or showcase or not (folder / "return.txt").is_file():
                 return
@@ -931,7 +954,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", choices=("menu", "live", "showcase"))
+    parser.add_argument("--check", choices=("menu", "live", "showcase", "benchmark"))
     parser.add_argument("--population", choices=(6, 12, 30), type=int)
     parser.add_argument("--role", choices=ROLES.values())
     args = parser.parse_args()
@@ -952,7 +975,9 @@ if __name__ == "__main__":
                     play=partial(
                         game,
                         check=args.check == "live",
-                        showcase=args.check == "showcase",
+                        showcase=args.check in ("showcase", "benchmark"),
+                        benchmark=args.check == "benchmark",
+                        initial=(None, 30, 3) if args.check == "benchmark" else None,
                     ),
                 )
             )

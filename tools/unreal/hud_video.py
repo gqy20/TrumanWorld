@@ -42,7 +42,7 @@ def settings(showcase=False):
     return width, height, quality, int(fps)
 
 
-def render_args(showcase):
+def render_args(showcase, *, benchmark=False):
     width, height, quality, fps = settings(showcase)
     level = ("low", "medium", "high", "epic").index(quality)
     groups = (
@@ -61,13 +61,13 @@ def render_args(showcase):
     commands += ["r.ScreenPercentage 100", f"t.MaxFPS {fps}"]
     return [
         "-TWShowcase" if showcase else "-TWPlaytest",
-        "-TWRecordHUD",
+        "-TWFrameTimes" if benchmark else "-TWRecordHUD",
         "-RenderOffscreen",
         "-ForceRes",
         f"-ResX={width}",
         f"-ResY={height}",
         "-ExecCmds=" + ",".join(commands),
-        *(["-TWRecord60"] if fps == 60 else []),
+        *(["-TWRecord60"] if fps == 60 and not benchmark else []),
     ]
 
 

@@ -2,7 +2,7 @@
 
 **当前可试玩版本**　Windows 离线包 `0.1.0-alpha.2`。[进入小镇](docs/PLAY.md) · [版本变化](CHANGELOG.md) · [验收记录](docs/engineering/INTEGRATION_TESTING.md)
 
-**开发中 · Alpha.3**　30 人离屏试玩已跑通，先处理长时间让行和录制掉帧。[本轮数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)来自开发版，尚未更新发行包。
+**开发中 · Alpha.3**　30 人离屏试玩已跑通，优先排查长帧和交谈失败重试。[本轮数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)来自开发版，尚未更新发行包。
 
 ## 近期优先级
 
@@ -10,10 +10,10 @@
 |---|---|---|---|
 | P0 | 交谈失败与重试 | UE 与后端 | 实机复现 409，确认草稿仅原对象可见，手动重发后定位新回复 |
 | P0 | 快速干预与引导 | UE 与后端 | 已核对公寓停电与客户端回执，补测切换目标、身份及事件过期后的引导 |
-| Q5 | 让行最长 9.77 秒，结束时 2 人等待 | UE | 复测窄路会车、排队与进出门，记录等待时长和未恢复的阻塞 |
-| Q6 | 前景和咖啡馆屋顶遮挡跟拍对象 | UE | 从出门录到赴约，核对遮脸时长、进出室内和多人取景 |
+| Q5 | 高峰让行 | UE | 复测最长 0.68 秒，结束无人等待。扩展到多种子高峰，排查超过 2 秒的停滞 |
+| Q6 | 跟拍过渡和多人取景 | UE | 已检查切换时的视线方向，继续量化前景和咖啡馆屋顶遮挡时长 |
 | Q7 | 转身、手势和物品接触不自然 | UE | 抽查起身、交谈、递接与动作取消，区分动画和真实物品转移 |
-| Q8 | 录制补帧掩盖实际帧率 | 性能优化 | 固定设备和路线，分开测录制开关、首次全岛切换和帧耗时，目标为 1080p 60 FPS、1440p 30 FPS |
+| Q8 | 1080p 关闭录制平均 56.18 FPS | 性能优化 | 用 `make ue-benchmark` 和 `make ue-showcase` 复测长帧与采集开销，目标为 1080p 60 FPS、1440p 30 FPS |
 | P1 | 离线回答与首次启动 | 后端与 UE | 盲测饮品追问，复测连续点击和冷启动时的反馈 |
 
 复测用 [Q3–Q4 步行录像与数据](docs/engineering/INTEGRATION_TESTING.md#q3q4-街道与人物移动)对照，执行 `make acceptance-local`。再让[新手、社交和导演](docs/product/FEATURE_AI_PLAYTEST.md)分别用新档盲玩，按[首轮问题](docs/engineering/INTEGRATION_TESTING.md#ai-试玩-int-023)复核。

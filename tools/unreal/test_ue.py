@@ -10,6 +10,10 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_wait_clock(self):
+        fields = ue.diagnostic("TW_YIELD id=alice waiting=0 seconds=4.2 wall_s=1.73")
+        self.assertEqual((fields["seconds"], fields["wall_s"]), (4.2, 1.73))
+
     def test_recording_separates_engine_and_capture_rates(self):
         fields = ue.diagnostic(
             "TW_HUD_RECORD_DONE frames=300 dropped=5 seconds=10.000 game_fps=54.21 "

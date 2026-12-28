@@ -172,6 +172,8 @@ class PlayTest(unittest.TestCase):
             engine.OUT = Path(tmp)
             with self.assertRaisesRegex(RuntimeError, "Missing HUD recording"):
                 stage("live", showcase=True)
+            stage("live", showcase=True, benchmark=True)
+            self.assertTrue(engine.step.call_args.kwargs["opts"].benchmark)
 
     def test_follow_up_needs_own_note_and_nearby_peer(self):
         line = "7 67 emma outage"
@@ -188,12 +190,19 @@ class PlayTest(unittest.TestCase):
 
         result = showcase_metrics([
             dict(code="TW_YIELD", agent_id="a", waiting=1),
-            dict(code="TW_YIELD", agent_id="b", waiting=1),
-            dict(code="TW_YIELD", agent_id="a", waiting=0, seconds=1.73),
-            dict(code="TW_HUD_RECORD_DONE", game_fps=53, capture_fps=25),
+            dict(code="TW_YIELD", agent_id="b", waiting=1, engine_time="2026.12.28-09.00.00:100"),
+            dict(code="TW_YIELD", agent_id="c", waiting=1),
+            dict(code="TW_AGENT_REMOVED", agent_id="c"),
+            dict(code="TW_YIELD", agent_id="a", waiting=0, seconds=4.2, wall_s=1.73),
+            dict(code="TW_HUD_RECORD_DONE", game_fps=53, capture_fps=25,
+                 engine_time="2026.12.28-09.00.12:100"),
         ])
         self.assertEqual(result["still_waiting"], 1)
+        self.assertEqual(result["longest_open_wait_s"], 12)
         self.assertEqual(result["longest_finished_wait_s"], 1.73)
+        self.assertEqual(result["longest_sim_wait_s"], 4.2)
+        self.assertEqual(result["waits_over_2s"], 0)
+        self.assertIsNone(showcase_metrics([])["longest_finished_wait_s"])
         self.assertEqual(result["capture_fps"], 25)
 
     def test_showcase_requires_actual_displacement(self):

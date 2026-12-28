@@ -7,6 +7,9 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/CoreDelegates.h"
 #include "Slate/SceneViewport.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 #if !UE_BUILD_SHIPPING
 namespace
@@ -46,11 +49,23 @@ struct FHudRecording
             Driver = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_PLAYTEST_DIR"));
         if (FParse::Param(FCommandLine::Get(), TEXT("TWRecord60"))) FPS = 60;
         void *Read = nullptr;
+#if PLATFORM_WINDOWS
+        // A raw 1080p frame is 8 MiB. Avoid a kernel handoff for each small default pipe buffer.
+        SECURITY_ATTRIBUTES Attr{sizeof(SECURITY_ATTRIBUTES), nullptr, 1};
+        if (!::CreatePipe(&Read, &Input, &Attr, 8 * 1024 * 1024))
+            return false;
+        if (!::SetHandleInformation(Input, HANDLE_FLAG_INHERIT, 0))
+        {
+            FPlatformProcess::ClosePipe(Read, Input);
+            return false;
+        }
+#else
         if (!FPlatformProcess::CreatePipe(Read, Input, true))
             return false;
+#endif
         const FString Args = FString::Printf(
             TEXT("-hide_banner -loglevel error -nostdin -n -f rawvideo -pix_fmt bgra -s %dx%d ")
-            TEXT("-filter_threads 2 -framerate %d -use_wallclock_as_timestamps 1 -i pipe:0 -an -r %d -fps_mode cfr ")
+            TEXT("-filter_threads 2 -probesize 32 -analyzeduration 1 -framerate %d -use_wallclock_as_timestamps 1 -i pipe:0 -an -r %d -fps_mode cfr ")
             TEXT("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v h264_nvenc -preset p4 -cq 16 ")
             TEXT("-pix_fmt yuv420p -movflags +faststart \"%s\""), Size.X, Size.Y, FPS, FPS, *Output);
         Encoder = FPlatformProcess::CreateProc(*Exe, *Args, false, true, true, nullptr, 0, nullptr, nullptr, Read);

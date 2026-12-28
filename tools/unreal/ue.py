@@ -126,13 +126,13 @@ def diagnostic(line):
         ):
             fields[key] = int(value)
         elif key in ("speed", "delta_cm", "seconds", "duration_s", "build_ms", "width_cm",
-                     "rss_mib", "texture_mib", "game_fps", "capture_fps", "worst_ms") and re.fullmatch(
+                     "rss_mib", "texture_mib", "wall_s", "game_fps", "capture_fps", "worst_ms") and re.fullmatch(
             r"\d+(?:\.\d+)?", value
         ):
             fields[key] = float(value)
         elif key == "agent" or (key == "id" and match[1].startswith((
             "TW_AGENT_", "TW_ANIMATION_", "TW_POSITION_", "TW_PATH", "TW_MOTION",
-            "TW_ARRIVED", "TW_ROOM_", "TW_STATE_TREE", "TW_YIELD", "TW_LIVE_FAILED",
+            "TW_ARRIVED", "TW_ROOM_", "TW_STATE_TREE", "TW_YIELD", "TW_AVOID", "TW_LIVE_FAILED",
             "TW_CAMERA_ANGLE", "TW_DIRECTOR_SHOT",
         ))):
             fields["agent_id"] = value
@@ -216,7 +216,8 @@ def execute(
             if source not in first_warnings:
                 first_warnings[source] = dict(frame, line=number, message=line[:600])
             warning_sources[source] = warning_sources.get(source, 0) + 1
-        if "TW_" in line and "Command Line" not in line:
+        # Keep frame samples in the raw log. Per-frame JSON writes bias the benchmark.
+        if "TW_" in line and "Command Line" not in line and "TW_FRAME_TIME " not in line:
             detail = diagnostic(line)
             marker = detail.get("code")
             if marker == "TW_LIVE_BEGIN":
@@ -737,10 +738,11 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 raise ValueError("Alice C 动作清单不匹配")
             characters["alice"] = sample
     showcase = getattr(opts,"showcase",False)
-    recording = showcase or getattr(opts, "playtest", False)
-    if recording:
+    benchmark = getattr(opts, "benchmark", False)
+    recording = (showcase or getattr(opts, "playtest", False)) and not benchmark
+    if recording or benchmark:
         import hud_video
-        args.extend(hud_video.render_args(showcase))
+        args.extend(hud_video.render_args(showcase, benchmark=benchmark))
     else:
         args.extend(["-ResX=960", "-ResY=540", "-ForceRes"])
     if name == "live":

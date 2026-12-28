@@ -29,6 +29,8 @@ bool FStoryCameraTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Chinese summary"), EventNames().FindRef(TEXT("conversation_started")) == TEXT("发起交谈"));
     const FBox Person = FBox::BuildAABB(FVector(100, 0, 80), FVector(30, 30, 81));
     const FVector Target(200, 0, 80);
+    TestTrue(TEXT("Keep a centered transition"), CanBlendToSubject(FVector(0,0,80), FVector::ForwardVector, Target));
+    TestFalse(TEXT("Cut away from foreground roof"), CanBlendToSubject(FVector(0,0,80), FVector::RightVector, Target));
     TestTrue(TEXT("Bystander blocks a low angle"), BlocksSubject(Person, FVector(0, 0, 110), Target));
     TestFalse(TEXT("Overhead clears the bystander"), BlocksSubject(Person, FVector(200, 0, 350), Target));
     TestFalse(TEXT("Ignore bounds around the subject"), BlocksSubject(Person, FVector::ZeroVector, Person.GetCenter()));

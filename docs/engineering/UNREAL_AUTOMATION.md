@@ -8,6 +8,8 @@ Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.
 make ue-check
 ```
 
+用 `make ue-benchmark RESOLUTION=1920x1080 QUALITY=high FPS=60` 从导演身份开始，在临时世界跑 30 人离屏路线，跳过菜单与录像。结束后查看 `play.metrics` 中的平均帧率和 P95 帧耗时。将目标换成 `ue-showcase` 可对照开启录制的小镇段。两次使用独立新档，居民行为可能不同。
+
 日常增量编译用 `make ue-build`，游戏验收用 `make ue-showcase`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
 
 ## 人物生成前置条件

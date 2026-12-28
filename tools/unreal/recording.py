@@ -105,8 +105,8 @@ def capture_metrics(times):
     return interval_metrics((b - a) / 1e6 for a, b in zip(times, times[1:]))
 
 
-def engine_metrics(folder):
-    log = folder / "packaged.log"
+def engine_metrics(folder, log_name="packaged.log"):
+    log = folder / log_name
     if not log.exists():
         return None
     with log.open(encoding="utf8", errors="replace") as lines:

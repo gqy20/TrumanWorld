@@ -30,6 +30,7 @@ class MakeTests(unittest.TestCase):
             "backend-test",
             "ue-build",
             "ue-showcase",
+            "ue-benchmark",
             "ue-playtest",
             "ue-playtest-suite",
             "ue-playtest-step",

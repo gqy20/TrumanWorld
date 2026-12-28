@@ -56,8 +56,10 @@ async def run(
     # The application resets running worlds on startup. Never load the developer's database.
     Settings.model_config["env_file"] = None
     database = folder / "live.sqlite"
+    # The final tick can hold the writer past SQLite's five-second default.
+    # Keep the lock wait below the play client's 15-second request deadline.
     os.environ.update(
-        TRUMANWORLD_DATABASE_URL=f"sqlite+aiosqlite:///{database.as_posix()}",
+        TRUMANWORLD_DATABASE_URL=f"sqlite+aiosqlite:///{database.as_posix()}?timeout=12",
         TRUMANWORLD_AGENT_BACKEND="heuristic",
         TRUMANWORLD_DIRECTOR_BACKEND="heuristic",
         TRUMANWORLD_SCHEDULER_INTERVAL_SECONDS="7",
@@ -162,8 +164,10 @@ async def run(
                     verify_workbench(trace)
         finally:
             server.should_exit = True
-            await task
-            await async_engine.dispose()
+            try:
+                await task
+            finally:
+                await async_engine.dispose()
 
 
 if __name__ == "__main__":

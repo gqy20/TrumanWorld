@@ -164,23 +164,35 @@ TMap<FString, FString> AssignStations(TArray<FStationRequest> &Requests, const T
                 break;
             }
     }
-    // standby1 can itself be an authoritative queue resource. Assign overflow last.
+    // Rank overflow first, then keep its occupants in place. Explicit queue claims win above.
+    TArray<FString, TInlineAllocator<5>> Available;
+    for (int32 N = 1; N <= 5; ++N)
+    {
+        const FString Key = FString::Printf(TEXT("standby%d"), N);
+        if (Stations.Contains(Key) && !Used.Contains(Key))
+            Available.Add(Key);
+    }
+    TArray<FString, TInlineAllocator<5>> Overflow;
     for (auto &Request : Requests)
     {
         if (Next.Contains(Request.Id))
             continue;
         if (Request.Priority > 0)
             Request.Action = TEXT("queue");
-        for (int32 N = 1; N <= 5; ++N)
+        if (Overflow.Num() < Available.Num())
+            Overflow.Add(Request.Id);
+    }
+    for (int32 I = Available.Num() - 1; I >= 0; --I)
+    {
+        const FString &Id = Stations.FindChecked(Available[I]).Agent;
+        if (Overflow.RemoveSingle(Id))
         {
-            const FString Key = FString::Printf(TEXT("standby%d"), N);
-            if (!Stations.Contains(Key) || Used.Contains(Key))
-                continue;
-            Used.Add(Key);
-            Next.Add(Request.Id, Key);
-            break;
+            Next.Add(Id, Available[I]);
+            Available.RemoveAt(I);
         }
     }
+    for (int32 I = 0; I < Overflow.Num(); ++I)
+        Next.Add(Overflow[I], Available[I]);
     return Next;
 }
 
@@ -629,6 +641,17 @@ bool FTownStationTest::RunTest(const FString &Parameters)
     Next = AssignStations(People, Stations);
     TestEqual(TEXT("Keep explicit queue position"), Next.FindRef(TEXT("zoe")), FString(TEXT("standby1")));
     TestEqual(TEXT("Overflow cannot take another claim"), Next.FindRef(TEXT("bob")), FString(TEXT("standby2")));
+    Stations.FindChecked(TEXT("standby1")).Agent = TEXT("bob");
+    Next = AssignStations(People, Stations);
+    TestEqual(TEXT("Explicit queue displaces overflow"), Next.FindRef(TEXT("zoe")), FString(TEXT("standby1")));
+    People.Reset();
+    for (const TCHAR *Id : {TEXT("alice"), TEXT("bob"), TEXT("zoe")})
+        People.AddDefaulted_GetRef().Id = Id;
+    Stations.FindChecked(TEXT("standby2")).Agent = TEXT("zoe");
+    Next = AssignStations(People, Stations);
+    TestEqual(TEXT("Keep the waiting spot across ranking changes"), Next.FindRef(TEXT("bob")), FString(TEXT("standby1")));
+    TestEqual(TEXT("First arrival gets remaining spot"), Next.FindRef(TEXT("alice")), FString(TEXT("standby2")));
+    TestFalse(TEXT("Previous spot cannot skip the queue"), Next.Contains(TEXT("zoe")));
     Stations.Add(TEXT("queue2"));
     People.Reset();
     for (const TCHAR *Id : {TEXT("zoe"), TEXT("alice")})

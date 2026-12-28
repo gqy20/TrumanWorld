@@ -2182,7 +2182,7 @@ void ASandboxGameMode::StepLive()
                 if (Relative.SizeSquared2D() < 95 * 95)
                     Direction = (Landing - Motion->Expected).GetSafeNormal2D();
             }
-            Peers.Add(FResidentPeer{Position, Direction});
+            Peers.Add(FResidentPeer{Position, Direction, Peer->IsStalled()});
         }
         auto *Run = Executions.FindRef(Pair.Key).Get();
         if (!Run || !Run->Step(MotionRate / 30.f, Peers))

@@ -61,6 +61,9 @@ bool FSandboxTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("No stale path"), Route.IsEmpty());
     TArray<FResidentPeer> Peers = {{FVector(67,0,0), FVector::ForwardVector}};
     TestTrue(TEXT("Queue behind leader"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).IsNearlyZero());
+    Peers[0].Stalled = true;
+    TestTrue(TEXT("Pass a stalled leader on open pavement"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).Y > 0);
+    Peers[0].Stalled = false;
     Peers[0].Direction = -FVector::ForwardVector;
     TestTrue(TEXT("Pass on the right"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).Y > 0);
     FTownFootprints Pavement;

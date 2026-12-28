@@ -960,7 +960,7 @@ void ATownDirector::Frame()
         auto Clear = [&](const FVector &From) {
             for (const auto& Subject : Subjects)
             {
-                const FVector Face = Subject + FVector(0,0,58);
+                const FVector Face = Subject + FVector(0,0,Lens == 4 ? 5 : 58);
                 for (const auto &Block : Blockers)
                     if (Block.Actor.IsValid() && !Block.Actor->IsHidden() &&
                         (StoryCamera::BlocksSubject(Block.Bounds, From, Subject) ||
@@ -1012,8 +1012,12 @@ void ATownDirector::Frame()
             LastAngle = Angle;
             LastAngleChange = Now;
         }
-        if (ExitFrames && !Clear(FMath::Lerp(Previous, Eye, StoryCamera::TransitionStep(ExitFrames))))
-            ExitFrames = 0;
+        if (ExitFrames)
+        {
+            const FVector Blend = FMath::Lerp(Previous, Eye, StoryCamera::TransitionStep(ExitFrames));
+            if (!Clear(Blend) || !StoryCamera::CanBlendToSubject(Blend, Camera->GetActorForwardVector(), Aim))
+                ExitFrames = 0;
+        }
     }
     FRotator ViewRotation = (Aim-Eye).Rotation();
     Fov = FMath::Clamp(Fov * Zoom, 22.f, 106.f);

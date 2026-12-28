@@ -163,7 +163,9 @@ class ASandboxGameMode : public AGameModeBase
 
     TArray<FReplayFrame> ReplayFrames;
     TMap<FString, TWeakObjectPtr<ASkeletalMeshActor>> WorldAgents;
-    TMap<FString, TWeakObjectPtr<UObject>> ResidentAssets;
+    // Role changes discard actors, but the town reuses their meshes and clips until teardown.
+    UPROPERTY(Transient)
+    TMap<FString, TObjectPtr<UObject>> ResidentAssets;
     TSharedPtr<struct FStreamableHandle> LiveClips;
     template <typename T> T *ResidentAsset(const FString &Path);
     FTimerHandle DetailTimer;

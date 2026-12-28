@@ -534,7 +534,8 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     }
     if (!Inside)
         Motion->Seated = false;
-    if (Initial && MotionRate == 0)
+    // A newly visible occupant has no previous on-screen journey. Restore the assigned slot.
+    if (Initial)
     {
         Motion->GroundZ = Goal.Z;
         Motion->Target = Goal;
@@ -542,12 +543,6 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         WorldAgents.FindRef(Id)->SetActorLocationAndRotation(Motion->Expected, FRotator(0,Motion->Facing,0));
         To->Occupants.Add(Id, true);
         return true;
-    }
-    if (Initial)
-    {
-        Motion->Seat = 0;
-        Start.Z = Motion->Expected.Z = 3;
-        WorldAgents.FindRef(Id)->SetActorLocation(Start);
     }
     if (From && From != To)
     {

@@ -35,6 +35,11 @@ inline float TransitionStep(int32 Remaining)
     return 1.f - FMath::Square(1.f - 1.f / FMath::Max(1, Remaining));
 }
 
+inline bool CanBlendToSubject(const FVector& Eye, const FVector& Forward, const FVector& Subject)
+{
+    return (Forward | (Subject - Eye).GetSafeNormal()) > .96;
+}
+
 inline bool BlocksSubject(const FBox& Bounds, const FVector& Eye, const FVector& Subject)
 {
     return !Bounds.IsInsideOrOn(Subject) &&

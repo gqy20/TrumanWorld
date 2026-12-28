@@ -4,7 +4,7 @@ ue-launch: ## 启动已打包的 UE 客户端，参数通过 UE_ARGS 传入
 
 PLAY := $(PY) tools/unreal/play.py
 DURATION ?= 120
-.PHONY: ue-doctor ue-build ue-import ue-characters ue-test ue-check ue-tools-test ue-logs ue-snapshot ue-play ue-live ue-test-menu ue-test-live ue-showcase ue-record ue-video ue-package ue-release ue-run
+.PHONY: ue-doctor ue-build ue-import ue-characters ue-test ue-check ue-tools-test ue-logs ue-snapshot ue-play ue-live ue-test-menu ue-test-live ue-showcase ue-benchmark ue-record ue-video ue-package ue-release ue-run
 ue-doctor: ## 检查 UE 5.9 与编译工具链
 	$(UET) doctor
 
@@ -46,6 +46,9 @@ ue-test-menu: ## 验证菜单
 
 ue-test-live: ## 验证实时行动
 	$(PLAY) --check live
+
+ue-benchmark: ue-build ## 同一 30 人玩法路线离屏测帧，不录制
+	$(PLAY) --check benchmark
 
 ue-showcase: ue-build ## 临时世界完整玩法验收、录制、拼接与解码
 	$(PLAY) --check showcase

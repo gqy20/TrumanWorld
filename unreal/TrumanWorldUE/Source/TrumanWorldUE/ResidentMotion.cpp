@@ -461,7 +461,7 @@ FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<F
         if (Ahead <= 0 || Ahead > 110 || FMath::Abs(Lateral) >= 64 || FMath::Abs(Diff.Z) > 120)
             continue;
         // A following resident queues rather than overtaking in a doorway.
-        if ((Peer.Direction | Forward) > .7 ||
+        if ((!Peer.Stalled && (Peer.Direction | Forward) > .7) ||
             (Peer.Direction.IsNearlyZero() && FVector::Dist2D(Peer.Position, Goal) < 64))
         {
             if (Ahead < 65 + Step)
@@ -505,7 +505,7 @@ static bool DetourAroundGroup(FVector Start, TArray<FVector> &Route, TConstArray
     TArray<FBox> Avoid(Barriers);
     for (const auto &Peer : Peers)
     {
-        if (!Peer.Direction.IsNearlyZero() || FMath::Abs(Peer.Position.Z - Start.Z) > 10) continue;
+        if ((!Peer.Stalled && !Peer.Direction.IsNearlyZero()) || FMath::Abs(Peer.Position.Z - Start.Z) > 10) continue;
         const FVector Gap = Peer.Position - Start;
         const double Width = FMath::Min(65., FMath::Max(FMath::Abs(Gap.X), FMath::Abs(Gap.Y)) - 1.);
         if (Width > 0)
@@ -517,7 +517,7 @@ static bool DetourAroundGroup(FVector Start, TArray<FVector> &Route, TConstArray
         if (!Street.Clear(Route[I], Route[I], Avoid)) continue;
         TArray<FVector> Leg;
         if (!Street.Route(Start, Route[I], Avoid, Leg) || Leg.IsEmpty() || Leg.Last().Equals(Route.Last(), .1))
-            return false;
+            continue;
         Route.SetNum(I);
         Route.Append(Leg);
         return true;
@@ -643,7 +643,8 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
     if (!Moving)
     {
         if (Yielding)
-            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 seconds=%.2f reason=route_end"), *Actor.Tags[0].ToString(), WaitDuration);
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 seconds=%.2f wall_s=%.3f reason=route_end"),
+                *Actor.Tags[0].ToString(), WaitDuration, FPlatformTime::Seconds()-WaitStarted);
         WaitDuration = 0;
         Yielding = false;
         PassingHold = YieldSeconds = 0;
@@ -709,16 +710,18 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
             ResidentStep(Expected, Route.Last(), Step, Peers, Avoid, Street);
         const bool Hold = Move.IsNearlyZero() && Distance > .01;
         YieldSeconds = Hold && PassingHold <= 0 ? YieldSeconds + Delta : 0;
-        if (Street && YieldSeconds >= .65f && YieldSeconds - Delta < .65f &&
+        // A moving leader may stop after our first attempt. Retry at bounded intervals.
+        if (Street && YieldSeconds >= .65f &&
+            (YieldSeconds - Delta < .65f || FMath::FloorToInt(YieldSeconds - .65f) != FMath::FloorToInt(YieldSeconds - Delta - .65f)) &&
             DetourAroundGroup(Expected, Route, Peers, Avoid, *Street))
         {
             YieldSeconds = 0;
-            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 leg=detour"), *Actor.Tags[0].ToString());
+            UE_LOG(LogTemp, Display, TEXT("TW_AVOID id=%s leg=detour"), *Actor.Tags[0].ToString());
         }
         if (YieldSeconds >= .65f && ResidentMakeWay(Expected, Route, Peers, Avoid, YieldSeconds, Street))
         {
             PassingPoint = Route[Route.Num() - 2];
-            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 leg=step_aside seconds=%.2f"),
+            UE_LOG(LogTemp, Display, TEXT("TW_AVOID id=%s leg=step_aside seconds=%.2f"),
                    *Actor.Tags[0].ToString(), YieldSeconds);
             YieldSeconds = 0;
         }
@@ -726,7 +729,10 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         if (Hold != Yielding)
         {
             Yielding = Hold;
-            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=%d seconds=%.2f"), *Actor.Tags[0].ToString(), Hold, WaitDuration);
+            const double Now = FPlatformTime::Seconds();
+            if (Hold) WaitStarted = Now;
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=%d seconds=%.2f wall_s=%.3f"),
+                   *Actor.Tags[0].ToString(), Hold, WaitDuration, Now-WaitStarted);
             if (!Hold) WaitDuration = 0;
         }
         if (Move.Equals(Offset, .01))
