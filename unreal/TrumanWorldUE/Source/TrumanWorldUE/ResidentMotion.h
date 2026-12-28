@@ -4,6 +4,8 @@
 #include "Animation/AnimInstance.h"
 #include "ResidentMotion.generated.h"
 
+struct FStreetNavigation;
+
 struct FResidentPeer
 {
     FVector Position;
@@ -21,9 +23,9 @@ inline float SeatedTurn(float ActorYaw, const FVector& ToPeer)
 }
 
 FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<FResidentPeer> Peers,
-                     TConstArrayView<FBox> Barriers);
+                     TConstArrayView<FBox> Barriers, const FStreetNavigation *Street = nullptr);
 bool ResidentMakeWay(FVector Start, TArray<FVector> &Route, TConstArrayView<FResidentPeer> Peers,
-                     TConstArrayView<FBox> Barriers, float WaitSeconds);
+                     TConstArrayView<FBox> Barriers, float WaitSeconds, const FStreetNavigation *Street = nullptr);
 
 UCLASS(Transient)
 class UResidentMotion : public UAnimInstance
@@ -87,6 +89,8 @@ class UResidentMotion : public UAnimInstance
     FString FacePeer;
     float PeerTurn = 0;
     TArray<FBox> Barriers;
+    const FStreetNavigation *StreetNav = nullptr;
+    TArray<FBox> StreetBarriers;
     float Time = 0, PreviousTime = 0, Blend = 1, Seat = 0;
     FVector Target, Expected;
     float Facing = 0;

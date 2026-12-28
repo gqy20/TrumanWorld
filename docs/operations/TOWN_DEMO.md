@@ -44,6 +44,15 @@ make ue-play
 
 `make ue-play POPULATION=30 ROLE=director` 直接新建本地存档。人数可选 6、12、30，身份为 observer、truman、resident 或 director。
 
+## 步行与避障
+
+小镇以实际绘制的道路、广场、门前铺装和步道为通行面。新建步道时同步登记 `Streets.Road` 或 `Streets.Pave`，有实心底座的街具登记到 `Streets.Obstacles`。只计算树干等行人高度的障碍。建筑沿用已加余量的外轮廓。街道网格间距 10 cm，静态街具预留 32 cm 身体半径和 8 cm 网格误差。室内沿用家具与门廊路线。
+
+- `make ue-test` 检查斜路、灯杆、草坪、封路、滑动和居民让行。
+- `make ue-showcase` 观察楚门从公寓出发、沿街折返和进出建筑。查小镇日志的 `TW_STREET_GRID`、`TW_STREET_ENTRY`、`TW_PLAYER_WALK`、`TW_PLAYER_STOP`。`TW_STREET_CONNECTED` 汇总 6 个入口之间的 15 组通路。入口 offset 表示门廊与最近可通行点的距离（厘米），非零时检查铺装与相邻障碍。出现 `TW_PATH_BLOCKED` 或 `TW_ROOM_BLOCKED` 时按人物与路段复核。
+
+## 离屏演示
+
 `make ue-showcase` 使用临时存档，包含增量构建、菜单、30 人世界和[录制验收](UE_HUD_RECORDING.md)。两段原片各自保留，成片在第二个运行目录的 `Showcase.mp4`。
 
 点击“保存并返回”后，宿主暂停世界并释放身份。已排队但未执行的行动会随释放失效。异常断开时，角色租约在最后一次续期 60 秒后过期。单机宿主可重新选择身份，存档由同一个人管理。

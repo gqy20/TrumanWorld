@@ -217,9 +217,38 @@ class PlayTest(unittest.TestCase):
             verify_showcase(rows)
         rows[-1]["position"][1] = 200
         verify_showcase(rows)
+        rows.append(dict(event="play.walk", http_status=409))
+        with self.assertRaises(RuntimeError):
+            verify_showcase(rows)
+        rows.pop()
         rows[1]["purchased"] = False
         with self.assertRaises(RuntimeError):
             verify_showcase(rows)
+
+    @patch("play.time.sleep")
+    def test_walk_rechecks_owner_across_tick_lock(self, sleep):
+        request = httpx.Request("POST", "http://localhost/position")
+        busy = httpx.Response(409, text="RUN_TICK_IN_PROGRESS", request=request)
+        stale = httpx.Response(409, text="POSITION_CONFLICT", request=request)
+        for owner, tick, expected in (
+            ("a", 8, 200),
+            ("b", 8, 409),
+            ("a", 7, 409),
+            ("a", 9, 409),
+        ):
+            bridge = Mock()
+            bridge.client.post.side_effect = [
+                busy,
+                stale,
+                httpx.Response(200, request=request),
+            ]
+            bridge.client.get.return_value = httpx.Response(
+                200, request=request, json=dict(agent_id=owner, tick=tick)
+            )
+            payload = dict(tick=7, position_meters=[1, 0, 1])
+            response = PlayerBridge.submit_position(bridge, "a", payload)
+            self.assertEqual(response.status_code, expected)
+            self.assertEqual(payload["tick"], 8 if expected == 200 else 7)
 
     @patch("play.time.sleep")
     def test_only_retries_tick_lock(self, sleep):

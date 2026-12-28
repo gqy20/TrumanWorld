@@ -1,4 +1,6 @@
 #include "ResidentMotion.h"
+#include "StreetNavigation.h"
+#include "TownFootprints.h"
 #include "BoneContainer.h"
 #include "ReferenceSkeleton.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -434,8 +436,18 @@ void UResidentMotion::Pose(UAnimSequence *Clip, float Seconds, float Delta)
     Time = Seconds;
 }
 
+static bool ClearPassingLeg(FVector A, FVector B, TConstArrayView<FBox> Barriers, const FStreetNavigation *Street)
+{
+    if (Street)
+        return Street->Clear(A, B, Barriers);
+    A.Z = B.Z = 0;
+    return !Barriers.ContainsByPredicate([&](const FBox &Box) {
+        return FMath::LineBoxIntersection(Box, A, B, B - A);
+    });
+}
+
 FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<FResidentPeer> Peers,
-                     TConstArrayView<FBox> Barriers)
+                     TConstArrayView<FBox> Barriers, const FStreetNavigation *Street)
 {
     const FVector Direct = (Goal - Start).GetSafeNormal() * Step;
     const FVector Forward = Direct.GetSafeNormal2D();
@@ -460,7 +472,15 @@ FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<F
         Bias = Lateral > 4 ? -1 : 1;
     }
     if (Bias == 0)
-        return Direct * Pace;
+    {
+        const FVector Move = Direct * Pace;
+        if (Street && !Street->Clear(Start, Start + Move, Barriers))
+            return FVector::ZeroVector;
+        return Move;
+    }
+    // The staircase is only as wide as its treads. Yield there instead of leaving the steps.
+    if (FMath::Abs(Goal.Z - Start.Z) > 6.)
+        return FVector::ZeroVector;
     for (double Angle : {43., 72., 90., -43., -72., -90.})
     {
         const FVector Move = (Direct * Pace).RotateAngleAxis(Angle * Bias, FVector::UpVector);
@@ -472,19 +492,42 @@ FVector ResidentStep(FVector Start, FVector Goal, double Step, TConstArrayView<F
         });
         if (Crowded)
             continue;
-        FVector A(Start.X, Start.Y, 0), B(Next.X, Next.Y, 0), C(Goal.X, Goal.Y, 0);
-        if (!Barriers.ContainsByPredicate([&](const FBox &Box) {
-            return FMath::LineBoxIntersection(Box, A, B, B - A) ||
-                   FMath::LineBoxIntersection(Box, B, C, C - B);
-        }))
+        if (ClearPassingLeg(Start, Next, Barriers, Street) && ClearPassingLeg(Next, Goal, Barriers, Street))
             return Move;
     }
     return FVector::ZeroVector;
 }
 
+// A group standing at a bend cannot yield. Rejoin the route beyond it, before any stairs.
+static bool DetourAroundGroup(FVector Start, TArray<FVector> &Route, TConstArrayView<FResidentPeer> Peers,
+                              TConstArrayView<FBox> Barriers, const FStreetNavigation &Street)
+{
+    TArray<FBox> Avoid(Barriers);
+    for (const auto &Peer : Peers)
+    {
+        if (!Peer.Direction.IsNearlyZero() || FMath::Abs(Peer.Position.Z - Start.Z) > 10) continue;
+        const FVector Gap = Peer.Position - Start;
+        const double Width = FMath::Min(65., FMath::Max(FMath::Abs(Gap.X), FMath::Abs(Gap.Y)) - 1.);
+        if (Width > 0)
+            Avoid.Add(FBox::BuildAABB(FVector(Peer.Position.X,Peer.Position.Y,0), {Width, Width, 1}));
+    }
+    if (Avoid.Num() == Barriers.Num()) return false;
+    for (int32 I = Route.Num()-1; I >= 0 && Route[I].Z <= 6.; --I)
+    {
+        if (!Street.Clear(Route[I], Route[I], Avoid)) continue;
+        TArray<FVector> Leg;
+        if (!Street.Route(Start, Route[I], Avoid, Leg) || Leg.IsEmpty() || Leg.Last().Equals(Route.Last(), .1))
+            return false;
+        Route.SetNum(I);
+        Route.Append(Leg);
+        return true;
+    }
+    return false;
+}
+
 // In a single-file passage one walker backs out first. Never sidestep on stairs or over a queued peer.
 bool ResidentMakeWay(FVector Start, TArray<FVector> &Route, TConstArrayView<FResidentPeer> Peers,
-                     TConstArrayView<FBox> Barriers, float WaitSeconds)
+                     TConstArrayView<FBox> Barriers, float WaitSeconds, const FStreetNavigation *Street)
 {
     if (Route.IsEmpty() || FMath::Abs(Route.Last().Z - Start.Z) > 1.)
         return false;
@@ -502,10 +545,7 @@ bool ResidentMakeWay(FVector Start, TArray<FVector> &Route, TConstArrayView<FRes
                 FMath::Min(64. * 64., FVector::DistSquared(Other.Position, A));
         }))
             return false;
-        A.Z = B.Z = 0;
-        return !Barriers.ContainsByPredicate([&](const FBox &Box) {
-            return FMath::LineBoxIntersection(Box, A, B, B - A);
-        });
+        return ClearPassingLeg(A, B, Barriers, Street);
     };
     for (double Distance : {45., 90., 135.})
     {
@@ -645,17 +685,34 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         const double Start = Current == Walk ? FMath::Lerp(.35, 1., double(Blend)) : .35;
         const double Stop = Route.Num() == 1 ? FMath::Clamp(Distance * 7., 45., Cruise) : Cruise;
         const double Speed = FMath::Min(Cruise * Start, Stop);
-        // The imported rig faces +Y. One walk cycle covers 104 cm.
         if (Offset.SizeSquared2D() > 1)
             Yaw = Offset.Rotation().Yaw - 90;
+        // Anticipate the corner with the body, never with the feet or the collision path.
+        if (Route.Num() > 1 && Distance < 45. && Offset.SizeSquared2D() > 1)
+        {
+            const FVector Next = Route[Route.Num() - 2] - Route.Last();
+            const double Bend = FMath::FindDeltaAngleDegrees(Offset.Rotation().Yaw, Next.Rotation().Yaw);
+            if (Next.SizeSquared2D() > 1 && FMath::Abs(Bend) < 150.)
+                Yaw += Bend * .4 * (1. - FMath::SmoothStep(0., 45., Distance));
+        }
+        // The imported rig faces +Y. One walk cycle covers 104 cm.
         const double Turn = FMath::Abs(FMath::FindDeltaAngleDegrees(Actor.GetActorRotation().Yaw, double(Yaw)));
         const double Step = FMath::Min(Distance, Speed * Delta * (1. - .74 * FMath::SmoothStep(28., 115., Turn)));
         PassingHold = FMath::Max(0.f, PassingHold - Delta);
+        // Street Z is 0–3 cm, the first stair is at 17 cm. Mixed routes also carry indoor furniture.
+        const auto *Street = Expected.Z <= 6. && Route.Last().Z <= 6. ? StreetNav : nullptr;
+        const auto &Avoid = Street && !StreetBarriers.IsEmpty() ? StreetBarriers : Barriers;
         const FVector Move = PassingHold > 0 ? FVector::ZeroVector :
-            ResidentStep(Expected, Route.Last(), Step, Peers, Barriers);
+            ResidentStep(Expected, Route.Last(), Step, Peers, Avoid, Street);
         const bool Hold = Move.IsNearlyZero() && Distance > .01;
         YieldSeconds = Hold && PassingHold <= 0 ? YieldSeconds + Delta : 0;
-        if (YieldSeconds >= .65f && ResidentMakeWay(Expected, Route, Peers, Barriers, YieldSeconds))
+        if (Street && YieldSeconds >= .65f && YieldSeconds - Delta < .65f &&
+            DetourAroundGroup(Expected, Route, Peers, Avoid, *Street))
+        {
+            YieldSeconds = 0;
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 leg=detour"), *Actor.Tags[0].ToString());
+        }
+        if (YieldSeconds >= .65f && ResidentMakeWay(Expected, Route, Peers, Avoid, YieldSeconds, Street))
         {
             PassingPoint = Route[Route.Num() - 2];
             UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 leg=step_aside seconds=%.2f"),
@@ -767,6 +824,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResidentStrideTest, "TrumanWorld.ResidentStrid
 
 bool FResidentStrideTest::RunTest(const FString &Parameters)
 {
+    FTownFootprints Road;
+    Road.Road({0,0,0}, {360,0,0}, 264);
+    FStreetNavigation Street;
+    Street.Build(Road, {});
+    TArray<FVector> Path = {{360,0,0}, {120,0,0}};
+    const TArray<FResidentPeer> Group = {{{110,0,0}, FVector::ZeroVector}};
+    TestTrue(TEXT("Rejoin beyond occupied corner"), DetourAroundGroup(FVector::ZeroVector, Path, Group, {}, Street));
+    TestTrue(TEXT("Preserve final destination"), Path.Num() > 1 && Path[0].Equals(FVector(360,0,0)));
     FStrideSample Sample;
     Sample.Update(FVector::ZeroVector, .95f, 1, 1.f/60, false);
     Sample.Update(FVector(10,0,0), .05f, 1, 1.f/60, true);

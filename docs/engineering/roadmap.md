@@ -17,7 +17,7 @@
 | R5 | 世界管理、备份和恢复、旧档保护、重启续玩 |
 | R6 | [并行启动](INTEGRATION_BACKLOG.md#int-022-启动与操作体验)、分段加载提示、交谈反馈、跟拍与室内遮挡 |
 
-Q1 离屏试玩和 Q2 高清录制已接入[试玩流程](../product/FEATURE_AI_PLAYTEST.md#开一局)。下一步检查草坪通行边界、路灯占地及转弯时的穿插，用同一路线复测近景与全岛画面。
+Q1 离屏试玩和 Q2 高清录制已接入[试玩流程](../product/FEATURE_AI_PLAYTEST.md#开一局)。Q3 街道通行与 Q4 人物移动共用场景铺装和障碍数据。[验收方法](../operations/TOWN_DEMO.md#步行与避障)。
 
 [AI 玩家试玩 A1–A6](../product/FEATURE_AI_PLAYTEST.md) 已接入 Make。[首轮复盘](INTEGRATION_TESTING.md#ai-试玩-int-023) 发现以下问题，修复后用新档复测。
 

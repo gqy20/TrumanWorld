@@ -405,7 +405,7 @@ class PlayerBridge(Live):
                     if self.role not in (2, 4) or self.inside or player["paused"]:
                         continue
                     payload = walk_request(line, player)
-                    response = self.client.post("position", json=payload)
+                    response = self.submit_position(player["id"], payload)
                     self.event(
                         "play.walk",
                         http_status=response.status_code,
@@ -444,6 +444,19 @@ class PlayerBridge(Live):
                 else "未接受 · 请重新选择行动"
             )
         return "请求未接受，请刷新后重试"
+
+    def submit_position(self, actor, payload):
+        # Only a tick lock is transient. Never transfer a step to another avatar.
+        try:
+            return lease_request(self.client.post, "position", json=payload)
+        except httpx.HTTPStatusError as exc:
+            response = exc.response
+        if response.status_code == 409 and "POSITION_CONFLICT" in response.text:
+            view = self.client.get("view").raise_for_status().json()
+            if view["agent_id"] == actor and view["tick"] == payload["tick"] + 1:
+                payload["tick"] = view["tick"]
+                return self.client.post("position", json=payload)
+        return response
 
     def submit_action(self, endpoint, payload):
         response = self.client.post(endpoint, json=payload)
@@ -557,6 +570,7 @@ def verify_showcase(records):
     views = [r for r in records if r["event"] == "play.view"]
     kinds = [r.get("action") for r in records if r["event"] == "play.action"]
     resident = [r for r in views if r.get("role") == "resident"]
+    walks = [r["http_status"] for r in records if r["event"] == "play.walk"]
     complete = (
         kinds[:12]
         == [
@@ -595,7 +609,8 @@ def verify_showcase(records):
         and any(r.get("linked") and r.get("replied") for r in views)
         and any(r.get("clues") and r.get("profile") for r in resident)
         and any(r.get("entered") and r.get("purchased") for r in resident)
-        and any(r["event"] == "play.walk" and r["http_status"] == 200 for r in records)
+        and bool(walks)
+        and all(status == 200 for status in walks)
         and any(r.get("role") == "truman" and r.get("onsite") is False for r in views)
         and not any(
             r["event"] in ("play.control_failed", "play.rejected") for r in records

@@ -6,6 +6,8 @@
 #include "SmartObjectDefinition.h"
 #include "SmartObjectTypes.h"
 #include "SmartObjectRuntime.h"
+#include "StreetNavigation.h"
+#include "TownFootprints.h"
 #include "SandboxGameMode.generated.h"
 
 class ASkeletalMeshActor;
@@ -121,6 +123,8 @@ class ASandboxGameMode : public AGameModeBase
     bool ConsumeLive(const FString &File = TEXT("live.json"));
     void StepLive();
     FTimerHandle LiveTimer;
+    FTownFootprints Streets;
+    FStreetNavigation StreetNav;
     TArray<FBox> Footprints;
     struct FLotActors
     {

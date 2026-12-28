@@ -1,5 +1,7 @@
 #include "Misc/AutomationTest.h"
 #include "../ResidentMotion.h"
+#include "../StreetNavigation.h"
+#include "../TownFootprints.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -61,6 +63,19 @@ bool FSandboxTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Queue behind leader"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).IsNearlyZero());
     Peers[0].Direction = -FVector::ForwardVector;
     TestTrue(TEXT("Pass on the right"), ResidentStep(FVector::ZeroVector, Goal, 5, Peers, {}).Y > 0);
+    FTownFootprints Pavement;
+    Pavement.Pave(FVector::ZeroVector, FVector(400, 36, 2));
+    FStreetNavigation Street;
+    TestTrue(TEXT("Single file pavement"), Street.Build(Pavement, {}));
+    TestTrue(TEXT("No long step across grass"), ResidentStep(FVector::ZeroVector, FVector(0, 80, 0),
+        80, {}, {}, &Street).IsNearlyZero());
+    TestTrue(TEXT("No passing on grass"), ResidentStep(FVector::ZeroVector, Goal, 16, Peers, {}, &Street).IsNearlyZero());
+    TestTrue(TEXT("No passing on steps"), ResidentStep(FVector::ZeroVector, FVector(100, 0, 17),
+        5, Peers, {}).IsNearlyZero());
+    TArray<FVector> NarrowPath = {Goal};
+    TestFalse(TEXT("No passing bay on grass"),
+        ResidentMakeWay(FVector::ZeroVector, NarrowPath, Peers, {}, 2.f, &Street));
+    TestEqual(TEXT("Original route retained"), NarrowPath.Num(), 1);
     const TArray<FBox> Passage = {
         FBox::BuildAABB(FVector(0,10,0), FVector(40,9,1)),
         FBox::BuildAABB(FVector(0,-10,0), FVector(40,9,1))};

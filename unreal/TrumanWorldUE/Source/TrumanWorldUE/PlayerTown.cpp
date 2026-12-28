@@ -8,6 +8,52 @@
 #include "Dom/JsonObject.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+
+namespace
+{
+FVector PlayerWaypoint(FVector Start, FVector Delta, TFunctionRef<bool(const FVector&)> Clear)
+{
+    if (Clear(Start + Delta)) return Start + Delta;
+    // Slide along a kerb instead of stopping on diagonal input.
+    if (FMath::Abs(Delta.X) > 1 && FMath::Abs(Delta.Y) > 1)
+    {
+        const FVector Major = FMath::Abs(Delta.X) >= FMath::Abs(Delta.Y)
+            ? FVector(Delta.X, 0, 0) : FVector(0, Delta.Y, 0);
+        if (Clear(Start + Major)) return Start + Major;
+        const FVector Minor = Start + (Delta - Major);
+        if (Clear(Minor)) return Minor;
+    }
+    // A 28 cm lookahead is longer than one step. Stop within 1 cm of the boundary.
+    double Free = 0, Blocked = 1;
+    for (int I = 0; I < 5; ++I)
+    {
+        const double Middle = (Free + Blocked) * .5;
+        if (Clear(Start + Delta * Middle)) Free = Middle;
+        else Blocked = Middle;
+    }
+    return Start + Delta * Free;
+}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerWaypointTest, "TrumanWorld.Player.Waypoint",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FPlayerWaypointTest::RunTest(const FString &Parameters)
+{
+    const FVector Start(0, 0, 3);
+    auto Clear = [](const FVector& End) { return End.X < 9; };
+    const FVector Stop = PlayerWaypoint(Start, FVector(28, 0, 0), Clear);
+    TestTrue(TEXT("Stop short of a pole"), Stop.X >= 8 && Stop.X < 9);
+    TestTrue(TEXT("Hold at the edge"), PlayerWaypoint(Stop, FVector(28, 0, 0), Clear).Equals(Stop));
+    TestTrue(TEXT("Slide along the kerb"),
+        PlayerWaypoint(Start, FVector(20, -19, 0), Clear).Equals(FVector(0, -19, 3)));
+    TestTrue(TEXT("Reverse freely"),
+        PlayerWaypoint(Start, FVector(-28, 0, 0), Clear).Equals(FVector(-28, 0, 3)));
+    return true;
+}
+#endif
 
 void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
 {
@@ -131,7 +177,21 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
     {
         const auto Id = P.GetStringField(TEXT("id"));
         const int32 I = D.CastList.IndexOfByPredicate([&](const auto& R){ return R.Id == Id; });
-        if (I != INDEX_NONE) D.Selected=I;
+        if (I != INDEX_NONE)
+        {
+            D.Selected=I;
+            // Possession cuts to the live street position. Do not inherit the NPC's unfinished commute.
+            auto* Hero = Changed && !Entered && !Arriving ? D.ActorAt(I) : nullptr;
+            auto* Motion = Hero ? Cast<UResidentMotion>(Hero->GetSkeletalMeshComponent()->GetAnimInstance()) : nullptr;
+            if (Motion && Motion->Target.Z <= 6 && D.Town->StreetNav.Clear(Motion->Target, Motion->Target, {}))
+            {
+                Motion->Route.Reset();
+                Motion->Expected = Motion->Target;
+                Motion->StreetBarriers.Reset();
+                Hero->SetActorLocation(Motion->Expected);
+                UE_LOG(LogTemp, Display, TEXT("TW_PLAYER_LANDING position=%s"), *Motion->Expected.ToString());
+            }
+        }
     }
     if (Changed) D.SelectMode(IsPlayer() ? 3 : Role==1 ? 8 : 1);
     if (IsPlayer() && Entered && !PlayerRoom.IsEmpty())
@@ -191,7 +251,15 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
     case 10: if (Tick>ShowTick && Age>2 && DemoResident==Witness && Reply.Contains(TEXT("确认赴约"))) Send(253); break;
     case 11: if (Tick>ShowTick && Age>2 && Exchanges.Num() && Reply.StartsWith(TEXT("约好了"))) Send(96); break;
     case 12: if (Age>2.2) Send(95); break;
-    case 13: if (Age>5) Send(74); break;
+    case 13:
+        // Wait for the server to observe departure before starting the return leg.
+        if (ShowTick >= 0 && Age > 4 && Tick > ShowTick && !OnSite)
+        {
+            ShowTick = -1;
+            ShowAt = Seconds;
+        }
+        else if (ShowTick < 0 && Age > 5 && OnSite) Send(74);
+        break;
     case 14:
     {
         const int32 Target=Roster.IndexOfByPredicate([&](const FChoice& C){return C.Id==DemoResident;});
@@ -202,7 +270,7 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
         }
         break;
     }
-    case 15: if (Role==4 && Age>3 && !ShopSite.IsEmpty()) {SelectedId=ShopSite; Send(63);} break;
+    case 15: if (Role==4 && Tick>ShowTick && Age>3 && !ShopSite.IsEmpty()) {SelectedId=ShopSite; Send(63);} break;
     case 16: if (HomeSite==ShopSite && OnSite && !Arriving && Age>4) Send(80); break;
     case 17: if (Entered && Age>2) Send(204); break;
     case 18: if (Age>1.3) Send(90); break;
@@ -277,15 +345,17 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
     auto Axis = [&](FKey A, FKey B) {
         return int(GetOwningPlayer()->IsInputKeyDown(A))-int(GetOwningPlayer()->IsInputKeyDown(B));
     };
-    WalkYaw += 2.4 * Axis(EKeys::Right,EKeys::Left);
+    WalkYaw = FRotator::NormalizeAxis(WalkYaw + 120. * GetWorld()->GetDeltaSeconds() * Axis(EKeys::Right,EKeys::Left));
     FVector Input(Axis(EKeys::W,EKeys::S),Axis(EKeys::D,EKeys::A),0);
+    const FVector Start = Motion->Expected;
     if (Showcase && CheckStage==13)
     {
+        // Walk the apartment approach to the junction, then return on the same pavement.
         const double Age=Elapsed-ShowAt;
-        if (Age<1.8) Input.X=-1;
-        else if (Age>2.3 && Age<4.1) Input.X=1;
+        const FVector Mark = ShowTick >= 0 ? FVector(-550,-750,Start.Z) : FVector(-485,-1200,Start.Z);
+        if (Age < 4 && FVector::Dist2D(Mark,Start)>12)
+            Input = Mark - Start;
     }
-    const FVector Start = Motion->Expected;
     NearbySite.Reset();
     double Distance=290;
     for (const auto& Pair : D.Town->PublicPlaces)
@@ -299,6 +369,7 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
         if (Steering)
         {
             Motion->Route.Reset();
+            Motion->StreetBarriers.Reset();
             Motion->Facing=Hero->GetActorRotation().Yaw;
             UE_LOG(LogTemp,Display,TEXT("TW_PLAYER_STOP position=%s"),*Start.ToString());
         }
@@ -308,17 +379,15 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
     // Feed short waypoints to the same gait and avoidance code used by autonomous residents.
     const FVector Delta = FRotator(0,WalkYaw,0).RotateVector(Input.GetSafeNormal()) * 28.;
     D.Town->StreetBarriers(Start,Start,Motion->Barriers);
-    auto Clear = [&](const FVector& Point) {
-        if (Point.X < -1470 || Point.X > 1790 || FMath::Abs(Point.Y)>1940) return false;
-        for (const auto& B : Motion->Barriers)
-            if (B.IsInsideXY(Point) && !B.IsInsideXY(Start)) return false;
-        return true;
-    };
-    FVector Goal=Start+Delta;
-    if (!Clear(Goal)) Goal=Start+FVector(Delta.X,0,0);
-    if (!Clear(Goal) || Goal.Equals(Start)) Goal=Start+FVector(0,Delta.Y,0);
+    const FVector Goal = PlayerWaypoint(Start, Delta, [&](const FVector& Point) {
+        // The waterfront piers extend beyond the play.position bounds in app/sim/play.py.
+        return Point.X >= -1470 && Point.X <= 1790 && FMath::Abs(Point.Y) <= 1940 &&
+               D.Town->StreetNav.Clear(Start, Point, Motion->Barriers);
+    });
     if (!Steering) UE_LOG(LogTemp,Display,TEXT("TW_PLAYER_WALK position=%s"),*Start.ToString());
     Steering=true;
     Motion->Route.Reset();
-    if (Clear(Goal) && !Goal.Equals(Start)) Motion->Route.Add(Goal);
+    Motion->StreetBarriers.Reset();
+    if (!Goal.Equals(Start)) Motion->Route.Add(Goal);
+    else Motion->Facing = Hero->GetActorRotation().Yaw;
 }

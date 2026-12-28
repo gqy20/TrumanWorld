@@ -569,13 +569,19 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_STREET_PROPS_READY count=%d"), Props.Num());
     }
     const bool HasNature = Props.Contains(TEXT("reef"));
+    Streets = FTownFootprints{};
     auto PlaceProp = [&](const TCHAR *Key, FVector Pos, double Height, float Yaw) {
         auto *Mesh = Props.FindChecked(Key);
         const FBox Box = Mesh->GetBoundingBox();
         const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
         const double Scale = Height / Box.GetSize().Z;
-        SpawnMesh(Mesh, Pos - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw)
-            ->SetActorScale3D(FVector(Scale));
+        auto *Actor = SpawnMesh(Mesh, Pos - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw);
+        Actor->SetActorScale3D(FVector(Scale));
+        if (Mesh == Props.FindRef(TEXT("oak")) || Mesh == Props.FindRef(TEXT("pine")) ||
+            Mesh == Props.FindRef(TEXT("blossom")))
+            Streets.Obstacles.Add(FBox::BuildAABB(Pos, FVector(26)));
+        else if (Mesh != Props.FindRef(TEXT("reef")) && Mesh != Props.FindRef(TEXT("dunegrass")))
+            Streets.Obstacles.Add(Actor->GetComponentsBoundingBox(true));
     };
     auto Paint = [](const TCHAR *Name) {
         return GeneratedAsset<UMaterialInterface>(
@@ -599,14 +605,14 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         Tar = nullptr;
     }
     auto *Disc = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    // Batch identical pavers and markings. They never participate in resident navigation.
-    AActor *Streets = Town ? World->SpawnActor<AActor>() : nullptr;
+    // Batch decorative markings separately from the underlying walkable surfaces.
+    AActor *StreetOwner = Town ? World->SpawnActor<AActor>() : nullptr;
     TMap<TPair<UStaticMesh *, UMaterialInterface *>, UInstancedStaticMeshComponent *> Batches;
     auto Detail = [&](UStaticMesh *Mesh, UMaterialInterface *Mat, FVector Pos, FVector Size, float Yaw = 0) {
         auto *&Batch = Batches.FindOrAdd({Mesh, Mat});
         if (!Batch)
         {
-            Batch = NewObject<UInstancedStaticMeshComponent>(Streets);
+            Batch = NewObject<UInstancedStaticMeshComponent>(StreetOwner);
             Batch->SetStaticMesh(Mesh);
             if (Mat)
                 Batch->SetMaterial(0, Mat);
@@ -614,6 +620,10 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Batch->RegisterComponent();
         }
         Batch->AddInstance(FTransform(FRotator(0, Yaw, 0), Pos, Size / 100.), true);
+    };
+    auto Pave = [&](UMaterialInterface *Mat, FVector Center, FVector Size) {
+        Detail(Cube, Mat, Center, Size);
+        Streets.Pave(Center, Size);
     };
     if (Town)
     {
@@ -629,7 +639,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         auto *Boulder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
         if (!Ocean || !Dune || !Boulder)
             return false;
-        FTownExterior Exterior{SpawnMesh, {}};
+        FTownExterior Exterior{SpawnMesh, Streets, {}};
         if (!Exterior.Load(Data))
             return false;
         const FRow *Society = nullptr;
@@ -680,17 +690,17 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 return Lot;
             };
             auto& Patio = Setup(TEXT("terrace"), {725,175,0}, {100,100,0});
-            Patio.Furniture.Add(Exterior.Place(TEXT("B09"), Patio.Center, 206, 190, 192));
+            Patio.Furniture.Add(Exterior.Movable(TEXT("B09"), Patio.Center, 206, 190, 192));
             if (Exterior.Meshes.Contains(TEXT("chair")))
-                Patio.Delivery = Exterior.Place(TEXT("chair"), Patio.Center, 85, 0, 60);
+                Patio.Delivery = Exterior.Movable(TEXT("chair"), Patio.Center, 85, 0, 60);
             auto& Park = Setup(TEXT("square"), {-275,425,0}, {87.5,75,0});
-            Park.Furniture.Add(Exterior.Place(TEXT("bench"), Park.Center + FVector(23,0,0), 84, 0, 153));
-            Park.Furniture.Add(Exterior.Place(TEXT("B10"), Park.Center - FVector(49,0,0), 64, 170, 72));
-            Park.Delivery = Exterior.Place(TEXT("B10"), Park.Center, 64, 170, 72);
+            Park.Furniture.Add(Exterior.Movable(TEXT("bench"), Park.Center + FVector(23,0,0), 84, 0, 153));
+            Park.Furniture.Add(Exterior.Movable(TEXT("B10"), Park.Center - FVector(49,0,0), 64, 170, 72));
+            Park.Delivery = Exterior.Movable(TEXT("B10"), Park.Center, 64, 170, 72);
             auto& Yard = Setup(TEXT("yard"), {625,-875,0}, {62.5,50,0});
-            Yard.Furniture.Add(Exterior.Place(TEXT("G03"), Yard.Center + FVector(0,26,0), 60, 95, 61));
-            Yard.Furniture.Add(Exterior.Place(TEXT("B10"), Yard.Center - FVector(0,26,0), 74, 0, 64));
-            Yard.Delivery = Exterior.Place(TEXT("B10"), Yard.Center, 74, 0, 64);
+            Yard.Furniture.Add(Exterior.Movable(TEXT("G03"), Yard.Center + FVector(0,26,0), 60, 95, 61));
+            Yard.Furniture.Add(Exterior.Movable(TEXT("B10"), Yard.Center - FVector(0,26,0), 74, 0, 64));
+            Yard.Delivery = Exterior.Movable(TEXT("B10"), Yard.Center, 74, 0, 64);
             UpdateLots(Data);
         }
         Detail(Cube, Ocean, {0, 0, -101}, {80000, 80000, 10});
@@ -740,7 +750,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Shore({1, 0, 0}, {0, Side * 1., 0}, 1650, 2300, 0, Side > 0 ? 5 : 2);
             Shore({0, 1, 0}, {Side * 1., 0, 0}, 2300, 1650, 90, 9 + Side);
             // Two staggered runs of flagstones with a pale border on the sea side.
-            Detail(Cube, Mortar, {300, Side * 2100., 0}, {3150, 125, 1.2});
+            Pave(Mortar, {300, Side * 2100., 0}, {3150, 125, 1.2});
             Detail(Cube, Paper, {300, Side * 2156., 0}, {3150, 12, 2.4});
             for (int RowIndex = 0; RowIndex < 2; ++RowIndex)
                 for (int I = 0; I < 42 + RowIndex; ++I)
@@ -801,6 +811,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 if (I < 11 && I != PierBay)
                     Detail(Cube, Paper, {-1100. + I * 280, Side * 2240., 47}, {280, 8, 9});
             }
+            Pave(Wood, {PierX, Side * 2165., 0}, {265, 60, 1.6});
+            Streets.Pave({PierX, Side * 2405., 0}, {265, 475, 1});
             if (!Exterior.Module(TEXT("A01"), {PierX, Side * 2405., -119}, {475, 265, 178}, Side * 90.f))
             {
                 for (int I = 0; I < 19; ++I)
@@ -818,6 +830,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             {
                 P.Y *= Side;
                 LightAnchors.Add(P + FVector(0, 0, 186));
+                Streets.Obstacles.Add(FBox::BuildAABB(P, FVector(51, 76, 1)));
                 if (Props.IsEmpty())
                     Detail(Garden, nullptr, P, {82, 82, 82}, 90);
                 else
@@ -828,8 +841,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                         PlaceProp(TEXT("shrub"), P + FVector(0, Edge * 45., 5), 44, Edge * 73.f);
                 }
             }
-            Detail(Cube, Sand, {-890, Side * 1590., 0}, {98, 990, 1});
-            Detail(Cube, Sand, {-688, Side * 1130., 0}, {420, 94, 1});
+            Pave(Sand, {-890, Side * 1590., 0}, {98, 990, 1});
+            Pave(Sand, {-688, Side * 1130., 0}, {420, 94, 1});
         }
         if (!Props.IsEmpty())
         {
@@ -894,7 +907,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     Detail(Boulder, I % 2 ? Gold : Petal, Stall + FVector(0, I * 17., 90), {55, 19, 20});
                 }
             }
-            Detail(Cube, Sand, Stall + FVector(136, 0, 0), {146, 118, 1.5});
+            Pave(Sand, Stall + FVector(136, 0, 0), {146, 118, 1.5});
+            Pave(Sand, {-890, Side * 970., 0}, {98, 310, 1});
             if (!Props.IsEmpty())
             {
                 PlaceProp(TEXT("oak"), {-1160, Side * 580., 0}, 246, Side * 27.f);
@@ -904,7 +918,9 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 PlaceProp(TEXT("shrub"), {72, Side * 289., 0}, 65, 182);
             }
         }
-        Detail(Disc, Sand, {0, 0, 0}, {510, 510, 1.8});
+        constexpr double PlazaWidth = 510;
+        Streets.Road(FVector::ZeroVector, FVector::ZeroVector, PlazaWidth);
+        Detail(Disc, Sand, {0, 0, 0}, {PlazaWidth, PlazaWidth, 1.8});
         Detail(Disc, Gold, {0, 0, 0}, {469, 469, 2});
         Detail(Disc, Paper, {0, 0, 0}, {452, 452, 2.2});
     }
@@ -944,6 +960,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                         PlaceProp(TEXT("dunegrass"), Root + FVector(64, -Side * 47., 0), 40, Yaw + 135);
                     continue;
                 }
+                Streets.Obstacles.Add(FBox::BuildAABB(Point, FVector(26)));
                 auto *Tree = SpawnMesh(Oak, Point - FRotator(0, Yaw, 0).RotateVector(Base) * Scale, Yaw);
                 Tree->SetActorScale3D(FVector(Scale));
             }
@@ -961,7 +978,9 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
         {
             const double Length = (B - A).Size();
             // Keep the stone courses below the asphalt to hide curbs inside junctions.
-            Detail(Cube, Paver, Mid, {Length, 264, 1.1}, Heading);
+            constexpr double RoadWidth = 264;
+            Streets.Road(A, B, RoadWidth);
+            Detail(Cube, Paver, Mid, {Length, RoadWidth, 1.1}, Heading);
             Detail(Cube, Paper, Mid, {Length, 178, 1.7}, Heading);
             Detail(Cube, Road, Mid, {Length, 159, 2}, Heading);
             if (Tar)
@@ -971,7 +990,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 if (Junctions.Contains(End))
                     continue;
                 Junctions.Add(End);
-                Detail(Disc, Paver, End, {264, 264, 1.1});
+                Detail(Disc, Paver, End, {RoadWidth, RoadWidth, 1.1});
                 Detail(Disc, Paper, End, {178, 178, 1.7});
                 Detail(Disc, Road, End, {159, 159, 2});
                 if (Tar)
@@ -1036,11 +1055,11 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             const double Length = Lane.End - Lane.Start;
             const int Count = FMath::Clamp(FMath::RoundToInt(Length / 59), 1, 256);
             const double Pitch = Length / Count;
-            Detail(Cube, Mortar, {Lane.X, (Lane.Start + Lane.End) * .5, 0}, {120, Length, 1.6});
+            Pave(Mortar, {Lane.X, (Lane.Start + Lane.End) * .5, 0}, {120, Length, 1.6});
             for (int I = 0; I < Count; ++I)
                 Detail(Cube, I % 3 ? Sand : Paver, {Lane.X, Lane.Start + (I + .5) * Pitch, 1},
                        {116, Pitch - 2, .6});
-            Detail(Cube, Sand, {Lane.X - 165, Lane.Junction.Y, 0}, {330, 96, 1.3});
+            Pave(Sand, {Lane.X - 165, Lane.Junction.Y, 0}, {330, 96, 1.3});
             UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_PCG_BLOCK lots=%d tiles=%d x=%.1f junction_y=%.1f"),
                    Frontages.Num(), Count, Lane.X, Lane.Junction.Y);
         }
@@ -1063,8 +1082,9 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             if (Planned && Yaw == 180)
                 Lot.X = Lane.LotCenter(Box.GetSize().X * Size);
             const FVector Base(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
-            SpawnMesh(Mesh, Lot - FRotator(0, Yaw, 0).RotateVector(Base) * Size, Yaw)
-                ->SetActorScale3D(FVector(Size));
+            auto *Facade = SpawnMesh(Mesh, Lot - FRotator(0, Yaw, 0).RotateVector(Base) * Size, Yaw);
+            Facade->SetActorScale3D(FVector(Size));
+            Streets.Obstacles.Add(Facade->GetComponentsBoundingBox(true));
             const double Front = Yaw == 0 ? 1 : -1;
             Detail(Cube, Sand, Lot + FVector(Front * 36, 0, 0), {410, 334, 1});
             if (!Props.IsEmpty())
@@ -1135,7 +1155,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                 const bool House = Asset == TEXT("home.row") || Asset == TEXT("home.central");
                 const double HalfWidth = (Studio ? Box.GetExtent().Y : Box.GetExtent().X) * Scale;
                 const double PathWidth = House ? 142 : 196;
-                Detail(Cube, Sand, Pos + FVector(-16, 0, 0), {180, PathWidth + 18, 1});
+                // Connect the displaced facade to the street-side waiting point (225 cm west).
+                Pave(Sand, Pos + FVector(-90, 0, 0), {328, PathWidth + 18, 1});
                 for (int I = 0; I < 4; ++I)
                     for (int Side : {-1, 1})
                         Detail(Cube, Paper, Pos + FVector(-83.5 + I * 45, Side * PathWidth / 4, 0),
@@ -1155,6 +1176,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
                     for (int Side : {-1, 1})
                     {
                         const FVector Bed = Pos + FVector(118 + Length / 2, Side * (HalfWidth + 44), 0);
+                        Streets.Obstacles.Add(FBox::BuildAABB(Bed, FVector(Length * .5, 32, 1)));
                         Detail(Cube, Sand, Bed + FVector(0, 0, 8), {Length, 64, 16});
                         Detail(Cube, Leaf, Bed + FVector(0, 0, 17), {Length - 8, 55, 11});
                         if (!Props.IsEmpty())
@@ -1268,7 +1290,7 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Fill->GetLightComponent()->SetSpecularScale(0.f);
             double StartHour = 12;
             Data->TryGetNumberField(TEXT("hour"), StartHour);
-            InitTownWeather(Sun, LightAnchors, Data);
+            InitTownWeather(Sun, LightAnchors, Data, Streets);
             InitDaylight(Sun, Fill, StartHour);
             auto &Post = Camera->GetCameraComponent()->PostProcessSettings;
             Post.bOverride_ReflectionMethod = true;
@@ -1336,6 +1358,8 @@ bool ASandboxGameMode::BuildWorld(const TSharedPtr<FJsonObject> &Data,
             Fill->GetLightComponent()->SetIntensity(1.6f);
         }
     }
+    if (Town && !CafeDefinition && !StreetNav.Build(Streets, Footprints))
+        return false;
     if (Town && !CafeDefinition && !Data->HasField(TEXT("live_version")))
         UpdatePublicDetails(Data);
     if (Town && !CafeDefinition && (!InitInteriors(Data, Camera) || !InitDirector(Data, Camera, OutAgents)))
@@ -1800,6 +1824,46 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
     const double LotsStart = FPlatformTime::Seconds();
 #endif
     const bool LotsChanged = UpdateLots(Data);
+    if (StreetNav.IsReady())
+    {
+        // Different social offsets can project onto the same pavement edge. Keep the player's
+        // location and authored interaction slots fixed, then spread waiting residents around them.
+        const FRow *Player = nullptr;
+        FString PlayerId;
+        if (Data->TryGetObjectField(TEXT("player"), Player))
+            (*Player)->TryGetStringField(TEXT("id"), PlayerId);
+        TArray<FVector> Standing;
+        auto Fixed = [&](const auto &Pair) {
+            return Pair.Key == PlayerId || Pair.Value.bSeated || Pair.Value.Action == TEXT("carry");
+        };
+        for (const auto &Pair : States)
+            if (Fixed(Pair))
+                Standing.Add(Pair.Value.Position);
+        for (auto &Pair : States)
+        {
+            if (Fixed(Pair))
+                continue;
+            FVector &P = Pair.Value.Position;
+            auto Occupied = [&](const FVector &Point) {
+                return Standing.ContainsByPredicate([&](const FVector &Other) {
+                    return FVector::DistSquared2D(Point, Other) < 68. * 68.;
+                }) || LotBarriers.ContainsByPredicate([&](const FBox &Box) {
+                    return Box.IsInsideOrOnXY(Point);
+                });
+            };
+            for (int32 Ring = 1; Occupied(P) && Ring <= 6; ++Ring)
+                for (int32 I = 0; I < 8 * Ring; ++I)
+                {
+                    const FVector Slot = P + FVector(0, 76. * Ring, 0).RotateAngleAxis(I * 45. / Ring, FVector::UpVector);
+                    if (!Occupied(Slot) && StreetNav.Clear(Slot, Slot, {}))
+                    {
+                        P = Slot;
+                        break;
+                    }
+                }
+            Standing.Add(P);
+        }
+    }
     MotionRate = Status == TEXT("running") ? Speed : 0.f;
 #if !UE_BUILD_SHIPPING
     bFilm = FParse::Param(FCommandLine::Get(), TEXT("TWFilm"));
@@ -1834,6 +1898,7 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
         if (!Run)
             Run = NewObject<UResidentExecution>(this);
         Run->Id = Pair.Key;
+        Motion->StreetNav = StreetNav.IsReady() ? &StreetNav : nullptr;
         Run->Motion = Motion;
         Run->Intent = State.Action;
         Run->Interaction.Reset();
@@ -1910,8 +1975,10 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
             if (Motion->Seat > 0)
                 Start.Z = Motion->GroundZ;
             auto &Barriers = Motion->Barriers;
+            Motion->StreetBarriers.Reset();
             StreetBarriers(Start, Goal, Barriers);
-            Run->Blocked = !ResidentStreetRoute(Start, Goal, Barriers, Motion->Route);
+            Run->Blocked = Motion->StreetNav ? !StreetNav.Route(Start, Goal, Barriers, Motion->Route)
+                                            : !ResidentStreetRoute(Start, Goal, Barriers, Motion->Route);
             if (Run->Blocked)
             {
                 UE_LOG(LogTrumanSnapshot, Warning, TEXT("TW_PATH_BLOCKED id=%s location_id=%s intent=%s %s"),

@@ -158,8 +158,45 @@ bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACame
                 Center += FVector((*XYZ)[0]->AsNumber(), (*XYZ)[1]->AsNumber(), (*XYZ)[2]->AsNumber());
         }
         State.Centers.Add(*View, Center);
+#if !UE_BUILD_SHIPPING
+        const FVector Porch = Center - FVector(405,0,65);
+        const FVector Landing = StreetNav.Project(Porch);
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_STREET_ENTRY view=%s offset=%.1f landing=%s"),
+               **View, FVector::Dist2D(Porch, Landing), *Landing.ToString());
+#endif
         State.LocationIds.Add(*View, Item->GetStringField(TEXT("id")));
     }
+#if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(), TEXT("TWShowcase")) ||
+        FParse::Param(FCommandLine::Get(), TEXT("TWDeskCheck")))
+    {
+        int32 Pairs = 0;
+        for (const auto &A : State.Centers)
+            for (const auto &B : State.Centers)
+            {
+                if (A.Key.Compare(B.Key) >= 0) continue;
+                FVector Point = A.Value - FVector(405,0,65);
+                const FVector Goal = B.Value - FVector(405,0,65);
+                TArray<FBox> Barriers;
+                StreetBarriers(Point, Goal, Barriers);
+                TArray<FVector> Path;
+                const bool Found = StreetNav.Route(Point, Goal, Barriers, Path);
+                while (!Path.IsEmpty())
+                {
+                    const FVector Next = Path.Pop();
+                    if (!StreetNav.Clear(Point, Next, Barriers)) break;
+                    Point = Next;
+                }
+                if (!Found || !Point.Equals(Goal))
+                {
+                    UE_LOG(LogTownInteriors, Error, TEXT("TW_STREET_DISCONNECTED from=%s to=%s"), *A.Key, *B.Key);
+                    return false;
+                }
+                ++Pairs;
+            }
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_STREET_CONNECTED entries=%d pairs=%d"), State.Centers.Num(), Pairs);
+    }
+#endif
     const TSharedPtr<FJsonObject> *Models;
     if (Scene->TryGetObjectField(TEXT("demo_assets"), Models))
         for (const auto &Pair : (*Models)->Values)
@@ -375,7 +412,7 @@ void ASandboxGameMode::ClearTownLanding(FVector &Position) const
         }
     }
     // A neighbouring facade may also cover an approach point outside the landing itself.
-    Position = StreetEdge(Position, Footprints);
+    Position = StreetNav.Project(StreetEdge(Position, Footprints));
 }
 
 static FVector StreetEdge(FVector Requested, const TArray<FBox> &Footprints)
@@ -535,6 +572,7 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     const bool OnSteps = From && Start.X < From->Center.X - 285;
     const bool SameFloor = From && From == To && !OnSteps;
     bool Valid = true, Partial = false;
+    Motion->StreetBarriers.Reset();
     TArray<FBox> Avoid;
     if (From && From != To)
     {
@@ -548,10 +586,10 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     {
         const FVector StreetStart = From ? From->Porch() : Start;
         const FVector StreetEnd = To ? To->Porch() : Goal;
-        TArray<FBox> Street;
+        auto &Street = Motion->StreetBarriers;
         StreetBarriers(StreetStart, StreetEnd, Street);
         TArray<FVector> Leg;
-        if (ResidentStreetRoute(StreetStart, StreetEnd, Street, Leg, To != nullptr))
+        if (StreetNav.Route(StreetStart, StreetEnd, Street, Leg))
             Path.Insert(Leg, 0);
         else
         {

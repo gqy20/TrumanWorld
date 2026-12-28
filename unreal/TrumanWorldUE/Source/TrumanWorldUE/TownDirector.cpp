@@ -527,6 +527,8 @@ bool ATownDirector::Pose(const TCHAR *CastName, const TCHAR *Action, const TCHAR
             Point = FVector(-260, 2510, 5);
         else
             return false;
+        if (Key != TEXT("pier") && Key != TEXT("shore") && Key != TEXT("bench"))
+            Point = Town->StreetNav.Project(Point);
     }
     const bool Sit = SeatedRead || FCString::Strcmp(Action, TEXT("sit")) == 0;
     Point.Z -= Sit ? 32 : 0;
@@ -589,7 +591,11 @@ bool ATownDirector::Stage(int32 Index)
         const FVector End = Beat.Start == 126
             ? Places.FindRef(TEXT("cafe.corner")) + FVector(-174,0,3)
             : Places.FindRef(TEXT("office.midrise")) + FVector(-180,-420,3);
-        if (!ResidentRoute(ActorAt(Selected)->GetActorLocation(), End, Town->Footprints, Route))
+        const FVector Start = ActorAt(Selected)->GetActorLocation();
+        const FVector Goal = Town->StreetNav.Project(End);
+        TArray<FBox> Barriers;
+        Town->StreetBarriers(Start, Goal, Barriers);
+        if (!Town->StreetNav.Route(Start, Goal, Barriers, Route))
             return false;
     }
     UE_LOG(LogTownDirector, Display, TEXT("TW_DEMO_CUE source=script index=%d time=%d location=%s action=%s"),

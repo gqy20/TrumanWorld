@@ -1,4 +1,5 @@
 #include "TownExterior.h"
+#include "TownFootprints.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/StaticMesh.h"
@@ -54,7 +55,8 @@ TArray<FVector> StreetBeds(const TArray<FStreet> &Roads, const TArray<FBox> &Obs
     return Beds;
 }
 
-void PlantStreets(AActor *Owner, UStaticMesh *Flowers, const FJsonObject &Scene, const TArray<FBox> &Obstacles)
+void PlantStreets(AActor *Owner, UStaticMesh *Flowers, const FJsonObject &Scene, const TArray<FBox> &Obstacles,
+                  FTownFootprints &Streets)
 {
     // SnapshotScene has validated and built these road segments before the exterior pass.
     auto Point = [](const TArray<TSharedPtr<FJsonValue>> &V) {
@@ -78,12 +80,17 @@ void PlantStreets(AActor *Owner, UStaticMesh *Flowers, const FJsonObject &Scene,
     uint32 Layout = 0;
     for (const FVector &P : Beds)
     {
-        const double Scale = Scatter.FRandRange(44.f, 62.f) / Box.GetSize().Size2D();
+        // Secondary lanes and entrance paths are not in the snapshot road graph.
+        const double Span = Scatter.FRandRange(44.f, 62.f);
+        const double Scale = Span / Box.GetSize().Size2D();
         const FRotator Facing(0, Scatter.FRandRange(0.f, 360.f), 0);
+        if (Streets.OnPaving(P))
+            continue;
+        Streets.Obstacles.Add(FBox::BuildAABB(P, FVector(Span * .5)));
         Batch->AddInstance(FTransform(Facing, P - Facing.RotateVector(FloorCenter(Box)) * Scale, FVector(Scale)), true);
         Layout = HashCombine(Layout, GetTypeHash(P));
     }
-    UE_LOG(LogTemp, Display, TEXT("TW_PCG_STREETS roads=%d beds=%d layout=%08x"), Roads.Num(), Beds.Num(), Layout);
+    UE_LOG(LogTemp, Display, TEXT("TW_PCG_STREETS roads=%d beds=%d layout=%08x"), Roads.Num(), Batch->GetInstanceCount(), Layout);
 }
 
 void AnimateHarbor(AStaticMeshActor *Actor, double Phase, bool Gull)
@@ -162,7 +169,8 @@ void SetTownWeather(AActor *Sun, bool Overcast, bool Raining)
     }
 }
 
-void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPtr<FJsonObject> &Scene)
+void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPtr<FJsonObject> &Scene,
+                     FTownFootprints &Streets)
 {
     // Some cooked builds omit the engine's optional default cloud material.
     const bool HasClouds = FPackageName::DoesPackageExist(
@@ -252,7 +260,7 @@ void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPt
         }
     }
     if (Flowers)
-        PlantStreets(Sun, Flowers, *Scene, Obstacles);
+        PlantStreets(Sun, Flowers, *Scene, Obstacles, Streets);
     UE_LOG(LogTemp, Display, TEXT("TW_WEATHER trees=%d windows=%d clouds=%d"),
            Stems.Num(), LightAnchors.Num() - Before, HasClouds);
     if (Stems.IsEmpty())
@@ -351,6 +359,16 @@ bool FTownExterior::Load(const TSharedPtr<FJsonObject> &Scene)
 
 AStaticMeshActor *FTownExterior::Place(const TCHAR *Id, FVector Base, double Height, float Yaw, double MaxSpan)
 {
+    auto *Actor = Movable(Id, Base, Height, Yaw, MaxSpan);
+    if (Actor && Base.Z >= -3 && Base.Z <= 5)
+        Streets.Obstacles.Add(FCString::Strcmp(Id, TEXT("G01")) == 0
+            ? FBox::BuildAABB(Base, FVector(29))
+            : Actor->GetComponentsBoundingBox(true));
+    return Actor;
+}
+
+AStaticMeshActor *FTownExterior::Movable(const TCHAR *Id, FVector Base, double Height, float Yaw, double MaxSpan)
+{
     auto *Mesh = Meshes.FindRef(Id);
     if (!Mesh)
         return nullptr;
@@ -375,7 +393,10 @@ bool FTownExterior::Module(const TCHAR *Id, FVector Base, FVector Dimensions, fl
     }
     const FVector Scale = Dimensions / Box.GetSize();
     const FVector Pivot = FRotator(0, Yaw, 0).RotateVector(FloorCenter(Box) * Scale);
-    Spawn(Mesh, Base - Pivot, Yaw)->SetActorScale3D(Scale);
+    auto *Actor = Spawn(Mesh, Base - Pivot, Yaw);
+    Actor->SetActorScale3D(Scale);
+    if (Base.Z >= 0)
+        Streets.Obstacles.Add(Actor->GetComponentsBoundingBox(true));
     return true;
 }
 

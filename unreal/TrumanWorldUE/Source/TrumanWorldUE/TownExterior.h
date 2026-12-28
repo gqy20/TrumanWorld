@@ -7,8 +7,10 @@ class UMaterialInterface;
 class UStaticMesh;
 class FJsonObject;
 class AActor;
+struct FTownFootprints;
 
-void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPtr<FJsonObject> &Scene);
+void InitTownWeather(AActor *Sun, TArray<FVector> &LightAnchors, const TSharedPtr<FJsonObject> &Scene,
+                     FTownFootprints &Streets);
 void SetTownWeather(AActor *Sun, bool Overcast, bool Raining);
 
 // West-facing backlots front a shared promenade beyond the easternmost junction.
@@ -26,9 +28,11 @@ struct FRearStreet
 struct FTownExterior
 {
     TFunctionRef<AStaticMeshActor *(UStaticMesh *, FVector, float)> Spawn;
+    FTownFootprints &Streets;
     TMap<FString, UStaticMesh *> Meshes;
 
     bool Load(const TSharedPtr<FJsonObject> &Scene);
+    AStaticMeshActor *Movable(const TCHAR *Id, FVector Base, double Height, float Yaw, double MaxSpan);
     AStaticMeshActor *Place(const TCHAR *Id, FVector Base, double Height, float Yaw, double MaxSpan);
     bool Module(const TCHAR *Id, FVector Base, FVector Dimensions, float Yaw);
     void Dress(UStaticMesh *Sphere, UMaterialInterface *Water, bool DynamicLots);
