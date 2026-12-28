@@ -108,8 +108,11 @@ def launch(opts):
     exe = game_executable(root)
     if not exe.is_file():
         raise FileNotFoundError(exe)
-    if is_shipping(root) and (opts.run_id or opts.record or opts.story or opts.capture or opts.duration):
-        raise ValueError("Shipping supports local play and snapshots only. Use Play.cmd or Launch.cmd.")
+    if is_shipping(root) and (
+        opts.run_id or opts.record or opts.verify_story or opts.capture or opts.duration
+        or opts.story not in (None, 600)
+    ):
+        raise ValueError("Shipping supports local play, snapshots and the ten-minute story only. Use Play.cmd or Launch.cmd.")
     user = user_dir()
     run = user / "Saved/Automation/runs" / uuid4().hex
     run.mkdir(parents=True)
@@ -275,8 +278,10 @@ def run_game(opts, root, exe, user, run, password):
 def parse_args(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("build").add_argument("--config", choices=("Development", "Shipping"), default="Development")
-    commands.add_parser("release")
+    for action in ("build", "release"):
+        commands.add_parser(action).add_argument(
+            "--config", choices=("Development", "Shipping"), default="Development"
+        )
     game = commands.add_parser("launch")
     game.add_argument("--package", type=Path, default=ARCHIVE / "Windows")
     mode = game.add_mutually_exclusive_group()
@@ -364,7 +369,7 @@ def main():
     elif opts.action == "release":
         from stage_client import portable
 
-        portable(ARCHIVE / "Windows")
+        portable(archive_dir(opts.config) / "Windows")
     else:
         launch(opts)
 

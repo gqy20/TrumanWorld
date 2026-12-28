@@ -57,8 +57,8 @@ UE_CONFIG ?= Development
 ue-package: ## 构建 Win64，默认 Development，UE_CONFIG=Shipping 生成试玩版
 	$(PY) tools/unreal/package_demo.py build --config "$(UE_CONFIG)"
 
-ue-release: ## 生成便携客户端
-	$(PY) tools/unreal/package_demo.py release
+ue-release: ## 生成便携客户端，UE_CONFIG 对应构建配置
+	$(PY) tools/unreal/package_demo.py release --config "$(UE_CONFIG)"
 
 ue-run: ## 其他 UE 子命令，UE_ARGS 指定完整参数
 	$(UET) $(UE_ARGS)

@@ -57,13 +57,23 @@ void ASandboxGameMode::StartPlay()
         return;
     }
     for (const TCHAR* Flag : {TEXT("TWShowcase"), TEXT("TWMenuCheck"), TEXT("TWWorkbenchCheck"),
-         TEXT("TWActionCheck"), TEXT("TWControlCheck"), TEXT("TWDemo"), TEXT("TWFilm"),
+         TEXT("TWActionCheck"), TEXT("TWControlCheck"), TEXT("TWStoryFilm"), TEXT("TWFilm"),
          TEXT("TWRecordHUD"), TEXT("TWReplay"), TEXT("TWCapture"), TEXT("TWTour")})
         if (FParse::Param(FCommandLine::Get(), Flag))
         {
             FGenericPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }
+    if (FParse::Param(FCommandLine::Get(), TEXT("TWDemo")))
+    {
+        float StorySeconds = 0;
+        if (!bSnapshot || !FParse::Param(FCommandLine::Get(), TEXT("TWDemoExit")) ||
+            !FParse::Value(FCommandLine::Get(), TEXT("TWDemoSeconds="), StorySeconds) || StorySeconds != 600.f)
+        {
+            FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+    }
     Settings->SetOverallScalabilityLevel(Quality);
     Settings->SetFrameRateLimit(float(MaxFPS));
     Settings->ApplyNonResolutionSettings();
