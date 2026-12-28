@@ -29,6 +29,11 @@ class MakeTests(unittest.TestCase):
             "backend-test",
             "ue-build",
             "ue-showcase",
+            "ue-playtest",
+            "ue-playtest-suite",
+            "ue-playtest-step",
+            "ue-playtest-report",
+            "ue-playtest-summary",
             "acceptance-local",
         ]:
             self.assertIn(target, menu.stdout)

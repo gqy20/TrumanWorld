@@ -62,3 +62,22 @@ ue-release: ## 生成便携客户端，UE_CONFIG 对应构建配置
 
 ue-run: ## 其他 UE 子命令，UE_ARGS 指定完整参数
 	$(UET) $(UE_ARGS)
+
+PROFILE ?= newcomer
+export PROFILE RUN
+PLAYTEST := $(PY) tools/unreal/playtest.py
+.PHONY: ue-playtest ue-playtest-suite ue-playtest-step ue-playtest-report ue-playtest-summary
+ue-playtest: ## 启动独立 AI 玩家局，指定 RUN 和 PROFILE
+	$(PLAYTEST) one
+
+ue-playtest-suite: ## 串行启动三名玩家，指定 RUN 批次
+	$(PLAYTEST) suite
+
+ue-playtest-step: ## 通过标准输入发送一条 JSON 操作，指定 RUN 局名
+	@$(PLAYTEST) step
+
+ue-playtest-report: ## 重建单局字幕、视频与报告，指定 RUN
+	$(PLAYTEST) report
+
+ue-playtest-summary: ## 汇总各局与版本对比，RUN 为汇总文件名
+	$(PLAYTEST) summary

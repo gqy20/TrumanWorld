@@ -1,0 +1,52 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import playtest
+
+
+class PlayerTests(unittest.TestCase):
+    def test_input_bounds(self):
+        row = dict(action="click", x=0, y=719, text="点一下", type="attempt")
+        self.assertEqual(playtest.command(row), "click 0 719")
+        for invalid in (
+            dict(x=1280),
+            dict(y=-1),
+            dict(x=True),
+            dict(action="run"),
+            dict(type="answer"),
+            dict(action="type", value="a\\nb"),
+            dict(action="scroll", delta=0),
+        ):
+            with self.assertRaises(ValueError):
+                playtest.command(row | invalid)
+        self.assertEqual(
+            playtest.command(row | dict(action="key", key="enter")), "key 13"
+        )
+
+    def test_player_finishes_with_visible_evidence_only(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("playtest.time.sleep"):
+            folder = Path(tmp)
+            (folder / "screenshots").mkdir()
+            (folder / "latest.jpg").write_bytes(b"frame")
+            playtest.dump(
+                folder / "request.json",
+                dict(
+                    action="success", type="discovery", text="进入小镇", value="private"
+                ),
+            )
+            result = playtest.interact(
+                folder, Mock(poll=lambda: None), playtest.time.monotonic()
+            )
+            self.assertEqual(result, "success")
+            action = json.loads((folder / "actions.jsonl").read_text())
+            self.assertNotIn("value", action)
+            self.assertEqual((folder / action["screenshot"]).read_bytes(), b"frame")
+            self.assertEqual(
+                json.loads((folder / "observations.jsonl").read_text(encoding="utf8"))[
+                    "step"
+                ],
+                1,
+            )
