@@ -93,6 +93,8 @@ def step(folder):
     dump(request, row)
     deadline = time.monotonic() + 65
     while not answer.exists():
+        if (folder / "stop").exists():
+            raise RuntimeError("Session ended before screenshot")
         if time.monotonic() >= deadline:
             raise TimeoutError("No response; check player status before resending")
         time.sleep(0.1)
@@ -133,9 +135,9 @@ def interact(folder, proc, start):
             tmp = folder / "input.tmp"
             tmp.write_text(payload, encoding="ascii")
             tmp.replace(folder / "input")
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + 15
             while (folder / "input").exists():
-                if time.monotonic() > deadline:
+                if proc.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("Input not acknowledged")
                 time.sleep(0.04)
         time.sleep(3 if action == "wait" else 1.3)
@@ -150,7 +152,7 @@ def interact(folder, proc, start):
         # The recorder acknowledges only after closing this step's JPEG.
         capture = folder / "capture"
         capture.touch()
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 15
         while capture.exists():
             if proc.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("Screenshot not acknowledged")
@@ -206,12 +208,31 @@ def record(exe, game, user, folder, profile, goal):
                 info["outcome"] = interact(folder, proc, start)
             finally:
                 (folder / "stop").touch()
-                if proc.wait(timeout=65):
+                try:
+                    code = proc.wait(timeout=65)
+                except subprocess.TimeoutExpired:
+                    if proc.poll() is None:
+                        subprocess.run(
+                            [
+                                Path(os.environ["SystemRoot"])
+                                / "System32/taskkill.exe",
+                                "/PID",
+                                str(proc.pid),
+                                "/T",
+                                "/F",
+                            ],
+                            check=True,
+                            timeout=10,
+                        )
+                    raise
+                if code:
                     raise RuntimeError("Window recorder or preview failed")
         info["status"] = "completed"
     finally:
         if info["status"] != "completed":
             info["status"] = "interrupted"
+            for name in ("request.json", "input", "input.tmp"):
+                (folder / name).unlink(missing_ok=True)
         info["duration"] = round(time.monotonic() - start, 2)
         dump(manifest, info)
         with (folder / "events.jsonl").open("wb") as log:

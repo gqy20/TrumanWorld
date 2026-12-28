@@ -59,3 +59,31 @@ class PlayerTests(unittest.TestCase):
                 ],
                 1,
             )
+
+    def test_shutdown_hides_transient_input_after_recorder_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "evidence"
+
+            def interrupted(output, proc, start):
+                (output / "input").write_text("test")
+                (output / "request.json").touch()
+                raise RuntimeError("interrupted")
+
+            with (
+                patch("playtest.hud_video.encoder", return_value="ffmpeg"),
+                patch("playtest.subprocess.Popen") as launch,
+                patch("playtest.interact", side_effect=interrupted),
+            ):
+                launch.return_value.__enter__.return_value.wait.return_value = 0
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    playtest.record(
+                        "recorder", "game", root / "user", folder, "social", "goal"
+                    )
+            self.assertFalse((folder / "input").exists())
+            self.assertFalse((folder / "request.json").exists())
+            self.assertTrue((folder / "stop").exists())
+            self.assertEqual(
+                json.loads((folder / "manifest.json").read_text())["status"],
+                "interrupted",
+            )

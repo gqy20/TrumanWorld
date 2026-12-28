@@ -168,6 +168,12 @@ class PlaytestWindow {
                         }
                     }
                 } finally {
+                    // On a preview error a modal dialog may keep this isolated launch alive.
+                    if (!app.HasExited) {
+                        var kill=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"taskkill.exe"),
+                            "/PID "+app.Id+" /T /F") { UseShellExecute=false, CreateNoWindow=true };
+                        using(var cleanup=Process.Start(kill)) cleanup.WaitForExit(5000);
+                    }
                     ff.StandardInput.BaseStream.Close();
                     ff.WaitForExit();
                 }
