@@ -100,7 +100,15 @@ def launch(saved, prefs, mode):
     bar.pack(pady=16)
     light = bar.create_rectangle(0, 0, 82, 4, fill="#ffda75", outline="")
 
+    fading = False
+
     def animate(step=0):
+        if fading and root.state() != "withdrawn":
+            alpha = float(root.attributes("-alpha")) - 0.12
+            if alpha <= 0:
+                root.withdraw()
+            else:
+                root.attributes("-alpha", alpha)
         if root.state() != "withdrawn":
             x = 386 - abs(step - 386)
             bar.coords(light, x, 0, x + 82, 4)
@@ -133,6 +141,7 @@ def launch(saved, prefs, mode):
                 )
 
                 def update():
+                    nonlocal fading
                     if proc.poll() is not None:
                         root.quit()
                         return
@@ -140,10 +149,9 @@ def launch(saved, prefs, mode):
                     if marker.exists():
                         try:
                             title = loading_title(Path(marker.read_text(encoding="utf8")))
-                            if title is None:
-                                if root.state() != "withdrawn":
-                                    root.withdraw()
-                            else:
+                            fading = title is None
+                            if title:
+                                root.attributes("-alpha", 1.0)
                                 status.configure(text=title)
                                 if root.state() == "withdrawn":
                                     root.deiconify()
@@ -151,6 +159,8 @@ def launch(saved, prefs, mode):
                         except OSError:
                             pass
                     elif root.state() == "withdrawn":
+                        fading = False
+                        root.attributes("-alpha", 1.0)
                         status.configure(text="正在切换场景…")
                         root.deiconify()
                     root.after(200, update)
