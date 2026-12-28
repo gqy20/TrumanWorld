@@ -95,3 +95,7 @@ POST /play/environment 仅导演可提交当前 tick 和 clear、cloudy、rain �
 ## INT-022 启动与操作体验
 
 主线在存档锁和升级保护完成后并行启动首屏与本地服务，按菜单展示时的 ID 校验选档。智能体窗口负责交谈反馈和离开，性能窗口负责场景初始化、遮挡与镜头。沿用 Play API、存档格式和 ready / choice 回执。以独立客户端的菜单可见、进镇可操作和再次启动读档为验收点。
+
+## INT-023 AI 试玩
+
+[分工与文件约定](../product/FEATURE_AI_PLAYTEST.md#文件约定-int-023)。只消费已有事件，不修改 Play API 或存档。

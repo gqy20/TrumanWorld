@@ -20,3 +20,5 @@
 ## 目录与维护
 
 [产品](product/README.md)收录 `FEATURE_<TOPIC>.md`，新功能在上方补链接。[工程](engineering/README.md)记录实现与接口，[运维](operations/README.md)记录可执行流程，[参考](references/README.md)保存历史方案、估算与演示材料。提交前见[贡献指南](../CONTRIBUTING.md)。
+
+- [AI 玩家试玩](product/FEATURE_AI_PLAYTEST.md)
