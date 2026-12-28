@@ -17,10 +17,10 @@ class PlayerTests(unittest.TestCase):
             dict(x=True),
             dict(action="run"),
             dict(type="answer"),
-            dict(action="type", value="a\\nb"),
+            dict(action="type", value="a\nb"),
             dict(action="scroll", delta=0),
         ):
-            with self.assertRaises(ValueError):
+            with self.subTest(case=invalid), self.assertRaises(ValueError):
                 playtest.command(row | invalid)
         self.assertEqual(
             playtest.command(row | dict(action="key", key="enter")), "key 13"
