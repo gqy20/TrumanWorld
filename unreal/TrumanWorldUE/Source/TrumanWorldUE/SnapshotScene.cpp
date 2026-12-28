@@ -1845,7 +1845,7 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
                 continue;
             FVector &P = Pair.Value.Position;
             auto Occupied = [&](const FVector &Point) {
-                return Standing.ContainsByPredicate([&](const FVector &Other) {
+                return InDoorway(Point) || Standing.ContainsByPredicate([&](const FVector &Other) {
                     return FVector::DistSquared2D(Point, Other) < 68. * 68.;
                 }) || LotBarriers.ContainsByPredicate([&](const FBox &Box) {
                     return Box.IsInsideOrOnXY(Point);
@@ -1855,7 +1855,7 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
                 for (int32 I = 0; I < 8 * Ring; ++I)
                 {
                     const FVector Slot = P + FVector(0, 76. * Ring, 0).RotateAngleAxis(I * 45. / Ring, FVector::UpVector);
-                    if (!Occupied(Slot) && StreetNav.Clear(Slot, Slot, {}))
+                    if (!Occupied(Slot) && StreetNav.Clear(P, Slot, LotBarriers))
                     {
                         P = Slot;
                         break;

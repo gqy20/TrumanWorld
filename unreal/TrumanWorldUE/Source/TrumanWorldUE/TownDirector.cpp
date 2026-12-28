@@ -960,12 +960,15 @@ void ATownDirector::Frame()
         auto Clear = [&](const FVector &From) {
             for (const auto& Subject : Subjects)
             {
+                const FVector Face = Subject + FVector(0,0,58);
                 for (const auto &Block : Blockers)
                     if (Block.Actor.IsValid() && !Block.Actor->IsHidden() &&
-                        StoryCamera::BlocksSubject(Block.Bounds, From, Subject))
+                        (StoryCamera::BlocksSubject(Block.Bounds, From, Subject) ||
+                         StoryCamera::BlocksSubject(Block.Bounds, From, Face)))
                         return false;
                 for (const FBox& Body : Bystanders)
-                    if (StoryCamera::BlocksSubject(Body, From, Subject))
+                    if (StoryCamera::BlocksSubject(Body, From, Subject) ||
+                        StoryCamera::BlocksSubject(Body, From, Face))
                         return false;
             }
             return true;

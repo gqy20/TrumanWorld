@@ -62,6 +62,13 @@ class PlaytestReportTests(unittest.TestCase):
         self.assertIn("**核实完成**", result)
         self.assertNotIn("secret", result)
 
+    def test_full_journal_requires_matching_request(self):
+        talk = dict(self.talk, request_id="new")
+        for key in ("older", "new"):
+            stream = [dict(self.before, turns=40), talk, dict(self.after, turns=40, reply_to=key)]
+            result = report(self.run_folder(stream)).read_text(encoding="utf8")
+            self.assertEqual("**核实完成**" in result, key == "new")
+
     def test_director_requires_correlated_confirmation(self):
         accepted = dict(
             event="director.receipt",
@@ -95,6 +102,7 @@ class PlaytestReportTests(unittest.TestCase):
         )
         for action, end, passed in (
             (event, effect, True),
+            (dict(event, request_id="new", location_id="else"), effect, False),
             (event, dict(effect, tick=6), False),
             (
                 dict(event, event="play.environment", action="rain"),

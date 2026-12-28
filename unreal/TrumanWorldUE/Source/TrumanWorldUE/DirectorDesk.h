@@ -32,6 +32,8 @@ class UDirectorDesk : public UUserWidget
     struct FChoice { FString Id, Name; };
     TArray<FChoice> Roster, Neighbors, Notebook;
     FString Controlled, PlayerName, Work, Plan, Balance, Reply, Question, PlayerRoom;
+    bool LeavingMenu=false;
+    FString FailedPeer, FailedWords, OutageSite;
     FString DialoguePeer, AwaitedPeer, ReplyName;
     double TalkSentAt = 0;
     bool AwaitingActionReply = false;

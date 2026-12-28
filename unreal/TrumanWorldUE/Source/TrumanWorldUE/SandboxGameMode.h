@@ -181,6 +181,7 @@ class ASandboxGameMode : public AGameModeBase
   public:
     bool ShowInterior(const FString &View);
     bool PrepareTownInterior(const TSharedPtr<FJsonObject> &Data);
+    bool InDoorway(const FVector &Position) const;
     void ClearTownLanding(FVector &Position) const;
     void StreetBarriers(FVector Start, const FVector &Goal, TArray<FBox> &Out) const;
     bool RouteTownInterior(const FString &Id, class UResidentMotion *Motion,

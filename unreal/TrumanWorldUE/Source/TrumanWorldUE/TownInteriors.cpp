@@ -396,6 +396,18 @@ bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
 
 static FVector StreetEdge(FVector Requested, const TArray<FBox> &Footprints);
 
+bool ASandboxGameMode::InDoorway(const FVector &Position) const
+{
+    if (!Interiors) return false;
+    for (const auto &Pair : Interiors->Centers)
+    {
+        const FVector Local = Position - Pair.Value;
+        if (Local.X >= -610 && Local.X <= -405 && FMath::Abs(Local.Y) < 75)
+            return true;
+    }
+    return false;
+}
+
 void ASandboxGameMode::ClearTownLanding(FVector &Position) const
 {
     if (!Interiors)

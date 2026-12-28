@@ -157,6 +157,11 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
             if (!AwaitedPeer.IsEmpty())
             {
                 MenuMessage=TEXT("本步未收到对方回应，请检查距离和交谈记录");
+                if (!Question.IsEmpty())
+                {
+                    FailedPeer=AwaitedPeer;
+                    FailedWords=Question;
+                }
                 Question.Reset();
             }
             else if (AwaitingActionReply && !Answer.IsEmpty())
@@ -311,9 +316,9 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
         if (Role==1) Guide=1;
         else if (Role==3)
         {
-            const auto* Place=D.Town->PublicPlaces.Find(SelectedId);
+            const auto* Place=D.Town->PublicPlaces.Find(OutageSite);
             if (Guide>=7) Guide=8;
-            else Guide=Place && Place->bPowerOutage ? 3 : 2;
+            else Guide=(Guide==3 || (Place && Place->bPowerOutage)) ? 3 : 2;
         }
         else if (Role==4) Guide=7;
         else if (Role==2) Guide=Exchanges.Num() ? 6 : ClueCount ? 5 : 4;

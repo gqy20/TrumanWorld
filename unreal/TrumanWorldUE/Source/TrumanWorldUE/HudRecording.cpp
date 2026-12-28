@@ -19,7 +19,8 @@ struct FHudRecording
     TFuture<bool> Write;
     FDelegateHandle Tick;
     int32 Written = 0, Dropped = 0, Pending = 0;
-    double Next = 0;
+    double Next = 0, Started = 0, Previous = 0, Worst = 0;
+    int32 RenderFrames = 0, SlowFrames = 0;
     FString Driver, Run;
     FIntPoint Dimensions;
     int32 FPS = 30;
@@ -60,6 +61,7 @@ struct FHudRecording
             return false;
         }
         Grabber = MakeUnique<FFrameGrabber>(View, Size);
+        Started = Previous = FPlatformTime::Seconds();
         Grabber->StartCapturingFrames();
         UE_LOG(LogTemp, Display, TEXT("TW_HUD_RECORD_START width=%d height=%d"), Size.X, Size.Y);
         return true;
@@ -67,6 +69,12 @@ struct FHudRecording
 
     void Pump()
     {
+        const double Stamp = FPlatformTime::Seconds();
+        const double Interval = Stamp - Previous;
+        Previous = Stamp;
+        Worst = FMath::Max(Worst, Interval);
+        ++RenderFrames;
+        if (Interval > .05) ++SlowFrames;
         auto Frames = Grabber->GetCapturedFrames();
         if (!Driver.IsEmpty() && !Frames.IsEmpty() && Written >= 4)
         {
@@ -133,7 +141,9 @@ struct FHudRecording
         FPlatformProcess::CloseProc(Encoder);
         if (Code == 0 && Written > 0)
         {
-            UE_LOG(LogTemp, Display, TEXT("TW_HUD_RECORD_DONE frames=%d dropped=%d"), Written, Dropped);
+            const double Seconds = FMath::Max(.001, Previous - Started);
+            UE_LOG(LogTemp, Display, TEXT("TW_HUD_RECORD_DONE frames=%d dropped=%d seconds=%.3f game_fps=%.2f capture_fps=%.2f over_50ms=%d worst_ms=%.2f"),
+                Written, Dropped, Seconds, RenderFrames / Seconds, Written / Seconds, SlowFrames, Worst * 1000.);
         }
         else
         {

@@ -71,7 +71,7 @@ def _verify(profile, events, discoveries):
                     view.get("role") in ("resident", "truman")
                     and e.get("role", view["role"]) == view["role"]
                 ):
-                    talk = view
+                    talk = dict(view, request_id=e.get("request_id"))
                     clue = "交谈已受理，未核实新增回复"
                 else:
                     clue = "交谈前缺少同一角色的视图"
@@ -85,7 +85,13 @@ def _verify(profile, events, discoveries):
                     and tick > talk["tick"]
                 ):
                     if (
-                        e.get("replied") is True
+                        talk.get("request_id")
+                        and e.get("reply_to") == talk["request_id"]
+                    ):
+                        return True, f"交谈已受理，第 {tick} 步已核对同一请求的回复"
+                    if (
+                        not talk.get("request_id")
+                        and e.get("replied") is True
                         and _number(e.get("turns"))
                         and _number(talk.get("turns"))
                         and e["turns"] > talk["turns"]
@@ -94,7 +100,8 @@ def _verify(profile, events, discoveries):
                             True,
                             f"交谈已受理，第 {tick} 步有回复，记录 {talk['turns']} → {e['turns']} 条",
                         )
-                    talk = None
+                    if not talk.get("request_id"):
+                        talk = None
                 view = e
             continue
         if profile != "director":
@@ -134,7 +141,7 @@ def _verify(profile, events, discoveries):
         ):
             if action in ("shutdown", "power_outage"):
                 clue = "干预已受理，未核实现场变化"
-                if action == "power_outage" and _number(view.get("tick")):
+                if action == "power_outage" and not key and _number(view.get("tick")):
                     outage = view["tick"]
             elif (
                 action in ("cloudy", "rain", "clear")

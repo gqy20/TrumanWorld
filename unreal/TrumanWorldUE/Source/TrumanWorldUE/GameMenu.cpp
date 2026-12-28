@@ -5,11 +5,12 @@
 #include "Misc/FileHelper.h"
 #include "UnrealClient.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 
 void UDirectorDesk::MenuInput(int32 Index)
 {
     auto* D = GetOwningPlayer()->GetHUD<ATownDirector>();
-    if (!D || !D->Town.IsValid()) return;
+    if (LeavingMenu || !D || !D->Town.IsValid()) return;
     const FString Dir = ASandboxGameMode::EvidenceDir();
     if (Dir.IsEmpty()) return;
     MenuMessage.Reset();
@@ -23,11 +24,18 @@ void UDirectorDesk::MenuInput(int32 Index)
         }
         return true;
     };
+    auto Leave = [&](const FString& Choice) {
+        if (!Write(TEXT("choice.txt"),Choice)) return;
+        LeavingMenu=true;
+        MenuMessage=TEXT("正在准备小镇，请稍候…");
+        FTimerHandle Handle;
+        GetWorld()->GetTimerManager().SetTimer(Handle, [](){ FGenericPlatformMisc::RequestExit(false); }, .12f, false);
+    };
     if ((MenuPage==1 || MenuPage==4) && Index>=270 && Index<=275)
     {
         if (Index==273) { MenuPage=5; return; }
         const TCHAR* Actions[]={TEXT("guide"),TEXT("resume"),TEXT("manage"),TEXT(""),TEXT("story"),TEXT("advanced")};
-        if (Write(TEXT("choice.txt"),Actions[Index-270])) FGenericPlatformMisc::RequestExit(false);
+        Leave(Actions[Index-270]);
         return;
     }
     if (MenuPage==5)
@@ -36,8 +44,7 @@ void UDirectorDesk::MenuInput(int32 Index)
         if (Index==276) DisplaySize=(DisplaySize+1)%3;
         if (Index==277) DetailLevel=(DetailLevel+1)%4;
         if (Index==278) FrameLimit=1-FrameLimit;
-        if (Index==279 && Write(TEXT("choice.txt"),FString::Printf(TEXT("display %d%d%d"),DisplaySize,DetailLevel,FrameLimit)))
-            FGenericPlatformMisc::RequestExit(false);
+        if (Index==279) Leave(FString::Printf(TEXT("display %d%d%d"),DisplaySize,DetailLevel,FrameLimit));
         return;
     }
     if (Index==280) { Guide=0; return; }
@@ -121,8 +128,7 @@ void UDirectorDesk::MenuInput(int32 Index)
     else if (Index == 5)
     {
         if (MenuPage!=3) { MenuPage=3; Role=1; }
-        else if (Write(TEXT("choice.txt"),FString::Printf(TEXT("%d %d %d"),Slot,Population,Role)))
-            FGenericPlatformMisc::RequestExit(false);
+        else Leave(FString::Printf(TEXT("%d %d %d"),Slot,Population,Role));
     }
     else if (Index==6 || Index==12 || Index==30) Population=Index;
     else if (Index>=41 && Index<=44) Role=Index-40;
@@ -198,6 +204,7 @@ void UDirectorDesk::MenuInput(int32 Index)
                     if (Index!=82) Question.Reset();
                     if ((Item && Index!=94) || Index==65 || Index==76) ObjectAction(Index);
                 }
+                if (Role==3 && Index==64) OutageSite=Target;
                 Switching = (Index>=71 && Index<=73) || Index>=100;
                 Picking=false;
                 MenuMessage=Switching ? TEXT("切换身份…") : TEXT("正在提交…");

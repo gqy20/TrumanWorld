@@ -18,6 +18,11 @@ if (MenuPage)
         Text(X+295,Top,26,45,Active ? TEXT("◆") : TEXT("›"),Active ? Ink : Muted,14,true);
     };
     FString Tip;
+    if (LeavingMenu)
+    {
+        Text(X+32,Y+150,300,42,MenuMessage,Mint,15);
+        return Layer;
+    }
     if (MenuPage == 1)
     {
         Tip = Saves.Num() ? TEXT("欢迎回来。小镇还记得你。") : TEXT("从一个不寻常的早晨开始。");
@@ -252,7 +257,7 @@ if (Role && !FullDesk)
         Button(Mid-315,H-155,124,38,OnSite ? TEXT("E  调查现场") : TEXT("离开现场"),EAction::Menu,OnSite,66);
         Button(Mid-185,H-155,151,38,Witness.IsEmpty() ? TEXT("暂无近邻") : (NotesOpen && Notebook.Num() ? TEXT("F  追问 ") : TEXT("F  询问 "))+WitnessName,EAction::Menu,false,67);
         Button(Mid-28,H-155,54,38,TEXT("换人"),EAction::Menu,false,79);
-        Button(Mid+32,H-155,135,38,TEXT("T  交谈"),EAction::Menu,!Witness.IsEmpty(),75);
+        Button(Mid+32,H-155,135,38,!FailedPeer.IsEmpty() && FailedPeer==Witness ? TEXT("T  查看草稿") : TEXT("T  交谈"),EAction::Menu,!Witness.IsEmpty(),75);
         Button(Mid+173,H-155,142,38,TEXT("B  买咖啡"),EAction::Menu,HomeSite==ShopSite && OnSite,76);
     }
     else if (Place)
@@ -290,12 +295,12 @@ if (Role && !FullDesk)
         }
         else
         {
-            Text(L+18,Top+10,235,32,TEXT("我的交谈记录"),Gold,15);
+            Text(L+18,Top+10,235,32,FailedPeer.IsEmpty() ? TEXT("我的交谈记录") : TEXT("历史记录 · 有未确认消息"),Gold,15);
             if (Exchanges.IsEmpty()) Text(L+18,Top+60,295,30,TEXT("靠近居民，按 T 开始交谈"),Muted);
             else
             {
                 const auto& Turn=Exchanges[Exchanges.Num()-1-JournalOffset];
-                Text(L+18,Top+45,300,28,FString::Printf(TEXT("%s   /   第 %d 步"),*Turn.Name,Turn.Tick),Mint,12);
+                Text(L+18,Top+45,300,28,FString::Printf(TEXT("历史 · %s   /   第 %d 步"),*Turn.Name,Turn.Tick),Mint,12);
                 const FString Said=Turn.Words.IsEmpty() ? FString(TEXT("居民回应或行动结果")) : TEXT("我  ·  ")+Turn.Words;
                 const int32 Rows=FMath::Clamp((Said.Len()+20)/21,1,6);
                 for (int32 I=0; I<Rows; ++I)

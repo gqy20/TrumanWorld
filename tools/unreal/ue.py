@@ -115,7 +115,7 @@ def diagnostic(line):
     for key, value in re.findall(r"(\w+)=(\S+)", body):
         if (
             key in (
-                "tick", "index", "playing", "stale", "agents", "frames", "segments",
+                "dropped", "over_50ms", "tick", "index", "playing", "stale", "agents", "frames", "segments",
                 "entering", "partial", "waiting", "obstacles", "slots", "lens", "open",
                 "live_version", "previous_tick", "angle", "rooms",
                 "residents", "resident_assets", "near", "mid", "far", "lots", "tiles",
@@ -126,7 +126,7 @@ def diagnostic(line):
         ):
             fields[key] = int(value)
         elif key in ("speed", "delta_cm", "seconds", "duration_s", "build_ms", "width_cm",
-                     "rss_mib", "texture_mib") and re.fullmatch(
+                     "rss_mib", "texture_mib", "game_fps", "capture_fps", "worst_ms") and re.fullmatch(
             r"\d+(?:\.\d+)?", value
         ):
             fields[key] = float(value)

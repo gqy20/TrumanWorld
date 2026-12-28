@@ -10,6 +10,14 @@ import ue
 
 
 class AutomationTest(unittest.TestCase):
+    def test_recording_separates_engine_and_capture_rates(self):
+        fields = ue.diagnostic(
+            "TW_HUD_RECORD_DONE frames=300 dropped=5 seconds=10.000 game_fps=54.21 "
+            "capture_fps=30.00 over_50ms=3 worst_ms=113.21"
+        )
+        self.assertEqual((fields["game_fps"], fields["capture_fps"]), (54.21, 30.0))
+        self.assertEqual((fields["dropped"], fields["over_50ms"], fields["worst_ms"]), (5, 3, 113.21))
+
     def test_process_memory(self):
         import os
 

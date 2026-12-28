@@ -32,6 +32,35 @@ class PlayLiveTest(test_live.LiveFixture):
             self.assertIn(hint, message)
             self.assertNotIn("private-marker", message)
 
+    def test_quick_outage_tracks_same_place_after_role_switch(self):
+        client = Mock()
+        bridge = PlayerBridge("http://localhost/api", self.bridge.run, self.folder,
+                              self.bridge.assets, Mock(), 0, client=client, role=3, admin={})
+        bridge.ready = 1
+        bridge.place_ids = {"cafe"}
+        bridge.last = {"player": {"peers": [], "notes": []}, "tick": 5,
+                       "items": [{"id": "cafe", "name": "咖啡馆"}]}
+        client.post.return_value = httpx.Response(200, json={"run_id": bridge.run, "status": "queued"})
+        (self.folder / "action.txt").write_text("5 64 cafe", encoding="utf8")
+        with patch.object(bridge, "controls"), patch("play.Live.poll"):
+            bridge.poll()
+        key = client.post.call_args.kwargs["headers"]["X-Request-ID"]
+        self.assertIn("咖啡馆", (self.folder / "receipt.txt").read_text(encoding="utf8"))
+        bridge.role = 2
+        bridge.sync_director()
+        self.assertIsNone(bridge.workbench)
+        bridge.role = 3
+        bridge.sync_director()
+        self.assertEqual(bridge.workbench.pending[key]["location_id"], "cafe")
+
+    def test_reply_needs_new_tick_peer_and_words(self):
+        bridge = Mock(talk=("key", 5, "a", "hello"))
+        row = dict(tick=6, agent_id="a", text="hello", reply="yes")
+        for mismatch in (dict(tick=5), dict(agent_id="b"), dict(text="")):
+            self.assertIsNone(PlayerBridge.matched_reply(bridge, {"history": [row | mismatch]}))
+        self.assertEqual(PlayerBridge.matched_reply(bridge, {"history": [row]}), "key")
+        self.assertIsNone(bridge.talk)
+
     def test_departed_peer_never_retargets_or_sends(self):
         client = Mock()
         bridge = PlayerBridge(
@@ -154,6 +183,19 @@ class PlayTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 command(4, line, set(), peer, notes)
 
+    def test_showcase_metrics_distinguish_open_waits(self):
+        from play import showcase_metrics
+
+        result = showcase_metrics([
+            dict(code="TW_YIELD", agent_id="a", waiting=1),
+            dict(code="TW_YIELD", agent_id="b", waiting=1),
+            dict(code="TW_YIELD", agent_id="a", waiting=0, seconds=1.73),
+            dict(code="TW_HUD_RECORD_DONE", game_fps=53, capture_fps=25),
+        ])
+        self.assertEqual(result["still_waiting"], 1)
+        self.assertEqual(result["longest_finished_wait_s"], 1.73)
+        self.assertEqual(result["capture_fps"], 25)
+
     def test_showcase_requires_actual_displacement(self):
         from play import verify_showcase
 
@@ -209,6 +251,10 @@ class PlayTest(unittest.TestCase):
                 "buy",
             )
         )
+        for i, row in enumerate(list(rows)):
+            if row.get("action") == "talk":
+                row["request_id"] = str(i)
+                rows.append(dict(event="play.view", reply_to=str(i)))
         rows.extend(
             dict(event="detail", code=code, position=[0, 0, 0])
             for code in ["TW_PLAYER_WALK", "TW_PLAYER_STOP"]
@@ -216,6 +262,8 @@ class PlayTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify_showcase(rows)
         rows[-1]["position"][1] = 200
+        with self.assertRaisesRegex(RuntimeError, "matched conversation"):
+            verify_showcase(rows[:-3] + rows[-2:])
         verify_showcase(rows)
         rows.append(dict(event="play.walk", http_status=409))
         with self.assertRaises(RuntimeError):

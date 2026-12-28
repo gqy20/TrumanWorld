@@ -40,6 +40,8 @@ bool UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
     Belongings.Reset();
     if (Changed)
     {
+        FailedPeer.Reset();
+        FailedWords.Reset();
         DialoguePeer.Reset();
         AwaitedPeer.Reset();
         ReplyName.Reset();
@@ -73,7 +75,12 @@ bool UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
         {
             Turn=nullptr;
             for (int32 I=Exchanges.Num()-1; I>=0 && Exchanges[I].Tick>WaitingTick; --I)
-                if (Exchanges[I].Peer==AwaitedPeer) { Turn=&Exchanges[I]; break; }
+                if (Exchanges[I].Peer==AwaitedPeer && (Question.IsEmpty() || Exchanges[I].Words==Question))
+                {
+                    Turn=&Exchanges[I];
+                    if (!Journal) JournalOffset=Exchanges.Num()-1-I;
+                    break;
+                }
             if (!Turn) return false;
         }
         Speaker=Turn->Peer;
@@ -81,7 +88,12 @@ bool UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
         ReplyName=Turn->Name;
         Question=Turn->Words;
         BubbleStart=ReplyStart=GetWorld()->GetTimeSeconds();
-        if (!Journal) JournalOffset=0;
+        if (!Journal && AwaitedPeer.IsEmpty()) JournalOffset=0;
+        if (FailedPeer==Turn->Peer && FailedWords==Turn->Words)
+        {
+            FailedPeer.Reset();
+            FailedWords.Reset();
+        }
         UE_LOG(LogTemp,Display,TEXT("TW_PLAY_REPLY tick=%d count=%d"),Turn->Tick,Exchanges.Num());
         return true;
     }

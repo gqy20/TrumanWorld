@@ -42,7 +42,7 @@ class UResidentMotion : public UAnimInstance
     bool SpeakingToPlayer=false;
     FVector PartnerDirection=FVector::ZeroVector;
     float Joy = 0, EyesClosed = 0, Mouth = 0;
-    float Listening = 0, Attention = 0, YieldSeconds = 0, PassingHold = 0;
+    float Listening = 0, Attention = 0, YieldSeconds = 0, WaitDuration = 0, PassingHold = 0;
     TOptional<FVector> PassingPoint;
 
   public:

@@ -642,6 +642,9 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
     const bool Moving = !Paused && !Route.IsEmpty();
     if (!Moving)
     {
+        if (Yielding)
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=0 seconds=%.2f reason=route_end"), *Actor.Tags[0].ToString(), WaitDuration);
+        WaitDuration = 0;
         Yielding = false;
         PassingHold = YieldSeconds = 0;
         PassingPoint.Reset();
@@ -719,10 +722,12 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
                    *Actor.Tags[0].ToString(), YieldSeconds);
             YieldSeconds = 0;
         }
+        if (Hold) WaitDuration += Delta;
         if (Hold != Yielding)
         {
             Yielding = Hold;
-            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=%d"), *Actor.Tags[0].ToString(), Hold);
+            UE_LOG(LogTemp, Display, TEXT("TW_YIELD id=%s waiting=%d seconds=%.2f"), *Actor.Tags[0].ToString(), Hold, WaitDuration);
+            if (!Hold) WaitDuration = 0;
         }
         if (Move.Equals(Offset, .01))
         {
@@ -748,7 +753,7 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         Pose(Goal, FMath::Fmod(Phase + Delta, Goal->GetPlayLength()), Delta);
     }
     Actor.SetActorLocationAndRotation(Expected, FMath::RInterpConstantTo(Actor.GetActorRotation(),
-        FRotator(0,Yaw,0), Delta, 360));
+        FRotator(0,Yaw,0), Delta, Moving ? 360.f : Seated ? 95.f : 180.f));
 }
 
 FString DescribeRouteFailure(FVector Start, FVector Goal, const TArray<FBox> &Obstacles)

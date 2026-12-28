@@ -208,7 +208,18 @@ void UDirectorDesk::PollDesk()
         if (IFileManager::Get().FileExists(*File) && FFileHelper::LoadFileToString(MenuMessage, *File))
         {
             IFileManager::Get().Delete(*File);
-            if (MenuMessage.Contains(TEXT("失败")) || MenuMessage.Contains(TEXT("未接受"))) WaitingTick=-1;
+            if (MenuMessage.Contains(TEXT("失败")) || MenuMessage.Contains(TEXT("未接受")))
+            {
+                if (!AwaitedPeer.IsEmpty() && !Question.IsEmpty())
+                {
+                    FailedPeer=AwaitedPeer;
+                    FailedWords=Question;
+                    Reply.Reset();
+                    Bubble.Reset();
+                }
+                WaitingTick=-1;
+                AwaitedPeer.Reset();
+            }
             if (Switching && MenuMessage.Contains(TEXT("失败"))) Switching=false;
         }
         if (!FullDesk) return;

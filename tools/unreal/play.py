@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import time
+from uuid import uuid4
 
 import httpx
 import hud_video
@@ -254,12 +255,15 @@ class PlayerBridge(Live):
         self.grant = grant
         self.client, self.role = client, role
         self.world_headers = admin
+        self.pending_orders = {}
+        self.talk = None
         self.sync_director()
         self.renew = time.monotonic() + 18
         self.place_ids = set()
         self.queued_at = None
 
     def sync_director(self):
+        self.talk = None
         self.workbench = None
         self.history_tick = None
         for name in (
@@ -273,6 +277,20 @@ class PlayerBridge(Live):
             self.workbench = Workbench(
                 self, self.world_headers.get("X-Demo-Admin-Password")
             )
+            self.workbench.pending = self.pending_orders
+
+    def matched_reply(self, frame):
+        if not self.talk:
+            return None
+        key, tick, peer, words = self.talk
+        if any(
+            row["tick"] > tick and row["agent_id"] == peer
+            and row["text"] == words and row["reply"]
+            for row in frame["history"]
+        ):
+            self.talk = None
+            return key
+        return None
 
     def receipt(self, message):
         tmp = self.folder / "receipt.tmp"
@@ -320,6 +338,7 @@ class PlayerBridge(Live):
                     onsite=frame["onsite"],
                     entered=frame["entered"],
                     replied=bool(frame["reply"]),
+                    reply_to=self.matched_reply(frame),
                     purchased=frame["feedback"].startswith("已购买咖啡"),
                     linked=any(n.get("related_ids") for n in view.get("clues", [])),
                     profile=bool(frame["name"]),
@@ -334,7 +353,7 @@ class PlayerBridge(Live):
                     paused=frame["paused"],
                 )
         if scene and self.queued_at is not None and scene["tick"] > self.queued_at:
-            if not scene["player"]["pending"]:
+            if not scene["player"]["pending"] and not (self.folder / "receipt.txt").exists():
                 self.receipt("世界已推进，可继续操作")
             self.queued_at = None
         return scene
@@ -512,7 +531,11 @@ class PlayerBridge(Live):
                     peer,
                     {n["id"] for n in player["notes"]},
                 )
-                response = self.submit_action(endpoint, payload)
+                key = uuid4().hex
+                if endpoint == "interventions":
+                    response = self.client.post(endpoint, json=payload, headers={"X-Request-ID": key})
+                else:
+                    response = self.submit_action(endpoint, payload)
                 if (
                     response.status_code == 409
                     and "RUN_TICK_IN_PROGRESS" in response.text
@@ -525,6 +548,26 @@ class PlayerBridge(Live):
                     self.queued_at = payload.get("tick", self.last["tick"])
                     self.next_poll = 0
                 message = self.action_feedback(response, payload)
+                if payload.get("action") == "talk":
+                    self.talk = (key, payload["tick"], peer, payload["text"]) if response.is_success else None
+                if endpoint == "interventions":
+                    order = dict(request_id=key, simulation_run_id=self.run,
+                                 submitted_tick=self.last["tick"], **payload)
+                    status, code = "rejected", "denied"
+                    if response.is_success:
+                        result = response.json()
+                        if not isinstance(result, dict):
+                            raise ValueError("invalid_receipt")
+                        status, code = self.workbench.confirm(payload["event_type"], result, order)
+                        if status == "accepted":
+                            self.pending_orders[key] = order
+                            title = next((p.get("name") for p in self.last["items"]
+                                          if p["id"] == payload["location_id"]), None)
+                            kind = "停电" if payload["event_type"] == "power_outage" else "停业"
+                            message = f"已排队 · {title or '所选地点'} · {kind} 3 步"
+                        else:
+                            message = "回执获取失败 · 请核对干预记录"
+                    self.event("director.receipt", **order, status=status, code=code)
                 if endpoint == "environment":
                     self.queued_at = None
                     message = (
@@ -538,6 +581,9 @@ class PlayerBridge(Live):
                     "play.environment" if endpoint == "environment" else "play.action",
                     role=ROLES[self.role],
                     endpoint=endpoint,
+                    request_id=key,
+                    location_id=payload.get("location_id"),
+                    submitted_tick=payload.get("tick", self.last.get("tick")),
                     action=payload.get("action") or payload.get("event_type"),
                     http_status=response.status_code,
                 )
@@ -563,7 +609,34 @@ class PlayerBridge(Live):
             self.start = None
 
 
+def showcase_metrics(records):
+    waits = set()
+    longest = 0.0
+    for row in records:
+        if row.get("code") != "TW_YIELD" or not row.get("agent_id"):
+            continue
+        actor = row["agent_id"]
+        if row.get("waiting") == 1:
+            waits.add(actor)
+        elif row.get("waiting") == 0:
+            waits.discard(actor)
+            longest = max(longest, row.get("seconds", 0))
+    capture = next((r for r in reversed(records) if r.get("code") == "TW_HUD_RECORD_DONE"), {})
+    return dict(
+        still_waiting=len(waits), longest_finished_wait_s=longest,
+        **{k: capture.get(k) for k in ("game_fps", "capture_fps", "over_50ms", "worst_ms", "dropped")},
+    )
+
+
 def verify_showcase(records):
+    talks = set()
+    for row in records:
+        if row["event"] == "play.action" and row.get("action") == "talk":
+            talks.add(row.get("request_id"))
+        elif row["event"] == "play.view" and row.get("reply_to"):
+            talks.discard(row["reply_to"])
+    if talks:
+        raise RuntimeError("Missing matched conversation reply")
     switches = [r["role"] for r in records if r["event"] == "play.switch"]
     actions = [r["http_status"] for r in records if r["event"] == "play.action"]
     found = any(r["event"] == "play.view" and r.get("clues", 0) > 0 for r in records)
@@ -829,6 +902,9 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                             .splitlines()
                         ]
                         if showcase:
+                            metrics = showcase_metrics(records)
+                            ue.event("play.metrics", **metrics)
+                            print(json.dumps(metrics), flush=True)
                             verify_showcase(records)
                         accepted = any(
                             r["event"] == "play.action" and r.get("http_status") == 200

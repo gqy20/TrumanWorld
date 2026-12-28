@@ -47,6 +47,7 @@ void UDirectorDesk::OpenChat()
                 .OnTextCommitted_UObject(this,&UDirectorDesk::SubmitChat)
             ]
         ];
+    if (FailedPeer==Witness) ChatInput->SetText(FText::FromString(FailedWords));
     Viewport->AddViewportWidgetContent(ChatLayer.ToSharedRef(),100);
     GetOwningPlayer()->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(ChatInput));
 }
