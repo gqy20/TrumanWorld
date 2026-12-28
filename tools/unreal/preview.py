@@ -59,9 +59,20 @@ def preflight(saved):
     ctypes.WinDLL("vcruntime140_1")
 
 
+def loading_title(current):
+    if (current / "return.txt").exists():
+        return "正在保存进度，返回主菜单…"
+    if (current / "choice.txt").exists():
+        return "正在准备本地世界…"
+    if (current / "ready.txt").exists():
+        return None
+    if (current / "slots.txt").exists():
+        return "正在加载海岛与主菜单…"
+    return "正在进入小镇…" if (current / "scene.json").exists() else "正在安排居民日程…"
+
+
 def launch(saved, prefs, mode):
     import tkinter as tk
-    from tkinter import ttk
 
     root = tk.Tk()
     root.title("Truman World")
@@ -82,12 +93,20 @@ def launch(saved, prefs, mode):
         label.pack(anchor="w", padx=35, pady=(top, 0))
         return label
 
-    line("T R U M A N    /    W O R L D       +       0.1.0-alpha.1", 10, "#ffda75", 24)
+    line("T R U M A N    /    W O R L D       +       0.1.0-alpha.2", 10, "#ffda75", 24)
     line("海滨小镇", 24, "#f9f4dc", 6)
     status = line("正在打开本地世界…", 12, "#b5d5cd", 10)
-    bar = ttk.Progressbar(root, length=468, mode="indeterminate")
+    bar = tk.Canvas(root, width=468, height=4, highlightthickness=0, bg="#245158")
     bar.pack(pady=16)
-    bar.start(18)
+    light = bar.create_rectangle(0, 0, 82, 4, fill="#ffda75", outline="")
+
+    def animate(step=0):
+        if root.state() != "withdrawn":
+            x = 386 - abs(step - 386)
+            bar.coords(light, x, 0, x + 82, 4)
+        root.after(32, animate, (step + 8) % 772)
+
+    animate()
     root.update()
     with tempfile.TemporaryDirectory(dir=saved) as folder:
         request = Path(folder) / "request"
@@ -120,24 +139,15 @@ def launch(saved, prefs, mode):
                     marker = Path(folder) / "stage"
                     if marker.exists():
                         try:
-                            current = Path(marker.read_text(encoding="utf8"))
-                            if (current / "choice.txt").exists() or (
-                                current / "return.txt"
-                            ).exists():
-                                status.configure(text="正在切换场景…")
-                                if root.state() == "withdrawn":
-                                    root.deiconify()
-                            elif (current / "ready.txt").exists():
-                                root.withdraw()
+                            title = loading_title(Path(marker.read_text(encoding="utf8")))
+                            if title is None:
+                                if root.state() != "withdrawn":
+                                    root.withdraw()
                             else:
-                                status.configure(
-                                    text="正在进入小镇…"
-                                    if (current / "scene.json").exists()
-                                    and not (current / "slots.txt").exists()
-                                    else "正在加载海岛与居民…"
-                                )
+                                status.configure(text=title)
                                 if root.state() == "withdrawn":
                                     root.deiconify()
+                                    root.lift()
                         except OSError:
                             pass
                     elif root.state() == "withdrawn":

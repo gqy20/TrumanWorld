@@ -31,7 +31,7 @@ if (MenuPage)
             Button(X+133,Y+370,94,35,TEXT("观看演示"),EAction::Menu,false,274);
         }
         Button(X+234,Y+370,98,35,TEXT("退出游戏"),EAction::Menu,false,3);
-        Text(X+32,Y+404,300,29,TEXT("0.1.0-alpha.1    /    离线    /    自动保存"),Mint,10);
+        Text(X+32,Y+404,300,29,TEXT("0.1.0-alpha.2    /    离线    /    自动保存"),Mint,10);
     }
     else if (MenuPage == 2)
     {

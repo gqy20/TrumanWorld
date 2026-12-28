@@ -7,6 +7,32 @@ import packaged_play as game
 
 
 class PackagedPlayTests(unittest.TestCase):
+    def test_preloaded_menu_uses_visible_world_id_before_process_teardown(self):
+        import play
+        import preview
+
+        folder = game.ue.RUN = self.root
+        (folder / "slots.txt").touch()
+        self.assertIn("主菜单", preview.loading_title(folder))
+        (folder / "ready.txt").write_text("snapshot 2 2 30")
+        self.assertIsNone(preview.loading_title(folder))
+        (folder / "choice.txt").write_text("0 12 1")
+        self.assertTrue(preview.loading_title(folder))
+        process = Mock(returncode=None)
+        with patch.object(play, "game") as enter:
+            game.wait_menu(folder, process, [{"id": "bay"}], "api", "password")
+            enter.assert_called_once_with("api", "password", initial=("bay", 12, 1))
+            process.wait.assert_not_called()
+
+    def test_menu_closed_without_selection_does_not_start_game(self):
+        import play
+
+        folder = game.ue.RUN = self.root
+        (folder / "ready.txt").write_text("snapshot 2 2 30")
+        with patch.object(play, "game") as enter:
+            game.wait_menu(folder, Mock(returncode=0, poll=lambda: 0), [], "", "")
+            enter.assert_not_called()
+
     def test_graphics_are_bounded(self):
         args = game.graphics("1600x900", "high", 60)
         self.assertIn("-ResX=1600", args)

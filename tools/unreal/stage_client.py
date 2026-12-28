@@ -14,7 +14,7 @@ from pathlib import Path
 import client
 import package_demo as demo
 
-PREVIEW = "0.1.0-alpha.1"
+PREVIEW = "0.1.0-alpha.2"
 
 
 def game_files(root):

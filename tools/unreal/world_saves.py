@@ -162,15 +162,16 @@ def validate(db):
     return tables
 
 
-def worlds(folder):
+def worlds(folder, *, playable=False):
     path = folder / LIVE
     if not path.exists():
         return []
+    condition = "WHERE status IN ('running','paused','created')" if playable else ""
     with connect(path) as db:
         validate(db)
         return db.execute(
             "SELECT id,name,current_tick,(SELECT count(*) FROM agents WHERE run_id=r.id) "
-            "FROM simulation_runs r ORDER BY created_at DESC"
+            f"FROM simulation_runs r {condition} ORDER BY created_at DESC"
         ).fetchall()
 
 
@@ -212,12 +213,12 @@ def protect(folder):
     if (folder / LIVE).exists():
         if changed:
             backup(folder)
-        else:
-            worlds(folder)
+    rows = worlds(folder, playable=True)
     if changed:
         tmp = marker.with_suffix(".tmp")
         tmp.write_text(version, encoding="utf8")
         tmp.replace(marker)
+    return rows
 
 
 def change(folder, key, name=None, *, duplicate=False):

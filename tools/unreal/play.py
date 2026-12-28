@@ -635,16 +635,23 @@ def load_resume(path, saves):
     return None
 
 
-def menu(saves, check=False, showcase=False):
-    slots = [
+def slot_labels(saves):
+    return [
         f"{s['name']}   ·   {s['agent_count']} 人   ·   第 {s['current_tick']} 步"
         for s in saves
     ]
-    folder = stage("snapshot", menu=True, check=check, slots=slots, showcase=showcase)
+
+
+def menu(saves, check=False, showcase=False):
+    folder = stage("snapshot", menu=True, check=check, slots=slot_labels(saves), showcase=showcase)
     if check:
         for name in ("Title", "Population", "Roles", "Continue"):
             ue.check_png(folder / f"{name}.png")
         return
+    return menu_choice(folder, saves, showcase)
+
+
+def menu_choice(folder, saves, showcase=False):
     path = folder / "choice.txt"
     if showcase and not path.exists():
         raise RuntimeError("Showcase did not enter the town")
@@ -666,6 +673,10 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
             runs = host.get(api + "/runs").raise_for_status().json()
             saves = [r for r in runs if r["status"] in ("running", "paused", "created")]
             saves.sort(key=lambda r: r["created_at"] or "", reverse=True)
+            if isinstance(initial, tuple) and initial[0] and not any(
+                row["id"] == initial[0] for row in saves
+            ):
+                raise RuntimeError("Selected world is no longer available")
             selected = initial or (
                 (None, 30, 2) if check else menu(saves, showcase=showcase)
             )

@@ -49,7 +49,11 @@ class WorldSavesTests(unittest.TestCase):
             with self.assertRaises(OSError), saves.locked(self.folder):
                 self.fail()
         with saves.locked(self.folder):
-            saves.protect(self.folder)
+            self.assertEqual(saves.protect(self.folder), [(self.key, "港湾", 8, 1)])
+            with closing(sqlite3.connect(self.live)) as db, db:
+                db.execute("UPDATE simulation_runs SET status='draft'")
+            self.assertEqual(saves.protect(self.folder), [])
+            self.assertEqual(len(saves.worlds(self.folder)), 1)
 
     def test_export_rename_delete_restore(self):
         dest = self.folder / "导出.sqlite"

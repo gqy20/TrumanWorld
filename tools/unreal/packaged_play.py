@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import time
 
 import package_demo as demo
 import ue
@@ -155,6 +156,13 @@ def stage(name, *, user, display, **opts):
             timeout = (
                 420 if opts.get("showcase") else max(300, opts.get("duration", 0) + 180)
             )
+        if name == "snapshot" and opts.get("preload"):
+            with (folder / "packaged.log").open("wb") as log:
+                process = subprocess.Popen(
+                    args, cwd=ROOT / "TrumanWorldUE", stdout=log, stderr=subprocess.STDOUT,
+                    env=ue.process_env(),
+                )
+            return folder, process
         ue.execute(
             "packaged",
             args,
@@ -251,6 +259,24 @@ def check_host(api, password, *, save, restore=False, start=None):
         print(f"Offline host OK. {restore=}, 4 roles, {state=}", flush=True)
 
 
+def wait_menu(folder, process, saves, api, password):
+    import play
+
+    try:
+        while not (folder / "choice.txt").exists() and process.poll() is None:
+            time.sleep(0.08)
+        if process.returncode:
+            raise RuntimeError(f"Menu exited with code {process.returncode}")
+        demo.check_ready(folder, "snapshot")
+        selected = play.menu_choice(folder, saves)
+    except Exception:
+        ue.event("run.end", ok=False)
+        raise
+    ue.event("run.end", ok=True)
+    if selected:
+        play.game(api, password, initial=selected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", choices=RESOLUTIONS, default="1280x720")
@@ -343,17 +369,29 @@ def main():
                 timeout=150,
             )
     else:
-        import msvcrt
+        from world_saves import locked, protect
 
         folder = user / "Saved/LocalWorlds"
-        folder.mkdir(parents=True, exist_ok=True)
-        with (folder / "host.lock").open("a+b") as lock:
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            from world_saves import protect
-
-            protect(folder)
-            asyncio.run(live_demo.run(folder, 0, play=play.game))
+        with locked(folder):
+            rows = protect(folder)
+            if not (os.environ.get("TW_PREVIEW") and demo.is_shipping(ROOT)):
+                asyncio.run(live_demo.run(folder, 0, play=play.game))
+                return
+            saves = [
+                dict(id=key, name=name, current_tick=tick, agent_count=count)
+                for key, name, tick, count in rows
+            ]
+            menu, process = play.stage("snapshot", preload=True, slots=play.slot_labels(saves))
+            try:
+                start = partial(wait_menu, menu, process, saves)
+                asyncio.run(live_demo.run(folder, 0, play=start))
+            finally:
+                if process.poll() is None:
+                    try:
+                        process.wait(timeout=10 if (menu / "choice.txt").exists() else 0)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
 
 
 if __name__ == "__main__":
