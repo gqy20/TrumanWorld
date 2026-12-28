@@ -52,7 +52,11 @@ def command(row):
         raise ValueError("Expected an observation of 1–160 characters and a known type")
     if action in ("click", "move", "scroll"):
         x, y = row["x"], row["y"]
-        if type(x) is not int or type(y) is not int or not (0 <= x < 1280 and 0 <= y < 720):
+        if (
+            type(x) is not int
+            or type(y) is not int
+            or not (0 <= x < 1280 and 0 <= y < 720)
+        ):
             raise ValueError("Outside game")
         if action == "scroll":
             delta = row["delta"]
@@ -143,7 +147,15 @@ def interact(folder, proc, start):
                 and proc.poll() is None
             ):
                 time.sleep(0.25)
-        shutil.copyfile(folder / "latest.jpg", folder / shot)
+        # The recorder acknowledges only after closing this step's JPEG.
+        capture = folder / "capture"
+        capture.touch()
+        deadline = time.monotonic() + 8
+        while capture.exists():
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("Screenshot not acknowledged")
+            time.sleep(0.05)
+        (folder / "latest.jpg").replace(folder / shot)
         extra = {
             k: row[k] for k in ("x", "y", "delta") if k in row and type(row[k]) is int
         }

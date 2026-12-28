@@ -20,6 +20,8 @@ class PlaytestWindow {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr insert,int x,int y,int w,int z,int flags);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h,int command);
     static HashSet<int> pids=new HashSet<int>();
     static string root;
     static IntPtr window;
@@ -36,8 +38,13 @@ class PlaytestWindow {
     }
     static bool Find(IntPtr h, IntPtr l){
         int p;GetWindowThreadProcessId(h,out p);
+        if(!pids.Contains(p) || !IsWindowVisible(h)) return true;
+        if(IsIconic(h)) {
+            ShowWindowAsync(h,9);
+            return true;
+        }
         Rectangle r;
-        if(pids.Contains(p)&& IsWindowVisible(h)&& GetClientRect(h,out r)&&r.Width>=220&&window==IntPtr.Zero){
+        if(GetClientRect(h,out r)&&r.Width>=220&&window==IntPtr.Zero){
             window=h;rect=r;
         }
         return true;
@@ -146,16 +153,12 @@ class PlaytestWindow {
                             File.Delete(command);
                         }
                         Grab(frame);
-                        if(now/6 != (count-1)/6 || count==0) {
-                            string tmp=dir+"/frame.tmp";
-                            frame.Save(tmp,ImageFormat.Jpeg);
-                            if(File.Exists(latest)) {
-                                try { File.Replace(tmp,latest,null); }
-                                catch(IOException) { File.Delete(tmp); }
-                            }
-                            else File.Move(tmp,latest);
-                            File.WriteAllText(dir+"/window", game ? "ready" : "loading");
+                        if(File.Exists(dir+"/capture")) {
+                            frame.Save(latest,ImageFormat.Jpeg);
+                            File.Delete(dir+"/capture");
                         }
+                        if(now/6 != (count-1)/6 || count==0)
+                            File.WriteAllText(dir+"/window", game ? "ready" : "loading");
                         var data=frame.LockBits(new Rectangle(0,0,1280,720),ImageLockMode.ReadOnly,frame.PixelFormat);
                         Marshal.Copy(data.Scan0,buffer,0,buffer.Length);
                         frame.UnlockBits(data);

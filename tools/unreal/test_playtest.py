@@ -27,10 +27,16 @@ class PlayerTests(unittest.TestCase):
         )
 
     def test_player_finishes_with_visible_evidence_only(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("playtest.time.sleep"):
+        with tempfile.TemporaryDirectory() as tmp, patch("playtest.time.sleep") as wait:
             folder = Path(tmp)
             (folder / "screenshots").mkdir()
-            (folder / "latest.jpg").write_bytes(b"frame")
+
+            def capture(_):
+                if (folder / "capture").exists():
+                    (folder / "latest.jpg").write_bytes(b"frame")
+                    (folder / "capture").unlink()
+
+            wait.side_effect = capture
             playtest.dump(
                 folder / "request.json",
                 dict(
