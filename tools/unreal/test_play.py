@@ -17,6 +17,46 @@ from play import (
 
 
 class PlayLiveTest(test_live.LiveFixture):
+    def test_social_rejection_resets_wait_without_echo(self):
+        for status, code, hint in (
+            (409, "NOT_ON_SITE", "走远"),
+            (409, "ACTION_CONFLICT", "时间"),
+            (401, "INVALID_PLAY_SESSION", "身份"),
+            (422, "invalid", "内容"),
+        ):
+            message = PlayerBridge.action_feedback(
+                httpx.Response(status, json={"code": code, "detail": "private-marker"}),
+                {"action": "talk", "agent_id": "resident", "text": "private-marker"},
+            )
+            self.assertIn("未接受", message)
+            self.assertIn(hint, message)
+            self.assertNotIn("private-marker", message)
+
+    def test_departed_peer_never_retargets_or_sends(self):
+        client = Mock()
+        bridge = PlayerBridge(
+            "http://localhost/api",
+            self.bridge.run,
+            self.folder,
+            self.bridge.assets,
+            Mock(),
+            0,
+            client=client,
+            role=2,
+            admin={},
+        )
+        bridge.ready = 1
+        bridge.last = {"player": {"peers": [{"id": "other"}], "notes": []}}
+        action = self.folder / "action.txt"
+        action.write_text("5 82 departed private-marker", encoding="utf8")
+        with patch.object(bridge, "controls"), patch("play.Live.poll"):
+            bridge.poll()
+        client.post.assert_not_called()
+        self.assertFalse(action.exists())
+        receipt = (self.folder / "receipt.txt").read_text(encoding="utf8")
+        self.assertIn("已离开", receipt)
+        self.assertNotIn("private-marker", receipt)
+
     def test_resume_validates_world_and_resident(self):
         path = self.folder / "last-world.json"
         saves = [{"id": "town"}]
