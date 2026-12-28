@@ -40,6 +40,10 @@ struct FTownRoom
     TArray<FVector> Seats;
     TSharedPtr<FTownInteraction> Interactions;
     TMap<FString, bool> Occupants;
+    bool AbovePavement(const FVector &Position) const
+    {
+        return Position.Z - Center.Z > -64 && FVector::Dist2D(Position, Center) < HalfWidth + 105;
+    }
     FTimerHandle DoorTimer;
     bool Closed = false;
 
@@ -332,8 +336,7 @@ bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
             if (Pair.Value.Occupants.Contains(Focus))
             {
                 const auto *Avatar = WorldAgents.FindRef(Focus).Get();
-                if (Avatar && Avatar->GetActorLocation().Z > 3.1 &&
-                    FVector::Dist2D(Avatar->GetActorLocation(), Pair.Value.Center) < Pair.Value.HalfWidth + 105)
+                if (Avatar && Pair.Value.AbovePavement(Avatar->GetActorLocation()))
                 {
                     Desired = Pair.Key;
                     break;
@@ -345,7 +348,7 @@ bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
         return true;
     const FTransform PreviousView = S.Camera->GetActorTransform();
     const float PreviousFov = S.Camera->GetCameraComponent()->FieldOfView;
-    if (!ShowInterior(Desired))
+    if (!ApplyInterior(Desired))
         return false;
     S.Camera->SetActorTransform(PreviousView);
     S.Camera->GetCameraComponent()->SetFieldOfView(PreviousFov);
@@ -711,6 +714,20 @@ void ASandboxGameMode::UpdateCafeCup(USkeletalMeshComponent *Mesh, float Progres
 
 bool ASandboxGameMode::ShowInterior(const FString &View)
 {
+    // The player state can report "outside" before the visible actor has descended.
+    if (View.IsEmpty() && AutoTownInterior())
+        if (auto *PC = GetWorld()->GetFirstPlayerController())
+            if (auto *Director = PC->GetHUD<ATownDirector>())
+            {
+                const FString Focus = Director->FollowedResident();
+                if (!Focus.IsEmpty())
+                    return FollowInterior(Focus);
+            }
+    return ApplyInterior(View);
+}
+
+bool ASandboxGameMode::ApplyInterior(const FString &View)
+{
     if (!Interiors || !Interiors->Camera.IsValid())
         return false;
     auto &S = *Interiors;
@@ -789,6 +806,8 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
     const double ExtraLane = Clinic || Mall ? 48. : Cafe || Office ? 32. : Flat ? 16. : 0.;
     S.HalfWidth += ExtraLane;
     const double RoomWidth = 2 * S.HalfWidth;
+    TMap<FString, UStaticMesh *> Meshes;
+    TMap<FString, UMaterialInterface *> Materials;
     bool Furnishing = false;
     auto Shape = [&](FVector P, FVector Size, const TCHAR *Color, bool Block = false,
                      const TCHAR *Key = nullptr, float Yaw = 180.f, bool Disc = false) {
@@ -798,7 +817,10 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         bool Textured = false;
         if (const auto *Path = Key ? Interiors->Paths.Find(Key) : nullptr)
         {
-            Mesh = LoadObject<UStaticMesh>(nullptr, **Path);
+            auto &Cached = Meshes.FindOrAdd(*Path);
+            if (!Cached)
+                Cached = LoadObject<UStaticMesh>(nullptr, **Path);
+            Mesh = Cached;
             Textured = true;
             ++Loaded;
         }
@@ -813,8 +835,10 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         Part->SetCollisionEnabled(Block ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
         if (!Textured)
         {
-            auto *Mat = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(
-                TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Color, Color));
+            auto &Mat = Materials.FindOrAdd(Color);
+            if (!Mat)
+                Mat = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(
+                    TEXT("/Game/Generated/Automation/Previews/M_%s.M_%s"), Color, Color));
             if (Mat)
                 Part->SetMaterial(0, Mat);
             else
@@ -1175,6 +1199,10 @@ bool FTownRoomLayoutTest::RunTest(const FString &Parameters)
     {
         FTownRoom Room;
         Room.HalfWidth += Extra;
+        Room.Center = FVector::ZeroVector;
+        Room.Slots.Add(TEXT("entry"), FTransform(FVector(-205,0,0)));
+        TestTrue(TEXT("Keep roof open on last step"), Room.AbovePavement(Room.Entry() + FVector(-163,0,-51)));
+        TestFalse(TEXT("Restore roof on pavement"), Room.AbovePavement(Room.Porch()));
         TestEqual(TEXT("Keep doorway centered"), Room.BayY(0), 0.);
         TestEqual(TEXT("Preserve cup offset"), Room.BayY(-300) - Room.BayY(-314), 14.);
         TestEqual(TEXT("Preserve shelf clearance"), Room.HalfWidth - Room.BayY(390), 55.);

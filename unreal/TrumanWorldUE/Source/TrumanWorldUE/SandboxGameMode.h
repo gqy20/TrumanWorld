@@ -151,6 +151,7 @@ class ASandboxGameMode : public AGameModeBase
     int32 LiveStep = 0;
     bool bLiveStale = false;
     bool StartReplay();
+    bool ApplyInterior(const FString &View);
     void StepReplay();
     void FinishReplay();
     void ApplyReplayFrame(int32 Index);
@@ -159,6 +160,7 @@ class ASandboxGameMode : public AGameModeBase
     TArray<FReplayFrame> ReplayFrames;
     TMap<FString, TWeakObjectPtr<ASkeletalMeshActor>> WorldAgents;
     TMap<FString, TWeakObjectPtr<UObject>> ResidentAssets;
+    TSharedPtr<struct FStreamableHandle> LiveClips;
     template <typename T> T *ResidentAsset(const FString &Path);
     FTimerHandle DetailTimer;
     UPROPERTY()

@@ -8,6 +8,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStoryCameraTest, "TrumanWorld.StoryCamera",
 bool FStoryCameraTest::RunTest(const FString& Parameters)
 {
     using namespace StoryCamera;
+    float Position = 0.f;
+    float LastStep = 1.f;
+    for (int32 Remaining = 16; Remaining > 0; --Remaining)
+    {
+        const float Next = FMath::Lerp(Position, 1.f, TransitionStep(Remaining));
+        TestTrue(TEXT("Decelerate without overshooting"), Next > Position && Next - Position < LastStep);
+        LastStep = Next - Position;
+        Position = Next;
+    }
+    TestEqual(TEXT("Reach destination on last frame"), Position, 1.f);
     TestTrue(TEXT("Hold a conversation during routine changes"), KeepSubject(.9, 4, 5));
     TestFalse(TEXT("Switch after the minimum hold"), KeepSubject(2.5, 4, 5));
     TestFalse(TEXT("Cut from idle to speech"), KeepSubject(.1, 0, 6));
