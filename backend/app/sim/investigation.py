@@ -87,7 +87,8 @@ def topic(text):
     for key, words in {
         "incident": ("停电", "电力", "异常", "灯", "封闭", "恢复", "线索", "真相", "关门"),
         "recall": ("记得", "刚才聊", "聊过", "约好", "约的", "约在", "几点见", "约定", "哪天见"),
-        "food": ("吃", "喝", "咖啡", "饿", "餐"),
+        "drink": ("喝", "咖啡", "饮料", "奶茶", "红茶", "绿茶", "拿铁", "美式", "果汁"),
+        "food": ("吃", "饿", "餐"),
         "job": ("工作", "职业", "上班"),
         "place": ("哪", "这里", "地方"),
         "greet": ("你好", "早", "嗨", "好久不见"),
@@ -164,6 +165,7 @@ TOPICS = {
     "greet": "问候",
     "job": "工作",
     "food": "饮食",
+    "drink": "饮品",
     "place": "地点",
     "chat": "闲聊",
     "rain": "雨天",
@@ -331,11 +333,14 @@ async def chat(session, run, peer, actor, loc, subject):
     job = f"我做的是{person.occupation}。" if person.occupation else "工作上的事，下次再聊吧。"
     options = {
         "greet": ("你好呀！今天过得怎么样？", "嗨，今天想聊些什么？"),
-        "food": ("你想一起去喝杯咖啡吗？", "你有什么喜欢的吃食？"),
+        "drink": ("我喜欢手冲咖啡，你平时喜欢喝什么？", "我喝咖啡不加糖，你呢？"),
+        "food": ("你想吃点什么？", "你有什么喜欢的吃食？"),
         "place": (f"我们在{place.name}。", f"这里是{place.name}，你想去哪儿？"),
         "job": (job, job + "你呢？"),
         "chat": ("我在听，你能再说说吗？", "这我还不太清楚，能说具体一点吗？"),
     }[subject]
+    if subject == "drink":
+        return options[1 if previous and previous.metadata_json.get("topic") == subject else 0]
     prefix = "又见面了。" if previous and previous.metadata_json.get("topic") == subject else ""
     return prefix + options[1 if prefix else 0]
 

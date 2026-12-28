@@ -38,6 +38,24 @@ async def grant(client, path, role, **kwargs):
     return {"Authorization": "Bearer " + data["token"]}, data["agent_id"]
 
 
+async def test_offline_drink_followup():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.sim.investigation import chat, topic
+
+    session = AsyncMock()
+    session.get.return_value = SimpleNamespace(name="街角", occupation="")
+    session.scalar.return_value = None
+    args = session, SimpleNamespace(id="town", current_tick=3), "peer", "actor", "site"
+    assert topic("你好") == "greet"
+    assert topic("咖啡馆停电了吗") == "incident"
+    first = await chat(*args, topic("你好，你喜欢喝什么？"))
+    session.scalar.return_value = SimpleNamespace(metadata_json={"topic": "drink"})
+    second = await chat(*args, topic("咖啡呢？"))
+    assert "手冲咖啡" in first and "不加糖" in second
+
+
 async def test_environment_requires_director_and_current_tick(client, protected, db_session):
     path = await create(client)
     director, _ = await grant(client, path, "director")
