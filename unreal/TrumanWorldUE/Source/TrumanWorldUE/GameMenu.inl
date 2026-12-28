@@ -58,7 +58,7 @@ if (MenuPage)
     else if (MenuPage==5)
     {
         Tip=TEXT("点选切换，保存后重新加载菜单。");
-        const TCHAR* Sizes[]={TEXT("1280 × 720"),TEXT("1600 × 900"),TEXT("1920 × 1080")};
+        const TCHAR* Sizes[]={TEXT("1280 × 720"),TEXT("1600 × 900"),TEXT("1920 × 1080"),TEXT("2560 × 1440")};
         const TCHAR* Levels[]={TEXT("低"),TEXT("中"),TEXT("高"),TEXT("极高")};
         Option(0,276,FString(TEXT("分辨率       "))+Sizes[DisplaySize]);
         Option(1,277,FString(TEXT("画质           "))+Levels[DetailLevel]);

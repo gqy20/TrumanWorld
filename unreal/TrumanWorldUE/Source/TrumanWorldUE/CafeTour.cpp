@@ -6,6 +6,8 @@
 #include "Engine/StaticMeshActor.h"
 #include "UnrealClient.h"
 #include "Engine/World.h"
+#include "Engine/GameEngine.h"
+#include "Slate/SceneViewport.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
@@ -72,6 +74,18 @@ void ASandboxGameMode::StartTour(ACameraActor *Camera)
             const double Now = FPlatformTime::Seconds();
             if (Frame >= 360)
             {
+#if UE_BUILD_SHIPPING
+                // The offscreen viewport can still be 0x0 in StartPlay.
+                const auto* Game = Cast<UGameEngine>(GEngine);
+                const FIntPoint Size = Game && Game->SceneViewport ? Game->SceneViewport->GetSizeXY() : FIntPoint::ZeroValue;
+                const FString Device = FString::Printf(TEXT("%s\n%s\n%s\n%dx%d"),
+                    GDynamicRHI ? GDynamicRHI->GetName() : TEXT(""), *GRHIAdapterName,
+                    *GRHIAdapterUserDriverVersion, Size.X, Size.Y);
+                const bool Saved = FFileHelper::SaveStringToFile(Device, *(FPaths::GetPath(File) / TEXT("gpu.txt")),
+                    FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+                FGenericPlatformMisc::RequestExitWithStatus(false, Saved ? 0 : 1);
+                return false;
+#else
                 if (Fixed)
                 {
                     FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([] {
@@ -93,6 +107,7 @@ void ASandboxGameMode::StartTour(ACameraActor *Camera)
                 if (++Frame % 30 == 22)
                     FScreenshotRequest::RequestScreenshot(File.LeftChop(4) + FString::Printf(TEXT("-%d.png"), Step), false, false);
                 return true;
+#endif
             }
             if (Frame >= 0)
             {

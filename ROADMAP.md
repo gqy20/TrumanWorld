@@ -1,17 +1,17 @@
 # Truman World 路线图
 
-**当前可试玩版本**　Windows 离线包 `0.1.0-alpha.2`。[进入小镇](docs/PLAY.md) · [版本变化](CHANGELOG.md) · [验收记录](docs/engineering/INTEGRATION_TESTING.md)
+**当前可试玩版本**　Windows 离线包 `0.1.0-alpha.3`。[进入小镇](docs/PLAY.md) · [版本变化](CHANGELOG.md) · [验收记录](docs/engineering/INTEGRATION_TESTING.md)
 
-**开发中 · Alpha.3**　30 人离屏试玩、交谈冲突和导演引导已通过开发版复测，当前优先排查偶发秒级停顿。[本轮数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)来自开发版，尚未更新发行包。
+**本地验收**　30 人离屏试玩、交谈冲突和导演引导已跑通。[验收数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)区分动态试玩和独立包固定镜头。同机双显卡已测，第二台电脑待测。
 
 ## 近期优先级
 
 | 顺序 | 问题 | 建议负责人 | 通过条件 |
 |---|---|---|---|
 | Q5 | 高峰让行 | UE | 复测最长 0.68 秒，结束无人等待。扩展到多种子高峰，排查超过 2 秒的停滞 |
-| Q6 | 跟拍过渡和多人取景 | UE | 已检查切换时的视线方向，继续量化前景和咖啡馆屋顶遮挡时长 |
-| Q7 | 转身、手势和物品接触不自然 | UE | 抽查起身、交谈、递接与动作取消，区分动画和真实物品转移 |
-| Q8 | 1080p 无录像 57.78 FPS，全岛最长帧 347 ms | 性能优化 | 对照冷、热缓存，检查全岛加载和工作台渲染等待与图形管线创建的关系。复测 1080p 60 FPS、1440p 30 FPS |
+| Q6 | 跟拍过渡和多人取景 | UE | 已处理薄屋顶和人脸重叠，继续量化密集人群与室内遮挡时长 |
+| Q7 | 转身、手势和物品接触不自然 | UE | 近景复核放杯、动作取消和递接时的指尖接触 |
+| Q8 | 1440p 动态试玩最长帧 1.20 秒 | 性能优化 | 追踪 Windows 消息分发长帧，复核步行、时间控制和全岛切换。分开测首次安装和复玩，检查多轮最长帧与 P95 |
 | P1 | 离线回答与首次启动 | 后端与 UE | 盲测饮品追问，复测连续点击和冷启动时的反馈 |
 
 复测用 [Q3–Q4 步行录像与数据](docs/engineering/INTEGRATION_TESTING.md#q3q4-街道与人物移动)对照，执行 `make acceptance-local`。再让[新手、社交和导演](docs/product/FEATURE_AI_PLAYTEST.md)分别用新档盲玩，按[首轮问题](docs/engineering/INTEGRATION_TESTING.md#ai-试玩-int-023)复核。

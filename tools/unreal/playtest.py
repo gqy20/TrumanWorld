@@ -259,7 +259,7 @@ def record(exe, game, user, folder, profile, goal):
             folder.name,
         ]
     else:
-        display = f"{(1280, 1600, 1920).index(width)}{('low', 'medium', 'high', 'epic').index(quality)}{int(fps == 60)}"
+        display = f"{(1280, 1600, 1920, 2560).index(width)}{('low', 'medium', 'high', 'epic').index(quality)}{int(fps == 60)}"
         (saved / "display.txt").write_text(display, encoding="ascii")
         launch = [
             exe,
@@ -398,8 +398,8 @@ def main():
         parser.error("VISIBLE must be 0 or 1")
     width, *_ = hud_video.settings()
     if visible == "1":
-        if width > 1920:
-            parser.error("The Shipping launcher supports at most 1920x1080")
+        if width > 2560:
+            parser.error("The Shipping launcher supports at most 2560x1440")
         stage_client.verify_preview(archive)
     with tempfile.TemporaryDirectory(
         dir=ROOT / "build/temp", prefix="playtest-"

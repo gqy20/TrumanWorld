@@ -41,7 +41,7 @@ void UDirectorDesk::MenuInput(int32 Index)
     if (MenuPage==5)
     {
         if (Index==4) MenuPage=1;
-        if (Index==276) DisplaySize=(DisplaySize+1)%3;
+        if (Index==276) DisplaySize=(DisplaySize+1)%4;
         if (Index==277) DetailLevel=(DetailLevel+1)%4;
         if (Index==278) FrameLimit=1-FrameLimit;
         if (Index==279) Leave(FString::Printf(TEXT("display %d%d%d"),DisplaySize,DetailLevel,FrameLimit));

@@ -29,7 +29,7 @@ void UDirectorDesk::NativeConstruct()
         const FString Prefs = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_DISPLAY"));
         if (Prefs.Len()==3)
         {
-            DisplaySize=FMath::Clamp(Prefs[0]-'0',0,2);
+            DisplaySize=FMath::Clamp(Prefs[0]-'0',0,3);
             DetailLevel=FMath::Clamp(Prefs[1]-'0',0,3);
             FrameLimit=FMath::Clamp(Prefs[2]-'0',0,1);
         }

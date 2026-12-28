@@ -165,7 +165,9 @@ bool ATownDirector::Start(ASandboxGameMode *OwnerTown, ACameraActor *Lens, const
         for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
         {
             const FBox Bounds = It->GetComponentsBoundingBox(true);
-            if (Bounds.IsValid && Bounds.Max.Z >= 130 && Bounds.GetSize().Z >= 90)
+            if (!Bounds.IsValid || Bounds.Max.Z < 130) continue;
+            const FVector Size = Bounds.GetSize();
+            if (Size.Z >= 90 || (Size.X >= 160 && Size.Y >= 160 && Bounds.Min.Z > 150))
                 Blockers.Add(FBlocker{*It, Bounds});
         }
     }
@@ -988,22 +990,38 @@ void ATownDirector::Frame()
             Aim + HighSide.RotateAngleAxis(55., FVector::UpVector),
             Aim + HighSide.RotateAngleAxis(-55., FVector::UpVector),
             Aim + FVector(-32,0,FMath::Max(320., Offset.Size()))};
+        auto Separated = [&](const FVector& From) {
+            const FVector Head(0,0,58);
+            for (int32 I=1; I<Subjects.Num(); ++I)
+                for (int32 J=0; J<I; ++J)
+                    if (StoryCamera::FacesOverlap(From, Subjects[I]+Head, Subjects[J]+Head))
+                        return false;
+            return true;
+        };
         int32 Angle = LastAngle;
         const double Now = GetWorld()->GetTimeSeconds();
-        if (Now - LastAngleChange >= 1.25 || !Clear(Candidates[Angle]))
+        if (Now - LastAngleChange >= 1.25 || !Clear(Candidates[Angle]) || !Separated(Candidates[Angle]))
+        {
+            int32 Fallback = INDEX_NONE;
             for (int32 I = 0; I < UE_ARRAY_COUNT(Candidates); ++I)
-                if (Clear(Candidates[I]))
+            {
+                if (!Clear(Candidates[I])) continue;
+                if (Fallback == INDEX_NONE) Fallback = I;
+                if (Separated(Candidates[I]))
                 {
-                    Angle = I;
+                    Fallback = I;
                     break;
                 }
+            }
+            if (Fallback != INDEX_NONE) Angle = Fallback;
+        }
         Eye = Candidates[Angle];
         // Frame runs on the 30 Hz director clock. Cut when the blended view would hide the subject.
         const FVector Previous = Camera->GetActorLocation();
         if (!ExitFrames && FVector::DistSquared(Previous, Eye) < 180 * 180)
         {
             const FVector Smooth = FMath::Lerp(Previous, Eye, .30);
-            if (Clear(Smooth))
+            if (Clear(Smooth) && Separated(Smooth))
                 Eye = Smooth;
         }
         if (Angle != LastAngle)
@@ -1015,7 +1033,7 @@ void ATownDirector::Frame()
         if (ExitFrames)
         {
             const FVector Blend = FMath::Lerp(Previous, Eye, StoryCamera::TransitionStep(ExitFrames));
-            if (!Clear(Blend) || !StoryCamera::CanBlendToSubject(Blend, Camera->GetActorForwardVector(), Aim))
+            if (!Clear(Blend) || !Separated(Blend) || !StoryCamera::CanBlendToSubject(Blend, Camera->GetActorForwardVector(), Aim))
                 ExitFrames = 0;
         }
     }

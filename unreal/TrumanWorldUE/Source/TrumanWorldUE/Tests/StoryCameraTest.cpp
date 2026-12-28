@@ -34,6 +34,10 @@ bool FStoryCameraTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Bystander blocks a low angle"), BlocksSubject(Person, FVector(0, 0, 110), Target));
     TestFalse(TEXT("Overhead clears the bystander"), BlocksSubject(Person, FVector(200, 0, 350), Target));
     TestFalse(TEXT("Ignore bounds around the subject"), BlocksSubject(Person, FVector::ZeroVector, Person.GetCenter()));
+    TestTrue(TEXT("Listener behind speaker"), FacesOverlap(FVector(0,0,80), Target, Person.GetCenter()));
+    TestFalse(TEXT("Side view separates speakers"), FacesOverlap(FVector(150,400,80), Target, Person.GetCenter()));
+    TestTrue(TEXT("Roof crosses raised shot"), BlocksSubject(
+        FBox::BuildAABB(FVector(100,0,200), FVector(55,55,8)), FVector(0,0,320), Target));
     return true;
 }
 #endif

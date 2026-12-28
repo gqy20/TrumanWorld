@@ -44,12 +44,43 @@ class DeviceCheckTest(unittest.TestCase):
             image.write_bytes(bytes(16) + struct.pack(">II", 1920, 1080))
             report = device.check(root, root, root, 1)
             self.assertEqual(report["sha256"], device.client.checksum(image))
+            image.write_bytes(bytes(16) + struct.pack(">II", 2560, 1440))
+            self.assertEqual(device.check(root, root, root, 1, "2560x1440")["resolution"], "2560x1440")
             image.write_bytes(bytes(16) + struct.pack(">II", 1280, 720))
             with self.assertRaisesRegex(ValueError, "1920x1080"):
                 device.check(root, root, root, 1)
             skins[3]["morphs"] = 0
             with self.assertRaisesRegex(ValueError, "morph"):
                 device.check(root, root, root, 1)
+
+    def test_shipping_verifies_actual_gpu_size_and_full_sample(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "gpu.txt").write_text("D3D12\nGPU A\n555.0\n2560x1440")
+        csv = root / "baseline.csv"
+        csv.write_text("frame,ms\n" + "".join(f"{i},20\n" for i in range(360)))
+        self.assertEqual(device.shipping_metrics(root, "2560x1440", "GPU A")["fps"], 50)
+        for size, gpu in [("1920x1080", "GPU A"), ("2560x1440", "GPU B")]:
+            with self.assertRaises(ValueError):
+                device.shipping_metrics(root, size, gpu)
+        csv.write_text("frame,ms\n0,20\n")
+        with self.assertRaises(ValueError):
+            device.shipping_metrics(root, "2560x1440", "GPU A")
+
+    def test_shipping_rejects_wrong_quality_or_limit(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "scene.json").write_text("{}")
+        with (
+            patch.object(device.client, "verify", return_value={}),
+            patch.object(device.package_demo, "is_shipping", return_value=True),
+            patch.object(device.package_demo, "check_ready", return_value=(1, 1, 60)),
+            patch("ue.execute") as execute,
+            patch("ue.RUN", None),
+            patch("ue.CURRENT", None),
+        ):
+            with self.assertRaisesRegex(ValueError, "frame cap"):
+                device.check(root, root, root / "run", None, "2560x1440", quality="medium")
+            self.assertIn("-TWMaxFPS=30", execute.call_args.args[1])
+            self.assertIn("-TWQuality=1", execute.call_args.args[1])
 
     def test_integrity_failure_preserves_report_and_does_not_launch(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

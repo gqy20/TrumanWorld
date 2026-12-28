@@ -24,7 +24,8 @@ class ClientTest(unittest.TestCase):
             ["--resolution", "1280x720", "--quality", "medium", "--fps", "60"],
         )
         self.assertIn("epic", preview.display("230"))
-        for text in ("", "310", "241", "012", "011 -extra"):
+        self.assertIn("2560x1440", preview.display("320"))
+        for text in ("", "410", "241", "012", "011 -extra"):
             with self.assertRaises(ValueError):
                 preview.display(text)
 

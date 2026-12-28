@@ -15,7 +15,7 @@ import package_demo as demo
 
 
 def display(value):
-    if not re.fullmatch("[0-2][0-3][01]", value):
+    if not re.fullmatch("[0-3][0-3][01]", value):
         raise ValueError("显示配置无效")
     size, quality, fps = map(int, value)
     return [
@@ -100,7 +100,7 @@ def launch(saved, prefs, mode):
         label.pack(anchor="w", padx=35, pady=(top, 0))
         return label
 
-    line("T R U M A N    /    W O R L D       +       0.1.0-alpha.2", 10, "#ffda75", 24)
+    line("T R U M A N    /    W O R L D       +       0.1.0-alpha.3", 10, "#ffda75", 24)
     line("海滨小镇", 24, "#f9f4dc", 6)
     status = line("正在打开本地世界…", 12, "#b5d5cd", 10)
     bar = tk.Canvas(root, width=468, height=4, highlightthickness=0, bg="#245158")

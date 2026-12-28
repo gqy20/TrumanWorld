@@ -81,7 +81,8 @@ def startup(folder):
     return dict(desk_ready_ms=round(elapsed * 1000, 2), skins=skins)
 
 
-def measure(root, user, folder, view, *, adapter=None):
+def measure(root, user, folder, view, *, adapter=None, resolution="1920x1080"):
+    width, height = resolution.split("x")
     folder.mkdir(parents=True)
     ue.RUN, ue.CURRENT = folder, "director_benchmark"
     ue.event("run.start", view=view)
@@ -91,8 +92,8 @@ def measure(root, user, folder, view, *, adapter=None):
         package_demo.ENTRY,
         "-windowed",
         "-ForceRes",
-        "-ResX=1920",
-        "-ResY=1080",
+        f"-ResX={width}",
+        f"-ResY={height}",
         "-RenderOffscreen",
         "-unattended",
         "-nosound",

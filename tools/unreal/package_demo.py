@@ -108,6 +108,7 @@ def check_ready(run, mode):
         raise RuntimeError(f"Invalid Shipping {mode} startup receipt: {ready}")
     shadow, texture, fps = map(int, values[1:])
     ue.event("shipping.ready", mode=mode, shadow=shadow, texture=texture, fps_limit=fps)
+    return shadow, texture, fps
 
 
 def launch(opts):

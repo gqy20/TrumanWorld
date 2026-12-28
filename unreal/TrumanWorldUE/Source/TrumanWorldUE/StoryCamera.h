@@ -40,6 +40,13 @@ inline bool CanBlendToSubject(const FVector& Eye, const FVector& Forward, const 
     return (Forward | (Subject - Eye).GetSafeNormal()) > .96;
 }
 
+inline bool FacesOverlap(const FVector& Eye, const FVector& A, const FVector& B)
+{
+    const FVector Near = FVector::DistSquared(Eye,A) < FVector::DistSquared(Eye,B) ? A : B;
+    const FVector Far = Near == A ? B : A;
+    return FMath::PointDistToSegmentSquared(Near, Eye, Far) < 42. * 42.;
+}
+
 inline bool BlocksSubject(const FBox& Bounds, const FVector& Eye, const FVector& Subject)
 {
     return !Bounds.IsInsideOrOn(Subject) &&

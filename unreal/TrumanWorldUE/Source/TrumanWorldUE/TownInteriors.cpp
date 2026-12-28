@@ -214,7 +214,7 @@ bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACame
     if (State.Centers.Contains(TEXT("Office")) && FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
     {
         TArray<FSoftObjectPath> Pending;
-        for (const TCHAR *Key : {TEXT("F01"), TEXT("F02"), TEXT("F03"), TEXT("F04"), TEXT("F05")})
+        for (const TCHAR *Key : {TEXT("F01"), TEXT("F02"), TEXT("F03"), TEXT("F04"), TEXT("F05"), TEXT("cup")})
             if (const FString *Path = State.Paths.Find(Key); Path && FPackageName::IsValidObjectPath(*Path))
                 Pending.Emplace(*Path);
         if (!Pending.IsEmpty())

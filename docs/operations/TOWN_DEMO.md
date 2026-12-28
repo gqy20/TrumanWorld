@@ -231,7 +231,9 @@ Web 导演控制台从「世界信息」进入「小镇社会」。界面展示�
 
 [查看设备与长测数据](../experiments/UE_BASELINES.md#设备与长测)
 
-**设备复测**　完整解压后先运行 `Check.cmd`，再双击 `DeviceCheck.cmd`。多显卡电脑在 PowerShell 运行 `.\DeviceCheck.cmd --adapter 0`，根据 UE 枚举编号逐块测试，编号因机器而异。关闭其他 UE 实例后串行测试。脚本使用包内 Python，核对发行清单、实际 D3D12 设备、六名居民各四档缓存蒙皮和六个表情目标，记录岛屿 1080p 离屏预热 240 帧后 360 帧的数据。设备被替换、软件渲染、退出超时等均判失败。保留输出路径下的 `device.json`、`director.log`、`baseline.csv` 和 `baseline.png`，目检场景是否完整。独立电脑还要复测安装、窗口输入和 Live。
+**Shipping 设备复测**　完整解压后，在 `TrumanWorld/Runtime` 下运行 `.\DeviceCheck.cmd --resolution 2560x1440`，或在仓库运行 `make release-device RESOLUTION=2560x1440`。默认使用系统选择的显卡。要指定设备，附加 `--adapter 0 --expect-gpu "完整显卡名"`，Make 对应 `GPU=0 GPU_NAME="完整显卡名"`。默认高画质，集显可加 `--quality medium` 或 Make 的 `QUALITY=medium`。1080p 限 60 FPS，1440p 限 30 FPS。核对实际 D3D12 显卡名、驱动和视口，从固定全岛镜头预热 240 帧再测 360 帧。保留 `device.json`、`gpu.txt` 和 `baseline.csv`。
+
+**Development 设备复测**　仓库运行 `make ue-device-check GPU=0 RESOLUTION=1920x1080`，也可选择 `2560x1440`。完整解压后先运行 `Check.cmd`，再双击 `DeviceCheck.cmd`。多显卡电脑在 PowerShell 运行 `.\DeviceCheck.cmd --adapter 0`，根据 UE 枚举编号逐块测试，编号因机器而异。关闭其他 UE 实例后串行测试。脚本使用包内 Python，核对发行清单、实际 D3D12 设备、六名居民各四档缓存蒙皮和六个表情目标，记录岛屿 1080p 离屏预热 240 帧后 360 帧的数据。设备被替换、软件渲染、退出超时等均判失败。保留输出路径下的 `device.json`、`director.log`、`baseline.csv` 和 `baseline.png`，目检场景是否完整。独立电脑还要复测安装、窗口输入和 Live。
 
 **长时联调**　在仓库根目录执行以下命令，使用当前代码的 FastAPI、临时 SQLite、`narrative_world` 与启发式居民，不读取开发库或调用付费模型。记录终端输出的运行目录，替换下方示例路径。
 

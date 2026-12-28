@@ -18,7 +18,7 @@ import package_demo as demo
 import ue
 
 ROOT = Path(__file__).resolve().parents[3]
-RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
+RESOLUTIONS = ("1280x720", "1600x900", "1920x1080", "2560x1440")
 QUALITY = ("low", "medium", "high", "epic")
 
 

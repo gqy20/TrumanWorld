@@ -371,6 +371,18 @@ void UResidentMotion::NativeUpdateAnimation(float DeltaSeconds)
     Express(DeltaSeconds, Action == TEXT("walk") || Action == TEXT("jog"));
 }
 
+static float CupContact(float Lift)
+{
+    return FMath::SmoothStep(0.f, 1.f, Lift);
+}
+
+static float BodyTurnRate(float CurrentYaw, float GoalYaw, bool Moving, bool Seated)
+{
+    const float Remaining = FMath::Abs(FMath::FindDeltaAngleDegrees(CurrentYaw, GoalYaw));
+    const float Limit = Moving ? 360.f : Seated ? 95.f : 180.f;
+    return FMath::Clamp(Remaining * 9.f, 18.f, Limit);
+}
+
 void UResidentMotion::AnimateCup(float Progress)
 {
     if (!Upper || !CafeCup.IsValid())
@@ -406,7 +418,7 @@ void UResidentMotion::NativePostEvaluateAnimation()
         * Transforms[Wrist] * Mesh->GetComponentTransform();
     const FVector Center = Cup->GetStaticMesh()->GetBoundingBox().GetCenter();
     const FVector Rest = CupRest.TransformPosition(Center);
-    const float Contact = FMath::SmoothStep(0.f, .25f, CupLift);
+    const float Contact = CupContact(CupLift);
     const FQuat Rotation = FQuat::Slerp(CupRest.GetRotation(), Held.GetRotation(), Contact);
     FVector Location = FMath::Lerp(Rest, Held.GetLocation(), double(Contact));
     Location.Z = FMath::Max(Rest.Z, Location.Z);
@@ -605,6 +617,10 @@ void UResidentMotion::Express(float Delta, bool Moving)
         Both = .23f;
     else if (!Moving && Action == TEXT("use_object"))
         Both = .29f + .19f * Gesture;
+    // Open between phrases, keeping scripted prop grasps intact.
+    if (Speaking && !Moving && !UseUpper && !CafeCup.IsValid() &&
+        (Action == TEXT("talk") || Action == TEXT("idle")))
+        Both += Conversation * .16f * FMath::SmoothStep(-.4f, .8f, Gesture);
     Ease(LeftGrip, Both);
     Ease(RightGrip, !Moving && (Action == TEXT("drink") || Action == TEXT("phone"))
         ? .012f * Gesture : Both);
@@ -759,7 +775,7 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
         Pose(Goal, FMath::Fmod(Phase + Delta, Goal->GetPlayLength()), Delta);
     }
     Actor.SetActorLocationAndRotation(Expected, FMath::RInterpConstantTo(Actor.GetActorRotation(),
-        FRotator(0,Yaw,0), Delta, Moving ? 360.f : Seated ? 95.f : 180.f));
+        FRotator(0,Yaw,0), Delta, BodyTurnRate(Actor.GetActorRotation().Yaw, Yaw, Moving, Seated)));
 }
 
 FString DescribeRouteFailure(FVector Start, FVector Goal, const TArray<FBox> &Obstacles)
@@ -853,6 +869,11 @@ bool FResidentStrideTest::RunTest(const FString &Parameters)
     TestTrue(TEXT("Catch up after two frames"), Sample.Offset().IsNearlyZero());
     Sample.Update(FVector(120,0,0), .4f, 1, 1.f/60, true);
     TestTrue(TEXT("Never blend a teleport"), Sample.Offset().IsNearlyZero());
+    TestTrue(TEXT("Cup follows the whole lift instead of snapping at a quarter"),
+        CupContact(0.f)==0.f && CupContact(.25f)<.25f && CupContact(.5f)==.5f && CupContact(1.f)==1.f);
+    TestTrue(TEXT("Ease the final turn across the yaw seam"),
+        BodyTurnRate(178.f,-178.f,false,false) < BodyTurnRate(0.f,90.f,false,false));
+    TestEqual(TEXT("Do not slow a walking pivot"), BodyTurnRate(0.f,90.f,true,false), 360.f);
     TestTrue(TEXT("Head leads the standing body by at most 28 degrees"),
         FMath::IsNearlyEqual(ConversationLook(0.f,FVector(-100,0,0),false),FMath::DegreesToRadians(28.f)));
     TestTrue(TEXT("Relax the neck when the torso faces the partner"),

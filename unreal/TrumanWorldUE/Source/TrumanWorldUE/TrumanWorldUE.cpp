@@ -13,6 +13,9 @@
 #include "HAL/IConsoleManager.h"
 #endif
 #include "UnrealClient.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
 #endif
@@ -29,6 +32,16 @@ ASandboxGameMode::ASandboxGameMode()
 void ASandboxGameMode::StartPlay()
 {
     Super::StartPlay();
+#if PLATFORM_WINDOWS && defined(PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION)
+    // Preserve UE's 1 ms sleep resolution when Windows treats an offscreen window as occluded.
+    if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
+    {
+        PROCESS_POWER_THROTTLING_STATE Timing{PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0};
+        if (!::SetProcessInformation(::GetCurrentProcess(), ProcessPowerThrottling, &Timing, sizeof(Timing)))
+            UE_LOG(LogTrumanWorld, Warning, TEXT("TW_FRAME_PACING system_timer=default"));
+    }
+#endif
     APlayerController *Player = GetWorld()->GetFirstPlayerController();
     if (!Player)
     {
@@ -144,6 +157,17 @@ void ASandboxGameMode::StartPlay()
         if (!FFileHelper::SaveStringToFile(Ready,
             *(EvidenceDir() / TEXT("ready.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
             FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+        if (FParse::Param(FCommandLine::Get(), TEXT("TWDeviceCheck")))
+        {
+            if (!bSnapshot || !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) ||
+                FParse::Param(FCommandLine::Get(), TEXT("TWLean")))
+            {
+                FGenericPlatformMisc::RequestExitWithStatus(false, 1);
+                return;
+            }
+            StartTour(*It);
+            return;
+        }
 #else
         if (FParse::Param(FCommandLine::Get(), TEXT("TWTour")))
         {

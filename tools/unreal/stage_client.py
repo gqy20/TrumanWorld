@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import os
 import shutil
 import subprocess
 import sys
@@ -14,7 +13,7 @@ from pathlib import Path
 import client
 import package_demo as demo
 
-PREVIEW = "0.1.0-alpha.2"
+PREVIEW = "0.1.0-alpha.3"
 
 
 def game_files(root):
@@ -316,6 +315,8 @@ def portable(root):
                     "离线运行，无需密钥。请保留 Runtime 文件夹。\r\n"
                     "我的世界 → 管理与备份，可导出整个存档库。\r\n"
                     "存档与诊断目录  %LOCALAPPDATA%\\TrumanWorldUE\\Saved\r\n"
+                    "可在设置中选择 1440p。集成显卡建议先用中画质。\r\n"
+                    "在 Runtime 下运行 DeviceCheck.cmd 可检查显卡和帧率。\r\n"
                     "Windows 需支持 D3D12 并具备 VC++ x64 运行库。\r\n",
                 )
             for name in (*info["files"], client.RELEASE):

@@ -27,6 +27,15 @@ UE_PLAY = "$(UE_CLIENT)/Client/Python/python.exe" -EsSB -X utf8 "$(UE_CLIENT)/Cl
 ue-package-play: ## 启动独立游戏，支持 UE_DISPLAY、UE_QUALITY 和 UE_FPS
 	$(UE_PLAY)
 
+.PHONY: ue-device-check
+GPU ?= 0
+ue-device-check: ## 离屏核验 Development 独立包的指定显卡，GPU=0，RESOLUTION=1920x1080 或 2560x1440
+	"$(UE_CLIENT)/Client/Python/python.exe" -EsSB -X utf8 "$(UE_CLIENT)/Client/tools/unreal/device_check.py" --adapter "$(GPU)" --resolution "$(or $(RESOLUTION),1920x1080)"
+
+.PHONY: release-device
+release-device: ## 核验 Shipping 包 360 帧，指定 GPU 时用 GPU_NAME 核对实际显卡
+	"dist/UE-Preview/Windows/Client/Python/python.exe" -EsSB -X utf8 "dist/UE-Preview/Windows/Client/tools/unreal/device_check.py" --resolution "$(or $(RESOLUTION),1920x1080)" --quality "$(or $(QUALITY),high)" $(if $(GPU_NAME),--adapter "$(GPU)" --expect-gpu "$(GPU_NAME)")
+
 ue-package-host: ## 使用随包运行时验证离线后端、四种身份与读档
 	$(UE_PLAY) --check host
 
