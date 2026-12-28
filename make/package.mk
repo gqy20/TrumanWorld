@@ -6,6 +6,17 @@ package-windows: ## Web 单机包，WEB_DIST 指定输出目录
 	pnpm --dir $(FRONTEND_DIR) build
 	uv run --project $(BACKEND_DIR) --frozen --no-default-groups --with "pyinstaller>=6" pyinstaller packaging/trumanworld.spec --distpath "$(WEB_DIST)" --workpath build
 
+.PHONY: release-check release-build release-package
+release-build: ## 编译独立 Win64 Shipping 试玩版
+	$(MAKE) ue-package UE_CONFIG=Shipping
+
+release-package: ## 使用最新 Shipping 构建生成便携包并核对发行清单
+	$(MAKE) ue-release UE_CONFIG=Shipping
+	$(MAKE) release-check
+
+release-check: ## 复核试玩压缩包 SHA256、入口、Shipping 程序和逐文件摘要
+	$(PY) tools/unreal/stage_client.py
+
 UE_CLIENT ?= dist/UE-Demo/Windows
 UE_DISPLAY ?= 1280x720
 UE_QUALITY ?= medium

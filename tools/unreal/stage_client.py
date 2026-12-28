@@ -241,6 +241,40 @@ def stage_client(root):
     )
 
 
+def verify_preview(archive):
+    digest = archive.with_suffix(".zip.sha256").read_text(encoding="ascii").strip()
+    if digest != f"{client.checksum(archive)}  {archive.name}":
+        raise ValueError("Archive SHA256 mismatch")
+    with zipfile.ZipFile(archive) as z:
+        root = "TrumanWorld/Runtime/"
+        release = json.loads(z.read(root + client.RELEASE))
+        files = release["files"]
+        expected = {root + name for name in (*files, client.RELEASE)}
+        expected.update(
+            (
+                "TrumanWorld/README.txt",
+                "TrumanWorld/LICENSE.txt",
+                "TrumanWorld/TrumanWorld.exe",
+            )
+        )
+        if (
+            len(z.namelist()) != len(expected)
+            or set(z.namelist()) != expected
+            or client.version(files) != release["version"]
+            or "Client/tools/unreal/preview.py" not in files
+            or "TrumanWorldUE/Binaries/Win64/TrumanWorldUE-Win64-Shipping.exe"
+            not in files
+        ):
+            raise ValueError("Unexpected preview layout or build")
+        if not z.read("TrumanWorld/TrumanWorld.exe").startswith(b"MZ"):
+            raise ValueError("Missing native launcher")
+        for name, digest in files.items():
+            with z.open(root + name) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                    raise ValueError(f"Archive mismatch: {name}")
+    print(f"Verified {archive.name} ({len(files)} runtime files)")
+
+
 def portable(root):
     """Ship only files staged for this build, even in a reused UAT directory."""
     stage_client(root)
@@ -298,3 +332,9 @@ def portable(root):
     )
     print(f"{archive}  {archive.stat().st_size} bytes  SHA256 {digest}")
     return archive
+
+
+if __name__ == "__main__":
+    verify_preview(
+        demo.archive_dir("Shipping") / f"TrumanWorld-{PREVIEW}-Windows-x64-Portable.zip"
+    )

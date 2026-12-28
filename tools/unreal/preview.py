@@ -8,8 +8,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import tkinter as tk
-from tkinter import messagebox, ttk
 
 import client
 import packaged_play as game
@@ -52,7 +50,7 @@ def preflight(saved):
     saved.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(saved).free < 512 * 1024**2:
         raise ValueError("存档盘可用空间不足，请至少留出 512 MB。")
-    if not game.demo.game_executable(game.ROOT).is_file():
+    if not demo.game_executable(game.ROOT).is_file():
         raise ValueError("找不到游戏程序。请完整解压发行包。")
     # Probe a hardware device at D3D feature level 11.0 without retaining it.
     iid = UUID("189819f1-1db6-4b57-be54-1821339b85f7").bytes_le
@@ -62,6 +60,9 @@ def preflight(saved):
 
 
 def launch(saved, prefs, mode):
+    import tkinter as tk
+    from tkinter import ttk
+
     root = tk.Tk()
     root.title("Truman World")
     root.overrideredirect(True)
@@ -147,6 +148,7 @@ def launch(saved, prefs, mode):
 
 
 def main():
+    from tkinter import messagebox
     from world_saves import manage
 
     saved = demo.user_dir() / "Saved"

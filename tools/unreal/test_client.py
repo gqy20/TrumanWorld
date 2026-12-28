@@ -91,6 +91,49 @@ class ClientTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 client.install(source, programs, menu)
 
+    def test_preview_exposes_only_one_executable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "Windows"
+            root.mkdir()
+            (root / "Launch.cmd").write_bytes(b"demo")
+            for name in (
+                "Client/tools/unreal/preview.py",
+                "TrumanWorldUE/Binaries/Win64/TrumanWorldUE-Win64-Shipping.exe",
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"sample")
+            files = {
+                p.relative_to(root).as_posix(): client.checksum(p)
+                for p in root.rglob("*")
+                if p.is_file()
+            }
+            (root / client.RELEASE).write_text(
+                json.dumps({"version": client.version(files), "files": files})
+            )
+
+            def compile_entry(args, check):
+                self.assertTrue(check)
+                Path(
+                    next(a[5:] for a in args if str(a).startswith("/out:"))
+                ).write_bytes(b"MZlauncher")
+
+            with (
+                patch("stage_client.stage_client"),
+                patch("stage_client.demo.is_shipping", return_value=True),
+                patch("stage_client.subprocess.run", side_effect=compile_entry),
+                patch.dict("os.environ", SystemRoot=folder),
+            ):
+                archive = stage_client.portable(root)
+            with zipfile.ZipFile(archive) as z:
+                self.assertEqual(z.read("TrumanWorld/TrumanWorld.exe"), b"MZlauncher")
+                self.assertEqual(z.read("TrumanWorld/Runtime/Launch.cmd"), b"demo")
+                self.assertNotIn("TrumanWorld/Launch.cmd", z.namelist())
+            stage_client.verify_preview(archive)
+            archive.with_suffix(".zip.sha256").write_text("invalid")
+            with self.assertRaisesRegex(ValueError, "SHA256"):
+                stage_client.verify_preview(archive)
+
     def test_portable_contains_only_staged_files(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "Windows"
