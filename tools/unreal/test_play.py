@@ -9,6 +9,7 @@ from play import (
     choice,
     command,
     lease_request,
+    load_resume,
     player_frame,
     visible_world,
     walk_request,
@@ -16,6 +17,20 @@ from play import (
 
 
 class PlayLiveTest(test_live.LiveFixture):
+    def test_resume_validates_world_and_resident(self):
+        path = self.folder / "last-world.json"
+        saves = [{"id": "town"}]
+        for text in (
+            "corrupt",
+            "{}",
+            '{"run":"other","role":1,"resident":null}',
+            '{"run":"town","role":4,"resident":null}',
+        ):
+            path.write_text(text)
+            self.assertIsNone(load_resume(path, saves))
+        path.write_text('{"run":"town","role":4,"resident":"emma"}')
+        self.assertEqual(load_resume(path, saves), ("town", 6, 4, "emma"))
+
     def test_switch_releases_old_session_and_forgets_story(self):
         client = Mock()
         client.headers = {"Authorization": "Bearer previous"}

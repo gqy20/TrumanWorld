@@ -232,8 +232,22 @@ def lease_request(request, path, **kwargs):
 
 
 class PlayerBridge(Live):
-    def __init__(self, *args, client, role, admin, start=None, grant=None, clock=None):
+    def __init__(
+        self,
+        *args,
+        client,
+        role,
+        admin,
+        start=None,
+        grant=None,
+        clock=None,
+        guide=False,
+        remember=None,
+    ):
         super().__init__(*args)
+        self.remember = remember
+        if guide:
+            (self.folder / "guide.txt").touch()
         self.clock = clock
         self.inside = ""
         self.start = start
@@ -348,6 +362,8 @@ class PlayerBridge(Live):
         self.next_poll = 0
         self.last.update(story=[], timeline=[])
         self.event("play.switch", role=ROLES[role])
+        if self.remember:
+            self.remember(role, who)
 
     def controls(self):
         player = self.last["player"]
@@ -603,6 +619,22 @@ def stage(name, **opts):
     return ue.RUN
 
 
+def load_resume(path, saves):
+    try:
+        row = json.loads(path.read_text(encoding="utf8"))
+        run, role, who = row["run"], row["role"], row["resident"]
+        if (
+            type(role) is int
+            and role in ROLES
+            and any(s["id"] == run for s in saves)
+            and (role != 4 or isinstance(who, str) and who)
+        ):
+            return run, 6, role, who
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def menu(saves, check=False, showcase=False):
     slots = [
         f"{s['name']}   ·   {s['agent_count']} 人   ·   第 {s['current_tick']} 步"
@@ -617,7 +649,12 @@ def menu(saves, check=False, showcase=False):
     if showcase and not path.exists():
         raise RuntimeError("Showcase did not enter the town")
     if path.exists():
-        return choice(path.read_text(encoding="utf8"), saves)
+        action = path.read_text(encoding="utf8").strip()
+        if action in ("guide", "resume", "manage", "story") or action.startswith(
+            "display "
+        ):
+            return action
+        return choice(action, saves)
 
 
 def game(api, password, check=False, showcase=False, initial=None, check_seconds=38):
@@ -637,7 +674,39 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                 menu_id = ue.RUN.name
             if not selected:
                 return
-            run, size, role = selected
+            guide = selected == "guide"
+            who = None
+            preview = os.environ.get("TW_PREVIEW")
+            resume = ue.OUT.parent / "last-world.json"
+            if guide:
+                run, size, role = None, 12, 1
+            elif selected == "resume":
+                if not saves:
+                    continue
+                run, size, role, who = load_resume(resume, saves) or (
+                    saves[0]["id"],
+                    6,
+                    1,
+                    None,
+                )
+            elif isinstance(selected, str):
+                if preview:
+                    (Path(preview) / "request").write_text(selected, encoding="ascii")
+                    return
+                continue
+            else:
+                run, size, role = selected
+
+            def remember(identity, resident=None):
+                if check or showcase:
+                    return
+                tmp = resume.with_suffix(".tmp")
+                tmp.write_text(
+                    json.dumps(dict(run=run, role=identity, resident=resident)),
+                    encoding="utf8",
+                )
+                tmp.replace(resume)
+
             if run is None:
                 body = dict(
                     name=datetime.now().strftime("海湾 %m/%d %H:%M"),
@@ -659,7 +728,15 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                     },
                 ).json()
 
-            grant = authorize(1 if role == 4 else role)
+            identity = 1 if role == 4 and not who else role
+            try:
+                grant = authorize(identity, who)
+            except httpx.HTTPStatusError as exc:
+                if not who or exc.response.status_code not in (404, 409, 422):
+                    raise
+                identity, who = 1, None
+                grant = authorize(identity)
+            remember(identity, who)
             with httpx.Client(
                 base_url=f"{api}/runs/{run}/play/",
                 trust_env=False,
@@ -670,7 +747,9 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                     bridge = partial(
                         PlayerBridge,
                         client=client,
-                        role=1 if role == 4 else role,
+                        role=identity,
+                        guide=guide,
+                        remember=remember,
                         admin=admin,
                         clock=lambda op: lease_request(host.post, f"{run}/{op}"),
                         grant=authorize,
@@ -680,7 +759,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         "live",
                         api=api,
                         run_id=run,
-                        role=role,
+                        role=1 if who else role,
                         bridge=bridge,
                         duration=check_seconds if check else 0,
                         showcase=showcase,

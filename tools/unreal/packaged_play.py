@@ -95,6 +95,11 @@ def stage(name, *, user, display, **opts):
     folder = ue.OUT / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-%fZ")
     folder.mkdir(parents=True)
     ue.RUN, ue.CURRENT = folder, name
+    if not opts.get("check") and os.environ.get("TW_PREVIEW"):
+        signal = Path(os.environ["TW_PREVIEW"]) / "stage"
+        tmp = signal.with_suffix(".tmp")
+        tmp.write_text(str(folder), encoding="utf8")
+        tmp.replace(signal)
     print(folder, flush=True)
     ue.event("run.start", command=name, display=display)
     exe = demo.game_executable(ROOT)

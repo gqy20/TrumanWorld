@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import os
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,9 @@ import zipfile
 from pathlib import Path
 
 import client
+import package_demo as demo
+
+PREVIEW = "0.1.0-alpha.1"
 
 
 def game_files(root):
@@ -24,7 +28,7 @@ def game_files(root):
         (
             "NOTICES.txt",
             "TrumanWorldUE.exe",
-            "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe",
+            demo.game_executable(root).relative_to(root).as_posix(),
             "StartDemo.cmd",
             "Director.cmd",
             "scene.json",
@@ -162,6 +166,8 @@ def stage_client(root):
     scripts.mkdir(parents=True, exist_ok=True)
     for name in (
         "client",
+        "preview",
+        "world_saves",
         "play",
         "hud_video",
         "live_demo",
@@ -239,15 +245,50 @@ def portable(root):
     """Ship only files staged for this build, even in a reused UAT directory."""
     stage_client(root)
     info = json.loads((root / client.RELEASE).read_text(encoding="utf-8"))
+    shipping = demo.is_shipping(root)
+    prefix = "TrumanWorld/Runtime" if shipping else "TrumanWorld"
     archive = root.parent / f"TrumanWorld-Win64-{info['version']}.zip"
+    if shipping:
+        archive = root.parent / f"TrumanWorld-{PREVIEW}-Windows-x64-Portable.zip"
     with tempfile.TemporaryDirectory(dir=root.parent) as temp:
         path = Path(temp) / archive.name
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
+            if shipping:
+                launcher = Path(temp) / "TrumanWorld.exe"
+                compiler = (
+                    Path(os.environ["SystemRoot"])
+                    / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+                )
+                subprocess.run(
+                    [
+                        compiler,
+                        "/nologo",
+                        "/target:winexe",
+                        "/platform:x64",
+                        f"/out:{launcher}",
+                        Path(__file__).with_name("Preview.cs"),
+                    ],
+                    check=True,
+                )
+                out.write(launcher, "TrumanWorld/TrumanWorld.exe")
+                out.write(
+                    Path(__file__).resolve().parents[2] / "LICENSE",
+                    "TrumanWorld/LICENSE.txt",
+                )
+                out.writestr(
+                    "TrumanWorld/README.txt",
+                    f"Truman World {PREVIEW}  |  Windows x64\r\n"
+                    "完整解压后双击 TrumanWorld.exe。开始体验会新建一个 12 人小镇。\r\n"
+                    "离线运行，无需密钥。请保留 Runtime 文件夹。\r\n"
+                    "我的世界 → 管理与备份，可导出整个存档库。\r\n"
+                    "存档与诊断目录  %LOCALAPPDATA%\\TrumanWorldUE\\Saved\r\n"
+                    "Windows 需支持 D3D12 并具备 VC++ x64 运行库。\r\n",
+                )
             for name in (*info["files"], client.RELEASE):
-                out.write(root / name, f"TrumanWorld/{name}")
+                out.write(root / name, f"{prefix}/{name}")
         with zipfile.ZipFile(path) as check:
             for name, expected in info["files"].items():
-                with check.open(f"TrumanWorld/{name}") as entry:
+                with check.open(f"{prefix}/{name}") as entry:
                     if hashlib.file_digest(entry, "sha256").hexdigest() != expected:
                         raise ValueError(f"Archive mismatch: {name}")
         digest = client.checksum(path)

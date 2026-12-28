@@ -7,9 +7,20 @@ from unittest.mock import patch
 
 import client
 import stage_client
+import preview
 
 
 class ClientTest(unittest.TestCase):
+    def test_native_menu_settings_are_bounded(self):
+        self.assertEqual(
+            preview.display("011"),
+            ["--resolution", "1280x720", "--quality", "medium", "--fps", "60"],
+        )
+        self.assertIn("epic", preview.display("230"))
+        for text in ("", "310", "241", "012", "011 -extra"):
+            with self.assertRaises(ValueError):
+                preview.display(text)
+
     def test_offline_ignores_entered_connection(self):
         story = client.options("story", "unused", "unused")
         self.assertEqual(story.story, 600)
