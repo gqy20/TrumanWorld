@@ -1,5 +1,6 @@
 """Offline SQLite world library. All mutations run under the launcher's host.lock."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -134,6 +135,30 @@ def validate(db):
                 ).fetchone()
             ):
                 raise ValueError("存档包含损坏的世界数据。")
+    for scenario, seed, minutes, raw in db.execute(
+        "SELECT scenario_type,world_seed,tick_minutes,metadata FROM simulation_runs"
+    ):
+        metadata = json.loads(raw)
+        if not isinstance(metadata, dict):
+            raise ValueError("世界数据不完整。")
+        if "run_snapshot" not in metadata:
+            continue
+        snapshot = metadata["run_snapshot"]
+        data = snapshot.get("data") if isinstance(snapshot, dict) else None
+        if (
+            not isinstance(data, dict)
+            or data.get("version") != 1
+            or data.get("scenario_type") != scenario
+            or data.get("world_seed") != (seed or 0)
+            or data.get("tick_minutes") != minutes
+            or not isinstance(data.get("models"), dict)
+            or not isinstance(data.get("files"), dict)
+            or hashlib.sha256(
+                json.dumps(data, sort_keys=True, ensure_ascii=False).encode()
+            ).hexdigest()
+            != snapshot.get("digest")
+        ):
+            raise ValueError("世界配置损坏或版本不兼容。")
     return tables
 
 
@@ -239,6 +264,18 @@ def replace(folder, staged):
         validate(db)
     if any((folder / (LIVE + s)).exists() for s in ("-wal", "-shm", "-journal")):
         raise ValueError("数据库日志尚未关闭，请先退出宿主。")
+    if path.exists():
+        with closing(sqlite3.connect(path, timeout=0)) as db:
+            try:
+                db.execute("BEGIN EXCLUSIVE")
+                db.rollback()
+            except sqlite3.DatabaseError as exc:
+                # A quarantined damaged file may have no readable SQLite header.
+                if exc.sqlite_errorcode not in (
+                    sqlite3.SQLITE_NOTADB,
+                    sqlite3.SQLITE_CORRUPT,
+                ):
+                    raise
     staged.replace(path)
 
 
