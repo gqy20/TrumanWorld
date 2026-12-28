@@ -126,7 +126,7 @@ def diagnostic(line):
         ):
             fields[key] = int(value)
         elif key in ("speed", "delta_cm", "seconds", "duration_s", "build_ms", "width_cm",
-                     "rss_mib", "texture_mib", "wall_s", "game_fps", "capture_fps", "worst_ms") and re.fullmatch(
+                     "rss_mib", "texture_mib", "ms", "wall_s", "game_fps", "capture_fps", "worst_ms") and re.fullmatch(
             r"\d+(?:\.\d+)?", value
         ):
             fields[key] = float(value)
@@ -743,9 +743,12 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     if recording or benchmark:
         import hud_video
         args.extend(hud_video.render_args(showcase, benchmark=benchmark))
+        if benchmark and os.getenv("INSIGHTS") == "1":
+            args.extend(["-trace=cpu,frame,file,bookmark,gpu", f"-tracefile={RUN / 'town.utrace'}"])
     else:
         args.extend(["-ResX=960", "-ResY=540", "-ForceRes"])
     if name == "live":
+        args.append("-DisablePython")
         assets = [
             json.loads(path.read_text(encoding="utf-8"))
             for path in (snapshot.MAP, OUT / "models.json")
@@ -755,7 +758,10 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         if getattr(opts, "role", None):
             args.extend(["-TWDirector", f"-TWPlayRole={opts.role}", "-ModelContextProtocolPort=18036"])
             if opts.duration:
-                args.append("-TWActionCheck")
+                if getattr(opts, "guide_check", False):
+                    args.append("-TWGuideCheck")
+                else:
+                    args.append("-TWRetryCheck" if getattr(opts, "retry_check", False) else "-TWActionCheck")
         bridge.connect()
         args.extend(
             [

@@ -69,6 +69,22 @@ class RecordingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             encode_archive(self.root, self.root / "bad.mp4", movie)
 
+    def test_frame_phases_include_repeated_purchase_attempts(self):
+        (self.root / "live.log").write_text(
+            "TW_TOUR_STEP stage=12 tick=7 input=95\nTW_FRAME_TIME ms=20.0\n"
+            "TW_TOUR_STEP stage=23 tick=15 input=76\n"
+            "TW_FRAME_TIME ms=60.0\nTW_TOUR_STEP stage=23 tick=16 input=76\n"
+            "TW_FRAME_TIME ms=40.0\nTW_TOUR_STEP stage=27 tick=17 input=71\n"
+            "TW_GC ms=15.0\nTW_FRAME_TIME ms=110.0\n"
+        )
+        result = engine_metrics(self.root, "live.log")
+        self.assertEqual(result["intervals"], 4)
+        self.assertEqual(result["phases"]["street"]["max_ms"], 20)
+        self.assertEqual(result["phases"]["cafe"]["intervals"], 2)
+        self.assertEqual(result["phases"]["cafe"]["over_50ms"], 1)
+        self.assertEqual(result["phases"]["island"]["max_ms"], 110)
+        self.assertEqual(result["gc"], {"count": 1, "max_ms": 15})
+
     def test_capture_rate_counts_intervals_not_encoded_frames(self):
         metrics = capture_metrics([0, 200_000_000, 500_000_000])
         self.assertEqual(metrics["fps"], 4)

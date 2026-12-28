@@ -4,7 +4,7 @@ ue-launch: ## 启动已打包的 UE 客户端，参数通过 UE_ARGS 传入
 
 PLAY := $(PY) tools/unreal/play.py
 DURATION ?= 120
-.PHONY: ue-doctor ue-build ue-import ue-characters ue-test ue-check ue-tools-test ue-logs ue-snapshot ue-play ue-live ue-test-menu ue-test-live ue-showcase ue-benchmark ue-record ue-video ue-package ue-release ue-run
+.PHONY: ue-doctor ue-build ue-import ue-characters ue-test ue-check ue-tools-test ue-logs ue-snapshot ue-play ue-live ue-test-menu ue-test-live ue-test-retry ue-test-guide ue-showcase ue-benchmark ue-record ue-video ue-package ue-release ue-run
 ue-doctor: ## 检查 UE 5.9 与编译工具链
 	$(UET) doctor
 
@@ -43,6 +43,12 @@ ue-record: ## 录制打包客户端，DURATION 为秒，OUTPUT 为新 MP4 路径
 
 ue-test-menu: ## 验证菜单
 	$(PLAY) --check menu
+
+ue-test-guide: ue-build ## 离屏验证停电、恢复供电、交谈与返回导演工作台
+	$(PLAY) --check guide
+
+ue-test-retry: ue-build ## 离屏验证交谈冲突、草稿隔离与手动重发
+	$(PLAY) --check retry
 
 ue-test-live: ## 验证实时行动
 	$(PLAY) --check live

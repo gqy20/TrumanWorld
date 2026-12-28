@@ -9,6 +9,9 @@
 #include "Components/InputComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "Misc/PackageName.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -126,6 +129,7 @@ struct FTownInteriors
     TMap<FString, FVector> Centers;
     TMap<FString, FString> LocationIds;
     TMap<FString, FString> Paths;
+    TSharedPtr<FStreamableHandle> OfficeAssets;
     TArray<TWeakObjectPtr<AActor>> Hidden;
     TMap<FString, FTownRoom> Rooms;
     FString Active;
@@ -207,6 +211,16 @@ bool ASandboxGameMode::InitInteriors(const TSharedPtr<FJsonObject> &Scene, ACame
                 return false;
             State.Paths.Add(FString(Pair.Key), Path);
         }
+    if (State.Centers.Contains(TEXT("Office")) && FParse::Param(FCommandLine::Get(), TEXT("TWLive")))
+    {
+        TArray<FSoftObjectPath> Pending;
+        for (const TCHAR *Key : {TEXT("F01"), TEXT("F02"), TEXT("F03"), TEXT("F04"), TEXT("F05")})
+            if (const FString *Path = State.Paths.Find(Key); Path && FPackageName::IsValidObjectPath(*Path))
+                Pending.Emplace(*Path);
+        if (!Pending.IsEmpty())
+            State.OfficeAssets = UAssetManager::GetStreamableManager().RequestAsyncLoad(Pending);
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_OFFICE_PREFETCH meshes=%d"), Pending.Num());
+    }
     auto *Player = GetWorld()->GetFirstPlayerController();
     if (Player)
     {

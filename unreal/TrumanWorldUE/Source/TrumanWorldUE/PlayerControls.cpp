@@ -47,7 +47,11 @@ void UDirectorDesk::OpenChat()
                 .OnTextCommitted_UObject(this,&UDirectorDesk::SubmitChat)
             ]
         ];
-    if (FailedPeer==Witness) ChatInput->SetText(FText::FromString(FailedWords));
+    if (FailedPeer==Witness)
+    {
+        ChatInput->SetText(FText::FromString(FailedWords));
+        MenuMessage=TEXT("已恢复草稿，请核对交谈记录后再发送");
+    }
     Viewport->AddViewportWidgetContent(ChatLayer.ToSharedRef(),100);
     GetOwningPlayer()->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(ChatInput));
 }

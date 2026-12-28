@@ -208,6 +208,7 @@ class Workbench:
         return "unknown", "unconfirmed"
 
     def observe(self, world, frame_id):
+        outage = None
         for key, fields in list(self.pending.items()):
             if world["tick"] > fields["submitted_tick"] + fields["duration_ticks"]:
                 del self.pending[key]
@@ -224,9 +225,12 @@ class Workbench:
                         tick=world["tick"],
                         location_type=place["location_type"],
                     )
+                    if fields["event_type"] == "power_outage":
+                        outage = fields["location_id"]
                     del self.pending[key]
                     break
         refresh_history(self.bridge, world)
+        return outage
 
 
 def verify_workbench(trace):

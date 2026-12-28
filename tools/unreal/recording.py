@@ -109,12 +109,30 @@ def engine_metrics(folder, log_name="packaged.log"):
     log = folder / log_name
     if not log.exists():
         return None
+    phases = {}
+    collections_ms = []
+    phase = "startup"
     with log.open(encoding="utf8", errors="replace") as lines:
-        return interval_metrics(
-            float(match[1])
-            for line in lines
-            if (match := re.search(r"TW_FRAME_TIME ms=(\d+\.\d+)", line))
-        )
+        for line in lines:
+            if gc := re.search(r"TW_GC ms=(\d+\.\d+)", line):
+                collections_ms.append(float(gc[1]))
+            if step := re.search(r"TW_TOUR_STEP stage=(\d+)", line):
+                stage = int(step[1])
+                phase = next((name for end, name in (
+                    (1, "outage"), (11, "conversation"), (15, "street"),
+                    (24, "cafe"), (26, "clock"), (28, "island"), (35, "director"),
+                ) if stage <= end), "other")
+            if match := re.search(r"TW_FRAME_TIME ms=(\d+\.\d+)", line):
+                phases.setdefault(phase, []).append(float(match[1]))
+    total = interval_metrics(t for values in phases.values() for t in values)
+    if total and collections_ms:
+        total["gc"] = dict(count=len(collections_ms), max_ms=max(collections_ms))
+    if total and len(phases) > 1:
+        total["phases"] = {
+            name: dict(interval_metrics(values), over_50ms=sum(t > 50 for t in values))
+            for name, values in phases.items()
+        }
+    return total
 
 
 def encode_archive(folder, path, archive):

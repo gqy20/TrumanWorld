@@ -189,7 +189,13 @@ void UDirectorDesk::MenuInput(int32 Index)
             if (Index==82) Target=Witness+TEXT(" ")+Question;
             if (Index==67 && NotesOpen && Notebook.IsValidIndex(NoteIndex)) Target+=TEXT(" ")+Notebook[NoteIndex].Id;
             if (Index==77) Target=Witness+TEXT(" ")+Notebook[NoteIndex].Id;
-            if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),D->Town->LiveTick,Index>=100 ? 74 : Index,*Target)))
+            int32 SubmitTick=D->Town->LiveTick;
+#if !UE_BUILD_SHIPPING
+            // Reproduce a stale client without changing the authoritative clock.
+            if (Index==82 && CheckStage==1 && FParse::Param(FCommandLine::Get(),TEXT("TWRetryCheck")))
+                --SubmitTick;
+#endif
+            if (Write(TEXT("action.txt"), FString::Printf(TEXT("%d %d %s"),SubmitTick,Index>=100 ? 74 : Index,*Target)))
             {
                 if (IsPlayer() && Index<100 && !(Index>=71 && Index<=73))
                 {
@@ -204,7 +210,6 @@ void UDirectorDesk::MenuInput(int32 Index)
                     if (Index!=82) Question.Reset();
                     if ((Item && Index!=94) || Index==65 || Index==76) ObjectAction(Index);
                 }
-                if (Role==3 && Index==64) OutageSite=Target;
                 Switching = (Index>=71 && Index<=73) || Index>=100;
                 Picking=false;
                 MenuMessage=Switching ? TEXT("切换身份…") : TEXT("正在提交…");

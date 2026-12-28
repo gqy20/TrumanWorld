@@ -2,18 +2,16 @@
 
 **当前可试玩版本**　Windows 离线包 `0.1.0-alpha.2`。[进入小镇](docs/PLAY.md) · [版本变化](CHANGELOG.md) · [验收记录](docs/engineering/INTEGRATION_TESTING.md)
 
-**开发中 · Alpha.3**　30 人离屏试玩已跑通，优先排查长帧和交谈失败重试。[本轮数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)来自开发版，尚未更新发行包。
+**开发中 · Alpha.3**　30 人离屏试玩、交谈冲突和导演引导已通过开发版复测，当前优先排查偶发秒级停顿。[本轮数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)来自开发版，尚未更新发行包。
 
 ## 近期优先级
 
 | 顺序 | 问题 | 建议负责人 | 通过条件 |
 |---|---|---|---|
-| P0 | 交谈失败与重试 | UE 与后端 | 实机复现 409，确认草稿仅原对象可见，手动重发后定位新回复 |
-| P0 | 快速干预与引导 | UE 与后端 | 已核对公寓停电与客户端回执，补测切换目标、身份及事件过期后的引导 |
 | Q5 | 高峰让行 | UE | 复测最长 0.68 秒，结束无人等待。扩展到多种子高峰，排查超过 2 秒的停滞 |
 | Q6 | 跟拍过渡和多人取景 | UE | 已检查切换时的视线方向，继续量化前景和咖啡馆屋顶遮挡时长 |
 | Q7 | 转身、手势和物品接触不自然 | UE | 抽查起身、交谈、递接与动作取消，区分动画和真实物品转移 |
-| Q8 | 1080p 关闭录制平均 56.18 FPS | 性能优化 | 用 `make ue-benchmark` 和 `make ue-showcase` 复测长帧与采集开销，目标为 1080p 60 FPS、1440p 30 FPS |
+| Q8 | 1080p 无录像 57.78 FPS，全岛最长帧 347 ms | 性能优化 | 对照冷、热缓存，检查全岛加载和工作台渲染等待与图形管线创建的关系。复测 1080p 60 FPS、1440p 30 FPS |
 | P1 | 离线回答与首次启动 | 后端与 UE | 盲测饮品追问，复测连续点击和冷启动时的反馈 |
 
 复测用 [Q3–Q4 步行录像与数据](docs/engineering/INTEGRATION_TESTING.md#q3q4-街道与人物移动)对照，执行 `make acceptance-local`。再让[新手、社交和导演](docs/product/FEATURE_AI_PLAYTEST.md)分别用新档盲玩，按[首轮问题](docs/engineering/INTEGRATION_TESTING.md#ai-试玩-int-023)复核。

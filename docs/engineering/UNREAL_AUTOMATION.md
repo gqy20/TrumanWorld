@@ -8,7 +8,13 @@ Windows x64，预编译 UE 5.9、Visual Studio C++ x64、Windows SDK、Python 3.
 make ue-check
 ```
 
-用 `make ue-benchmark RESOLUTION=1920x1080 QUALITY=high FPS=60` 从导演身份开始，在临时世界跑 30 人离屏路线，跳过菜单与录像。结束后查看 `play.metrics` 中的平均帧率和 P95 帧耗时。将目标换成 `ue-showcase` 可对照开启录制的小镇段。两次使用独立新档，居民行为可能不同。
+用 `make ue-test-guide` 在临时世界离屏跑新手引导。导演发起停电后改选地点，等待原地点恢复供电，再切到楚门追问居民、接管居民并返回导演工作台。核对请求 ID、地点、恢复步数、交谈回复和身份顺序。
+
+用 `make ue-benchmark INSIGHTS=1 RESOLUTION=1920x1080 QUALITY=high FPS=60` 采集 CPU、GPU、文件与帧事件。用 Unreal Insights 打开 `unreal/TrumanWorldUE/Saved/Automation/runs/<run-id>/town.utrace`。单次约 300 MB，包含本机路径。默认关闭追踪，帧率验收单独跑无追踪基准。
+
+用 `make ue-test-retry` 离屏复现交谈冲突。临时世界内先正常问候，再用过期步数发起追问。UE 检查另一位居民的输入框为空，切回原对象模拟回车。验收要求 HTTP 200 → 409 → 200，且两条回复分别匹配首次问候和重发请求。正式客户端不注入冲突，不自动重发。
+
+用 `make ue-benchmark RESOLUTION=1920x1080 QUALITY=high FPS=60` 从导演身份开始，在临时世界跑 30 人离屏路线，跳过菜单与录像。结束后查看 `play.metrics.engine.phases` 中各阶段的帧率、P95 和最长帧耗时，`engine.gc` 记录回收次数和最大耗时。按 `TW_TOUR_STEP` 划分操作区间，不能单凭时间重合判定卡顿原因。将目标换成 `ue-showcase` 可对照开启录制的小镇段。两次使用独立新档，居民行为可能不同。
 
 日常增量编译用 `make ue-build`，游戏验收用 `make ue-showcase`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
 

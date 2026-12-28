@@ -17,6 +17,26 @@ from play import (
 
 
 class PlayLiveTest(test_live.LiveFixture):
+    def test_position_replaced_during_claim_is_retried(self):
+        from pathlib import Path
+
+        bridge = Mock(folder=self.folder, role=2, inside="", last={"player": {"id": "me", "paused": False}})
+        bridge.submit_position.return_value = httpx.Response(200)
+        position = self.folder / "position.txt"
+        position.write_text("me 4 0 0")
+        previous = self.folder / "position.read"
+        previous.write_text("previous")
+        with patch.object(Path, "replace", side_effect=FileNotFoundError):
+            PlayerBridge.controls(bridge)
+        self.assertEqual(previous.read_text(), "previous")
+        bridge.event.assert_not_called()
+        position.write_text("me 5 -123 240")
+        PlayerBridge.controls(bridge)
+        self.assertEqual(bridge.submit_position.call_args.args[1]["tick"], 5)
+        position.write_text("invalid")
+        PlayerBridge.controls(bridge)
+        bridge.event.assert_called_with("play.control_failed", control="position", error_type="ValueError")
+
     def test_social_rejection_resets_wait_without_echo(self):
         for status, code, hint in (
             (409, "NOT_ON_SITE", "走远"),
@@ -52,6 +72,16 @@ class PlayLiveTest(test_live.LiveFixture):
         bridge.role = 3
         bridge.sync_director()
         self.assertEqual(bridge.workbench.pending[key]["location_id"], "cafe")
+        world = dict(tick=6, locations=[dict(id="other", location_type="home", power_outage=True)])
+        with patch("workbench.refresh_history"):
+            self.assertIsNone(bridge.workbench.observe(world, "other-site"))
+            world["locations"].append(dict(id="cafe", location_type="cafe", power_outage=True))
+            self.assertEqual(bridge.workbench.observe(world, "verified"), "cafe")
+            self.assertIsNone(bridge.workbench.observe(world, "already-observed"))
+            bridge.workbench.pending[key] = dict(submitted_tick=5, duration_ticks=3,
+                                                 location_id="cafe", event_type="power_outage")
+            world["tick"] = 9
+            self.assertIsNone(bridge.workbench.observe(world, "expired"))
 
     def test_reply_needs_new_tick_peer_and_words(self):
         bridge = Mock(talk=("key", 5, "a", "hello"))
@@ -172,8 +202,12 @@ class PlayTest(unittest.TestCase):
             engine.OUT = Path(tmp)
             with self.assertRaisesRegex(RuntimeError, "Missing HUD recording"):
                 stage("live", showcase=True)
-            stage("live", showcase=True, benchmark=True)
+            with patch.dict("os.environ", INSIGHTS="0"):
+                stage("live", showcase=True, benchmark=True)
             self.assertTrue(engine.step.call_args.kwargs["opts"].benchmark)
+            with patch.dict("os.environ", INSIGHTS="1"):
+                with self.assertRaisesRegex(RuntimeError, "Missing Unreal Insights trace"):
+                    stage("live", showcase=True, benchmark=True)
 
     def test_follow_up_needs_own_note_and_nearby_peer(self):
         line = "7 67 emma outage"
@@ -184,6 +218,50 @@ class PlayTest(unittest.TestCase):
         for peer, notes in [("alice", {"outage"}), ("emma", set())]:
             with self.assertRaises(ValueError):
                 command(4, line, set(), peer, notes)
+
+    def test_guide_checks_the_original_place_and_fresh_reply(self):
+        from play import verify_guide
+
+        rows = [
+            dict(event="play.switch", role="director"),
+            dict(event="director.receipt", request_id="a", event_type="power_outage",
+                 status="accepted", location_id="home"),
+            dict(event="director.observed", request_id="a", event_type="power_outage",
+                 location_id="home", frame_id="f"),
+            dict(event="live.acknowledged", request_id="f"),
+            dict(event="detail", code="TW_GUIDE_OUTAGE", tick=1),
+            dict(event="detail", code="TW_GUIDE_RESTORED", tick=4),
+            dict(event="play.switch", role="truman"),
+            dict(event="play.action", role="truman", action="talk", http_status=200, request_id="b"),
+            dict(event="play.view", role="truman", reply_to="b"),
+            dict(event="play.switch", role="resident"),
+            dict(event="play.switch", role="director"),
+            dict(event="detail", code="TW_GUIDE_OK", tick=6),
+        ]
+        verify_guide(rows)
+        with self.assertRaisesRegex(RuntimeError, "post-recovery"):
+            verify_guide(rows[:5] + rows[7:9] + rows[5:7] + rows[9:])
+        for i, change in [(2, dict(location_id="cafe")), (5, dict(tick=1)), (8, dict(reply_to="old"))]:
+            with self.assertRaises(RuntimeError):
+                verify_guide(rows[:i] + [rows[i] | change] + rows[i + 1:])
+
+    def test_retry_requires_a_new_reply_after_conflict(self):
+        from play import verify_retry
+
+        rows = [
+            dict(event="play.action", action="talk", request_id="a", http_status=200, submitted_tick=0),
+            dict(event="play.view", reply_to="a"),
+            dict(event="play.action", action="talk", request_id="b", http_status=409, submitted_tick=0),
+            dict(event="detail", code="TW_RETRY_DRAFT"),
+            dict(event="play.action", action="talk", request_id="c", http_status=200, submitted_tick=1),
+            dict(event="play.view", reply_to="c"),
+            dict(event="detail", code="TW_RETRY_OK"),
+        ]
+        verify_retry(rows)
+        for key in ("a", "b", None):
+            rows[5]["reply_to"] = key
+            with self.assertRaises(RuntimeError):
+                verify_retry(rows)
 
     def test_showcase_metrics_distinguish_open_waits(self):
         from play import showcase_metrics

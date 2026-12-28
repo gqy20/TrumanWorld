@@ -57,7 +57,7 @@ void ASandboxGameMode::StartPlay()
         return;
     }
     for (const TCHAR* Flag : {TEXT("TWShowcase"), TEXT("TWMenuCheck"), TEXT("TWWorkbenchCheck"),
-         TEXT("TWActionCheck"), TEXT("TWControlCheck"), TEXT("TWStoryFilm"), TEXT("TWFilm"),
+         TEXT("TWActionCheck"), TEXT("TWRetryCheck"), TEXT("TWGuideCheck"), TEXT("TWControlCheck"), TEXT("TWStoryFilm"), TEXT("TWFilm"),
          TEXT("TWRecordHUD"), TEXT("TWReplay"), TEXT("TWCapture"), TEXT("TWTour")})
         if (FParse::Param(FCommandLine::Get(), Flag))
         {
@@ -92,6 +92,15 @@ void ASandboxGameMode::StartPlay()
 #if !UE_BUILD_SHIPPING
         if (FParse::Param(FCommandLine::Get(), TEXT("TWFrameTimes")))
         {
+            const auto Started = MakeShared<double>(0.);
+            FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddWeakLambda(this, [Started] {
+                *Started = FPlatformTime::Seconds();
+            });
+            FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this, [Started] {
+                if (*Started > 0.)
+                    UE_LOG(LogTrumanWorld, Display, TEXT("TW_GC ms=%.3f"), (FPlatformTime::Seconds() - *Started) * 1000.);
+                *Started = 0.;
+            });
             // The simulation clock is fixed during archive export. Sample real engine frames.
             FCoreDelegates::OnEndFrame.AddWeakLambda(this, [Last = 0.0]() mutable {
                 const double Now = FPlatformTime::Seconds();

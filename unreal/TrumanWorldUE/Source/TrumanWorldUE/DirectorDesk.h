@@ -27,6 +27,10 @@ class UDirectorDesk : public UUserWidget
     void ApplyPlayerFrame(class ATownDirector& D, const FJsonObject& Scene);
     void PlayerStep(class ATownDirector& D);
     void ShowStep(class ATownDirector& D, double Seconds);
+    bool GuideRestored=false;
+#if !UE_BUILD_SHIPPING
+    void CheckGuide(ATownDirector& D);
+#endif
     TArray<FString> Saves;
     bool IsPlayer() const { return Role==2 || Role==4; }
     struct FChoice { FString Id, Name; };

@@ -650,7 +650,9 @@ class Live:
         self.backfill(data, scene, request_id)
         self.last_success = time.monotonic()
         if self.workbench:
-            self.workbench.observe(data, request_id)
+            outage = self.workbench.observe(data, request_id)
+            if outage and "player" in scene:
+                scene["player"]["observed_outage"] = outage
         elif self.read_history:
             self.read_history(self, data)
         duplicate = scene == self.last and not self.failures

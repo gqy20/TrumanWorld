@@ -167,7 +167,13 @@ if (Role && !FullDesk)
             TEXT("交谈"),TEXT("选择居民"),TEXT("切回导演"),TEXT("工作台")};
         const float GX=Mid-233;
         Card(GX,85,466,78);
-        Text(GX+14,91,346,28,Prompts[Guide],White,11);
+        FString Prompt=Prompts[Guide];
+        if (Guide==3)
+            if (const auto* OutagePlace=Town->PublicPlaces.Find(OutageSite))
+                Prompt=OutagePlace->Name+(GuideRestored ? TEXT("已恢复供电，换到楚门询问居民。") : TEXT("停电中，换到楚门调查。"));
+        if (Guide==5 && GuideRestored)
+            Prompt=Witness.IsEmpty() ? TEXT("靠近居民询问停电，或切换身份。") : TEXT("电力已恢复，按 T 询问身边的居民。");
+        Text(GX+14,91,346,28,Prompt,White,11);
         Text(GX+14,122,195,31,FString::Printf(TEXT("初见小镇    %02d / 08"),Guide),Mint,11);
         Button(GX+246,120,88,32,TEXT("跳过"),EAction::Menu,false,280);
         Button(GX+340,120,112,32,Guide==5 && Witness.IsEmpty() ? TEXT("换位体验") : NextLabels[Guide],EAction::Menu,true,281);
@@ -224,7 +230,9 @@ if (Role && !FullDesk)
         Box(22,397,228,33,Ink);
         if (!WatchPeer.IsEmpty()) Button(Mid-80,84,160,35,TEXT("结束跟拍"),EAction::Menu,true,265);
         Text(31,400,219,26,Belongings.IsEmpty() ? TEXT("随身物品  ·  空") : TEXT("随身  ·  ")+FString::Join(Belongings,TEXT("、")),Paper,11);
-        if (ChatInput) Text(Mid-215,H*.5f+32,430,30,TEXT("回车发送    ·    Esc 取消    ·    以“大家，”开头可群聊"),Paper,12,true);
+        if (ChatInput) Text(Mid-215,H*.5f+32,430,30,FailedPeer==Witness ?
+            TEXT("已恢复草稿    ·    回车重发    ·    Esc 取消") :
+            TEXT("回车发送    ·    Esc 取消    ·    以“大家，”开头可群聊"),Paper,12,true);
         const bool Waiting=PendingInput || WaitingTick>=0;
         if (!ChatInput && !Waiting && !Conversation && !Journal && !Reply.IsEmpty() && GetWorld()->GetTimeSeconds()-ReplyStart<11)
         {

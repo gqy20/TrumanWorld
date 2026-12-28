@@ -70,6 +70,12 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
         D.Town->SetTownHour(Hour);
     }
     const int32 Next = P.GetIntegerField(TEXT("role"));
+    if (Guide && Next==3)
+    {
+        FString Site;
+        if (P.TryGetStringField(TEXT("observed_outage"),Site) && D.Town->PublicPlaces.Contains(Site))
+            OutageSite=Site;
+    }
     const FString NextId=P.GetStringField(TEXT("id"));
     const bool Changed = Next != Role || NextId!=Controlled;
     if (Changed)
@@ -305,24 +311,143 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
     }
 }
 
+#if !UE_BUILD_SHIPPING
+void UDirectorDesk::CheckGuide(ATownDirector& D)
+{
+    const int32 Tick=D.Town->LiveTick;
+    switch (CheckStage)
+    {
+    case 0:
+        if (Guide!=1) return;
+        MenuInput(281);
+        break;
+    case 1:
+        if (Guide!=2 || SelectedId.IsEmpty()) return;
+        DemoResident=SelectedId;
+        MenuInput(281);
+        MenuInput(62);
+        break;
+    case 2:
+        if (Guide!=3 || GuideRestored || SelectedId==DemoResident || OutageSite!=DemoResident) return;
+        UE_LOG(LogTemp,Display,TEXT("TW_GUIDE_OUTAGE tick=%d"),Tick);
+        break;
+    case 3:
+        if (Guide!=3 || !GuideRestored || OutageSite!=DemoResident) return;
+        UE_LOG(LogTemp,Display,TEXT("TW_GUIDE_RESTORED tick=%d"),Tick);
+        MenuInput(281);
+        break;
+    case 4:
+        if (Guide!=5 || Witness.IsEmpty()) return;
+        MenuInput(281);
+        if (!ChatInput) return;
+        SubmitChat(FText::FromString(TEXT("刚才停电时发生了什么？")),ETextCommit::OnEnter);
+        if (WaitingTick<0) return;
+        break;
+    case 5:
+        if (Guide!=6 || Reply.IsEmpty() || Roster.IsEmpty()) return;
+        MenuInput(281);
+        if (!Picking) return;
+        MenuInput(100);
+        break;
+    case 6:
+        if (Guide!=7) return;
+        MenuInput(281);
+        break;
+    case 7:
+        if (Guide!=8) return;
+        MenuInput(281);
+        if (!FullDesk || Guide) return;
+        UE_LOG(LogTemp,Display,TEXT("TW_GUIDE_OK tick=%d"),Tick);
+        break;
+    }
+    ++CheckStage;
+}
+#endif
+
 void UDirectorDesk::PlayerStep(ATownDirector& D)
 {
     const double Now = GetWorld()->GetTimeSeconds();
     if (ShowStart<0) ShowStart=Now;
     const double Elapsed = Now-ShowStart;
     if (Showcase) ShowStep(D,Elapsed);
+#if !UE_BUILD_SHIPPING
+    if (Role==2 && CheckStage<4 && !PendingInput && WaitingTick<0 && !Switching &&
+        D.LiveStatus==TEXT("RUNNING") && !D.Town->bLiveStale && !Witness.IsEmpty() &&
+        FParse::Param(FCommandLine::Get(),TEXT("TWRetryCheck")))
+    {
+        const FString Followup=TEXT("你平时喜欢喝什么？");
+        if (CheckStage==0 && Neighbors.Num()>=2)
+        {
+            DemoResident=Witness;
+            MenuInput(250);
+            if (WaitingTick>=0) ++CheckStage;
+        }
+        else if (CheckStage==1 && Witness==DemoResident && Speaker==Witness && !Reply.IsEmpty())
+        {
+            ShowTick=D.Town->LiveTick;
+            Say(Followup);
+            if (WaitingTick>=0) ++CheckStage;
+        }
+        else if (CheckStage==2 && FailedPeer==DemoResident && FailedWords==Followup &&
+                 Reply.IsEmpty() && Bubble.IsEmpty() && Neighbors.Num()>=2)
+        {
+            ChoosePerson(DemoResident);
+            if (Witness!=DemoResident) return;
+            MenuInput(79);
+            MenuInput(75);
+            const bool Private=ChatInput && ChatInput->GetText().IsEmpty() && Witness!=DemoResident;
+            CloseChat();
+            ChoosePerson(DemoResident);
+            MenuInput(75);
+            if (!Private || !ChatInput || ChatInput->GetText().ToString()!=Followup)
+            {
+                UE_LOG(LogTemp,Error,TEXT("TW_RETRY_FAILED reason=draft"));
+                return;
+            }
+            UE_LOG(LogTemp,Display,TEXT("TW_RETRY_DRAFT tick=%d"),D.Town->LiveTick);
+            const FText Draft=ChatInput->GetText();
+            SubmitChat(Draft,ETextCommit::OnEnter);
+            if (WaitingTick>=0) ++CheckStage;
+        }
+        else if (CheckStage==3 && Speaker==DemoResident && FailedPeer.IsEmpty() &&
+                 FailedWords.IsEmpty() && Question==Followup && !Reply.IsEmpty() &&
+                 D.Town->LiveTick>ShowTick)
+        {
+            UE_LOG(LogTemp,Display,TEXT("TW_RETRY_OK tick=%d"),D.Town->LiveTick);
+            ++CheckStage;
+        }
+    }
+#endif
     if (Guide && !Switching)
     {
         if (Role==1) Guide=1;
         else if (Role==3)
         {
-            const auto* Place=D.Town->PublicPlaces.Find(OutageSite);
             if (Guide>=7) Guide=8;
-            else Guide=(Guide==3 || (Place && Place->bPowerOutage)) ? 3 : 2;
+            else
+            {
+                const auto* Outage=D.Town->PublicPlaces.Find(OutageSite);
+                Guide=Outage ? 3 : 2;
+                GuideRestored=Outage && !Outage->bPowerOutage;
+            }
         }
         else if (Role==4) Guide=7;
-        else if (Role==2) Guide=Exchanges.Num() ? 6 : ClueCount ? 5 : 4;
+        else if (Role==2)
+        {
+            if (HomeSite==OutageSite)
+                if (const auto* Site=D.Town->PublicPlaces.Find(HomeSite))
+                    GuideRestored=!Site->bPowerOutage;
+            const bool Answered=Exchanges.ContainsByPredicate([](const FExchange& Turn) {
+                return !Turn.Words.IsEmpty() && !Turn.Answer.IsEmpty();
+            });
+            Guide=Answered ? 6 : (ClueCount || GuideRestored || HomeSite!=OutageSite) ? 5 : 4;
+        }
     }
+#if !UE_BUILD_SHIPPING
+    if (Guide && !Switching && !PendingInput && WaitingTick<0 && D.LiveStatus==TEXT("RUNNING") &&
+        !D.Town->bLiveStale && FParse::Param(FCommandLine::Get(),TEXT("TWGuideCheck")))
+        CheckGuide(D);
+#endif
     if (ReplayLines.Num() && (Panel!=EAction::Timeline || Now-ReplayStart>=ReplayLines.Num()*2.5)) ReplayLines.Reset();
     if (!IsPlayer() || !D.CastList.IsValidIndex(D.Selected)) return;
     if (!WatchPeer.IsEmpty())

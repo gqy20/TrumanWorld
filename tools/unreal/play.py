@@ -392,12 +392,14 @@ class PlayerBridge(Live):
             if not path.is_file():
                 continue
             read = path.with_suffix(".read")
+            claimed = False
             try:
                 try:
                     path.replace(read)
-                except PermissionError:
-                    # UE may still hold the handle during an atomic rename on Windows.
+                except (FileNotFoundError, PermissionError):
+                    # UE may be replacing the file or still hold its handle on Windows.
                     continue
+                claimed = True
                 line = read.read_text(encoding="utf8").strip()
                 if name == "pause":
                     if line not in ("pause", "resume") or not self.clock:
@@ -439,7 +441,8 @@ class PlayerBridge(Live):
                 )
                 self.receipt("操作未生效，请检查当前状态")
             finally:
-                read.unlink(missing_ok=True)
+                if claimed:
+                    read.unlink(missing_ok=True)
 
     @staticmethod
     def action_feedback(response, payload):
@@ -643,6 +646,48 @@ def showcase_metrics(records):
     )
 
 
+def verify_guide(records):
+    switches = [r["role"] for r in records if r["event"] == "play.switch"]
+    if switches != ["director", "truman", "resident", "director"]:
+        raise RuntimeError(f"Guide identity sequence incomplete: {switches}")
+    steps = [r for r in records if (r.get("code") or "").startswith("TW_GUIDE_")]
+    if ([r["code"] for r in steps] != ["TW_GUIDE_OUTAGE", "TW_GUIDE_RESTORED", "TW_GUIDE_OK"]
+            or steps[0]["tick"] >= steps[1]["tick"]):
+        raise RuntimeError("Missing outage, recovery or workbench confirmation")
+    receipts = {r["request_id"]: r["location_id"] for r in records
+                if r["event"] == "director.receipt" and r.get("event_type") == "power_outage"
+                and r.get("status") == "accepted"}
+    frames = {r["frame_id"] for r in records if r["event"] == "director.observed"
+              and r.get("event_type") == "power_outage" and r.get("location_id")
+              and receipts.get(r["request_id"]) == r["location_id"]}
+    if not any(r["event"] == "live.acknowledged" and r.get("request_id") in frames for r in records):
+        raise RuntimeError("Missing client acknowledgement for the selected place")
+    talks = set()
+    for row in records[records.index(steps[1]) + 1:]:
+        if row["event"] == "play.switch" and row["role"] == "resident":
+            break
+        if row.get("role") != "truman":
+            continue
+        if row["event"] == "play.action" and row.get("action") == "talk" and row.get("http_status") == 200:
+            talks.add(row["request_id"])
+        elif row["event"] == "play.view" and row.get("reply_to") in talks:
+            return
+    raise RuntimeError("Missing post-recovery reply")
+
+
+def verify_retry(records):
+    talks = [r for r in records if r["event"] == "play.action" and r.get("action") == "talk"]
+    if [r["http_status"] for r in talks] != [200, 409, 200]:
+        raise RuntimeError("Expected an accepted conversation, stale rejection and manual retry")
+    ids = [r["request_id"] for r in talks]
+    replies = [r["reply_to"] for r in records if r["event"] == "play.view" and r.get("reply_to")]
+    markers = [r.get("code") for r in records if r.get("code") in ("TW_RETRY_DRAFT", "TW_RETRY_OK")]
+    if (len(set(ids)) != 3 or replies != [ids[0], ids[2]]
+            or markers != ["TW_RETRY_DRAFT", "TW_RETRY_OK"]
+            or talks[1]["submitted_tick"] >= talks[2]["submitted_tick"]):
+        raise RuntimeError("Missing peer-private draft or fresh retry reply")
+
+
 def verify_showcase(records):
     talks = set()
     for row in records:
@@ -742,6 +787,10 @@ def stage(name, **opts):
             ue.engine_root() / "Engine",
             opts=SimpleNamespace(studio_cast=True, film=False, **opts),
         )
+        if opts.get("benchmark") and os.getenv("INSIGHTS") == "1":
+            trace = ue.RUN / "town.utrace"
+            if not trace.is_file() or not trace.stat().st_size:
+                raise RuntimeError(f"Missing Unreal Insights trace: {trace}")
         if opts.get("showcase") and not opts.get("benchmark"):
             movie = ue.RUN / "HUD.mp4"
             if not movie.is_file() or not movie.stat().st_size:
@@ -798,7 +847,7 @@ def menu_choice(folder, saves, showcase=False):
         return choice(action, saves)
 
 
-def game(api, password, check=False, showcase=False, initial=None, check_seconds=38, benchmark=False):
+def game(api, password, check=False, showcase=False, initial=None, check_seconds=38, benchmark=False, retry_check=False):
     admin = {"X-Demo-Admin-Password": password}
     with httpx.Client(
         base_url=api + "/runs/", headers=admin, trust_env=False, timeout=60
@@ -909,6 +958,8 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         duration=check_seconds if check else 0,
                         showcase=showcase,
                         benchmark=benchmark,
+                        retry_check=retry_check,
+                        guide_check=check and guide,
                     )
                     if check or showcase:
                         records = [
@@ -917,6 +968,12 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                             .read_text(encoding="utf8")
                             .splitlines()
                         ]
+                        if check and guide:
+                            verify_guide(records)
+                            print("Guide verified: outage -> recovery -> reply -> workbench", flush=True)
+                        if retry_check:
+                            verify_retry(records)
+                            print("Retry verified: 200 -> 409 -> 200", flush=True)
                         if showcase:
                             metrics = showcase_metrics(records)
                             if benchmark:
@@ -954,7 +1011,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", choices=("menu", "live", "showcase", "benchmark"))
+    parser.add_argument("--check", choices=("menu", "live", "showcase", "benchmark", "retry", "guide"))
     parser.add_argument("--population", choices=(6, 12, 30), type=int)
     parser.add_argument("--role", choices=ROLES.values())
     args = parser.parse_args()
@@ -974,10 +1031,12 @@ if __name__ == "__main__":
                     0,
                     play=partial(
                         game,
-                        check=args.check == "live",
+                        check=args.check in ("live", "retry", "guide"),
+                        retry_check=args.check == "retry",
+                        check_seconds={"guide": 80, "retry": 55}.get(args.check, 38),
                         showcase=args.check in ("showcase", "benchmark"),
                         benchmark=args.check == "benchmark",
-                        initial=(None, 30, 3) if args.check == "benchmark" else None,
+                        initial={"benchmark": (None, 30, 3), "guide": "guide"}.get(args.check),
                     ),
                 )
             )

@@ -31,6 +31,8 @@ class MakeTests(unittest.TestCase):
             "ue-build",
             "ue-showcase",
             "ue-benchmark",
+            "ue-test-retry",
+            "ue-test-guide",
             "ue-playtest",
             "ue-playtest-suite",
             "ue-playtest-step",
