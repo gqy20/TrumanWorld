@@ -32,6 +32,19 @@ ue-snapshot: ## Studio 场景截图，VIEW=Island
 ue-logs: ## 查询最近一次或指定 RUN_ID 的日志
 	$(UET) logs $(if $(RUN_ID),--run-id "$(RUN_ID)")
 
+AI_MODE ?= offline
+AI_TRIAL ?= first
+AI_STEPS ?= 24
+.PHONY: town-trial ue-ai-play ue-ai-check
+town-trial: ## 30 人定步实验，默认离线，AI_MODE=hybrid/full 调用付费模型
+	uv run --directory backend --frozen python -m scripts.town_trial --mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --steps "$(AI_STEPS)"
+
+ue-ai-play: ue-build ## 30 人独立实验存档，AI_MODE=hybrid/full 时对话和决策付费
+	$(PLAY) --ai-mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --population 30 --role truman
+
+ue-ai-check: ue-build ## 离屏跑导演引导与对话，AI_MODE=hybrid/full 付费
+	$(PLAY) --ai-mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --check guide
+
 ue-play: ## 本地存档，选填 POPULATION=30 ROLE=director
 	$(PLAY) $(if $(POPULATION),--population "$(POPULATION)") $(if $(ROLE),--role "$(ROLE)")
 

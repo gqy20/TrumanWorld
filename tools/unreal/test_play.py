@@ -84,7 +84,7 @@ class PlayLiveTest(test_live.LiveFixture):
             self.assertIsNone(bridge.workbench.observe(world, "expired"))
 
     def test_reply_needs_new_tick_peer_and_words(self):
-        bridge = Mock(talk=("key", 5, "a", "hello"))
+        bridge = Mock(model_check=False, talk=("key", 5, "a", "hello"))
         row = dict(tick=6, agent_id="a", text="hello", reply="yes")
         for mismatch in (dict(tick=5), dict(agent_id="b"), dict(text="")):
             self.assertIsNone(PlayerBridge.matched_reply(bridge, {"history": [row | mismatch]}))
@@ -239,6 +239,9 @@ class PlayTest(unittest.TestCase):
             dict(event="detail", code="TW_GUIDE_OK", tick=6),
         ]
         verify_guide(rows)
+        with self.assertRaisesRegex(RuntimeError, "model reply proof"):
+            verify_guide(rows + [dict(event="play.model_reply", request_id="a")], True)
+        verify_guide(rows[:8] + [dict(event="play.model_reply", request_id="b")] + rows[8:], True)
         with self.assertRaisesRegex(RuntimeError, "post-recovery"):
             verify_guide(rows[:5] + rows[7:9] + rows[5:7] + rows[9:])
         for i, change in [(2, dict(location_id="cafe")), (5, dict(tick=1)), (8, dict(reply_to="old"))]:

@@ -33,6 +33,9 @@ class MakeTests(unittest.TestCase):
             "ue-benchmark",
             "ue-test-retry",
             "ue-test-guide",
+            "town-trial",
+            "ue-ai-play",
+            "ue-ai-check",
             "ue-device-check",
             "release-device",
             "ue-playtest",
@@ -54,6 +57,12 @@ class MakeTests(unittest.TestCase):
             "frontend build",
         ):
             self.assertIn(cmd, plan.stdout)
+
+    def test_town_trials_default_to_offline(self):
+        plan = self.run_make("-n", "town-trial", "ue-ai-play", "ue-ai-check")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertIn('--mode "offline"', plan.stdout)
+        self.assertEqual(plan.stdout.count('--ai-mode "offline"'), 2)
 
     def test_guarded_clean(self):
         # Dry runs still expand Make's required argument checks.

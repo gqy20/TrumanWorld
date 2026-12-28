@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import socket
+from contextlib import AsyncExitStack
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,7 +43,7 @@ def verify_reconnect(trace):
 
 async def run(
     folder, duration, check_reconnect=False, backend_root=ROOT / "backend", check_workbench=False,
-    society=None, record=None, play=None,
+    society=None, record=None, play=None, ai_mode="offline", trial=None,
 ):
     backend_root = backend_root.resolve()
     if not (backend_root / "app/main.py").is_file():
@@ -77,6 +78,12 @@ async def run(
             TRUMANWORLD_PLAY_SESSIONS_ENABLED="true",
             TRUMANWORLD_DEMO_ADMIN_PASSWORD=password,
         )
+    if trial is not None:
+        os.environ.update(
+            TRUMANWORLD_DAY_BOUNDARY_PLANNER_ENABLED="true",
+            TRUMANWORLD_DAY_BOUNDARY_PLANNER_FIRST_TICK_ENABLED="true",
+            TRUMANWORLD_WORLD_SEED="42",
+        )
     from app.infra.db import async_engine
     from app.main import app
     if Path(sys.modules["app.main"].__file__).resolve() != backend_root / "app/main.py":
@@ -101,7 +108,12 @@ async def run(
     url = async_engine.url
     if url.drivername != "sqlite+aiosqlite" or Path(url.database).resolve() != database:
         raise RuntimeError("Expected an isolated SQLite database")
-    with socket.socket() as sock:
+    async with AsyncExitStack() as stack:
+        sock = stack.enter_context(socket.socket())
+        if ai_mode != "offline":
+            from scripts.town_ai import session
+
+            await stack.enter_async_context(session(ai_mode, trial))
         sock.bind(("127.0.0.1", 0))
         api = f"http://127.0.0.1:{sock.getsockname()[1]}/api"
         server = uvicorn.Server(

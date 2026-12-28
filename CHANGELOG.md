@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 源码版可在隔离存档中用真实模型试玩，支持核心居民计划、行动选择和自由对话。新增[定步对照、预算账本和 UE 离屏回复校验](docs/engineering/UNREAL_AUTOMATION.md#居民-ai-实验)。默认离线，Windows 发行包不变。
+
 ### Windows 试玩与人物交互 · 0.1.0-alpha.3 本地构建
 
 - 显示设置支持 2560 × 1440。Shipping 可用 `Runtime/DeviceCheck.cmd` 核验实际显卡、分辨率和帧耗时。

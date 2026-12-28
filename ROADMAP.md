@@ -4,6 +4,10 @@
 
 **本地验收**　30 人离屏试玩、交谈冲突和导演引导已跑通。[验收数据](docs/engineering/INTEGRATION_TESTING.md#alpha3-开发版复测)区分动态试玩和独立包固定镜头。同机双显卡已测，第二台电脑待测。
 
+## 居民 AI 实验
+
+源码版已接入[真实模型试玩](docs/engineering/UNREAL_AUTOMATION.md#居民-ai-实验)，发行包仍离线。[两小时对照](docs/engineering/INTEGRATION_TESTING.md#居民-ai-两小时对照)中，排班修复后工作事件从 40 次回升到 60 次，离线组 61 次。下一步用多个种子跑完整模拟日，比较到岗、经营和对话内容。跨日计划和反思通过后再做五日对照。
+
 ## 近期优先级
 
 | 顺序 | 问题 | 建议负责人 | 通过条件 |

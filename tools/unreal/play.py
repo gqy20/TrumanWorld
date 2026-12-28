@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import os
+import sys
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -244,9 +245,11 @@ class PlayerBridge(Live):
         clock=None,
         guide=False,
         remember=None,
+        model_check=False,
     ):
         super().__init__(*args)
         self.remember = remember
+        self.model_check = model_check
         if guide:
             (self.folder / "guide.txt").touch()
         self.clock = clock
@@ -283,11 +286,17 @@ class PlayerBridge(Live):
         if not self.talk:
             return None
         key, tick, peer, words = self.talk
-        if any(
-            row["tick"] > tick and row["agent_id"] == peer
-            and row["text"] == words and row["reply"]
-            for row in frame["history"]
-        ):
+        for row in frame["history"]:
+            if not (row["tick"] > tick and row["agent_id"] == peer
+                    and row["text"] == words and row["reply"]):
+                continue
+            if self.model_check:
+                from app.cognition import town_ai
+
+                brain = town_ai.get()
+                if brain is None or brain.last_dialogue != (words, row["reply"]):
+                    raise RuntimeError("Player reply did not match model output")
+                self.event("play.model_reply", request_id=key, tick=row["tick"])
             self.talk = None
             return key
         return None
@@ -646,7 +655,7 @@ def showcase_metrics(records):
     )
 
 
-def verify_guide(records):
+def verify_guide(records, model_check=False):
     switches = [r["role"] for r in records if r["event"] == "play.switch"]
     if switches != ["director", "truman", "resident", "director"]:
         raise RuntimeError(f"Guide identity sequence incomplete: {switches}")
@@ -671,6 +680,9 @@ def verify_guide(records):
         if row["event"] == "play.action" and row.get("action") == "talk" and row.get("http_status") == 200:
             talks.add(row["request_id"])
         elif row["event"] == "play.view" and row.get("reply_to") in talks:
+            if model_check and not any(r["event"] == "play.model_reply"
+                                       and r.get("request_id") == row["reply_to"] for r in records):
+                raise RuntimeError("Missing model reply proof")
             return
     raise RuntimeError("Missing post-recovery reply")
 
@@ -847,7 +859,7 @@ def menu_choice(folder, saves, showcase=False):
         return choice(action, saves)
 
 
-def game(api, password, check=False, showcase=False, initial=None, check_seconds=38, benchmark=False, retry_check=False):
+def game(api, password, check=False, showcase=False, initial=None, check_seconds=38, benchmark=False, retry_check=False, save_dir=None, model_check=False):
     admin = {"X-Demo-Admin-Password": password}
     with httpx.Client(
         base_url=api + "/runs/", headers=admin, trust_env=False, timeout=60
@@ -871,9 +883,9 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
             guide = selected == "guide"
             who = None
             preview = os.environ.get("TW_PREVIEW")
-            resume = Path(os.getenv("TW_PLAYTEST_DIR") or ue.OUT.parent) / "last-world.json"
+            resume = Path(save_dir or os.getenv("TW_PLAYTEST_DIR") or ue.OUT.parent) / "last-world.json"
             if guide:
-                run, size, role = None, 12, 1
+                run, size, role = None, 30 if save_dir else 12, 1
             elif selected == "resume":
                 if not saves:
                     continue
@@ -934,7 +946,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
             with httpx.Client(
                 base_url=f"{api}/runs/{run}/play/",
                 trust_env=False,
-                timeout=15,
+                timeout=60 if save_dir else 15,
                 headers={"Authorization": "Bearer " + grant["token"]},
             ) as client:
                 try:
@@ -943,6 +955,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         client=client,
                         role=identity,
                         guide=guide,
+                        model_check=model_check,
                         remember=remember,
                         admin=admin,
                         clock=lambda op: lease_request(host.post, f"{run}/{op}"),
@@ -960,6 +973,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                         benchmark=benchmark,
                         retry_check=retry_check,
                         guide_check=check and guide,
+                        model_check=model_check,
                     )
                     if check or showcase:
                         records = [
@@ -969,7 +983,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                             .splitlines()
                         ]
                         if check and guide:
-                            verify_guide(records)
+                            verify_guide(records, model_check)
                             print("Guide verified: outage -> recovery -> reply -> workbench", flush=True)
                         if retry_check:
                             verify_retry(records)
@@ -1012,9 +1026,20 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", choices=("menu", "live", "showcase", "benchmark", "retry", "guide"))
+    parser.add_argument("--ai-mode", choices=("offline", "hybrid", "full"), default="offline")
+    parser.add_argument("--trial")
     parser.add_argument("--population", choices=(6, 12, 30), type=int)
     parser.add_argument("--role", choices=ROLES.values())
     args = parser.parse_args()
+    trial = None
+    if args.trial or args.ai_mode != "offline":
+        if not args.trial or args.check not in (None, "guide"):
+            parser.error("AI sessions require --trial and support play or --check guide")
+        sys.path.insert(0, str(live_demo.ROOT / "backend"))
+        from scripts.town_trial import trial_dir
+
+        trial = trial_dir(live_demo.ROOT, args.trial)
+        print(f"Town experiment: {args.ai_mode} {trial}", flush=True)
     if args.check and (args.population or args.role):
         parser.error("Cannot override test scenario")
     if args.check == "showcase":
@@ -1029,11 +1054,14 @@ if __name__ == "__main__":
                 live_demo.run(
                     Path(folder),
                     0,
+                    ai_mode=args.ai_mode, trial=trial,
                     play=partial(
                         game,
                         check=args.check in ("live", "retry", "guide"),
                         retry_check=args.check == "retry",
-                        check_seconds={"guide": 80, "retry": 55}.get(args.check, 38),
+                        save_dir=Path(folder) if trial else None,
+                        model_check=args.ai_mode != "offline",
+                        check_seconds=135 if args.ai_mode != "offline" else {"guide": 80, "retry": 55}.get(args.check, 38),
                         showcase=args.check in ("showcase", "benchmark"),
                         benchmark=args.check == "benchmark",
                         initial={"benchmark": (None, 30, 3), "guide": "guide"}.get(args.check),
@@ -1041,10 +1069,11 @@ if __name__ == "__main__":
                 )
             )
     else:
-        folder = ue.ROOT / "Saved/LocalWorlds"
+        folder = trial / args.ai_mode if trial else ue.ROOT / "Saved/LocalWorlds"
         folder.mkdir(parents=True, exist_ok=True)
         initial = None
         if args.role or args.population:
             role = next((k for k, v in ROLES.items() if v == args.role), 1)
             initial = (None, args.population or 30, role)
-        asyncio.run(live_demo.run(folder, 0, play=partial(game, initial=initial)))
+        asyncio.run(live_demo.run(folder, 0, play=partial(game, initial=initial, save_dir=folder if trial else None),
+                                  ai_mode=args.ai_mode, trial=trial))

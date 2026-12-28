@@ -18,6 +18,22 @@ make ue-check
 
 日常增量编译用 `make ue-build`，游戏验收用 `make ue-showcase`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
 
+## 居民 AI 实验
+
+默认 `offline`。下面第一条不联网，后三条会调用付费模型。根目录本机 `.env` 需配置 `TRUMANWORLD_LLM_API_KEY`、`TRUMANWORLD_LLM_BASE_URL=https://api.commandcode.ai/provider` 和 `TRUMANWORLD_LLM_MODEL=deepseek/deepseek-v4.1-flash`。自由对话会发送玩家输入和近期话题，请只使用虚构内容。
+
+```powershell
+make town-trial AI_TRIAL=example
+make town-trial AI_TRIAL=example AI_MODE=hybrid
+make ue-ai-check AI_TRIAL=example AI_MODE=hybrid
+make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
+```
+
+- 6 名核心居民参与计划和决策，24 名普通居民执行日程。`hybrid` 在周期或社交机会触发咨询，同一居民行动决策至少相隔 6 步。`full` 去掉该频率限制。行走、履行指令、结算仍由本地处理。
+- `town-trial` 额外咨询经营与投票选项。种子 42，每步 5 分钟，`AI_STEPS` 可选 1、24、288、1440，默认 24。查看 `build/town-ai/<实验名>/isolated/<模式>-<步数>.json`。同名同模式同步数拒绝覆盖。
+- `ue-ai-play` 从楚门视角开始，存档按实验名和模式隔离。`ue-ai-check` 使用临时世界，付费模式在恢复供电后发出饮品问题，核对模型原文与返回给玩家的回复，事件 `play.model_reply` 仅记录请求标识与步数。事件追问和行动承诺走本地规则。
+- 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
+
 ## 人物生成前置条件
 
 安装 uv、同步 backend 项目环境及 Blender 5.2。CLI 优先使用 `BLENDER` 指定的完整 exe 路径，其次查找 `.tools/blender/blender.exe` 和用户目录 `.local/bin/blender-5.2*/blender.exe`。`characters` 只写入 Saved/Automation/characters 和生成资产目录，不改动旧 Godot 模型或 LFS 指针。首次创建沙盒先执行 check。

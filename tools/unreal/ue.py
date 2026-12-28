@@ -760,6 +760,8 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
             if opts.duration:
                 if getattr(opts, "guide_check", False):
                     args.append("-TWGuideCheck")
+                    if getattr(opts, "model_check", False):
+                        args.append("-TWModelDialogue")
                 else:
                     args.append("-TWRetryCheck" if getattr(opts, "retry_check", False) else "-TWActionCheck")
         bridge.connect()

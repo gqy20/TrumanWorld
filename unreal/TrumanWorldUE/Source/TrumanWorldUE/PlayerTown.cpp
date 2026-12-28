@@ -340,7 +340,8 @@ void UDirectorDesk::CheckGuide(ATownDirector& D)
         if (Guide!=5 || Witness.IsEmpty()) return;
         MenuInput(281);
         if (!ChatInput) return;
-        SubmitChat(FText::FromString(TEXT("刚才停电时发生了什么？")),ETextCommit::OnEnter);
+        SubmitChat(FText::FromString(FParse::Param(FCommandLine::Get(), TEXT("TWModelDialogue"))
+            ? TEXT("你喜欢喝什么饮料？") : TEXT("刚才停电时发生了什么？")), ETextCommit::OnEnter);
         if (WaitingTick<0) return;
         break;
     case 5:

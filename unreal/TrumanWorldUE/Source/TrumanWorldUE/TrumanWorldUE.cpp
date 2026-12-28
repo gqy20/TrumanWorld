@@ -70,7 +70,7 @@ void ASandboxGameMode::StartPlay()
         return;
     }
     for (const TCHAR* Flag : {TEXT("TWShowcase"), TEXT("TWMenuCheck"), TEXT("TWWorkbenchCheck"),
-         TEXT("TWActionCheck"), TEXT("TWRetryCheck"), TEXT("TWGuideCheck"), TEXT("TWControlCheck"), TEXT("TWStoryFilm"), TEXT("TWFilm"),
+         TEXT("TWActionCheck"), TEXT("TWRetryCheck"), TEXT("TWGuideCheck"), TEXT("TWModelDialogue"), TEXT("TWControlCheck"), TEXT("TWStoryFilm"), TEXT("TWFilm"),
          TEXT("TWRecordHUD"), TEXT("TWReplay"), TEXT("TWCapture"), TEXT("TWTour")})
         if (FParse::Param(FCommandLine::Get(), Flag))
         {
