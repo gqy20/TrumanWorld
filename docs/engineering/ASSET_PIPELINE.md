@@ -1,5 +1,7 @@
 # Blender 与 MMX 资产管线
 
+UE 小镇的建筑、道具和角色导入见[UE 资产重建](../operations/UE_ASSETS.md)。
+
 BPY 的代码风格、上下文边界、静态 GLB 导出契约和验证清单见
 [BPY_AUTHORING_GUIDE.md](BPY_AUTHORING_GUIDE.md)。
 

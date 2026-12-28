@@ -1,6 +1,6 @@
 # 自主社会演化
 
-R0 研究与产品设计 · [首个实验与工程拆分](../engineering/SOCIAL_EVOLUTION_PILOT.md) · [开发顺序](../engineering/roadmap.md)
+R0 研究与产品设计 · [首个实验与工程拆分](../engineering/SOCIAL_EVOLUTION_PILOT.md) · [开发顺序](../../ROADMAP.md)
 
 **目标**　给居民有限资源、局部信息和可组合的行动，观察他们能否共同创造、维持、修改或放弃一种生活方式。允许协调失败、资源耗尽和制度消亡。现有现代小镇保留为 Demo 和回归场景。
 

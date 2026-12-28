@@ -20,14 +20,18 @@ lint: backend-lint backend-typecheck frontend-lint ## 前后端静态检查
 
 quality: backend-lock-check backend-lint backend-format-check backend-typecheck frontend-eslint frontend-typecheck ## 锁文件、格式、类型和静态检查
 
-ENGINEERING_FILES := scripts/project.py scripts/test_cluster.py scripts/test_project.py scripts/dev_services.py scripts/database_tasks.py tools/unreal/hud_video.py tools/unreal/test_hud_video.py tools/unreal/play.py
+.PHONY: docs-check
+docs-check: ## 检查本地文档链接、标题锚点和首页可达性
+	$(PY) scripts/check_docs.py
 
-engineering-test: ## 工程命令回归
+ENGINEERING_FILES := scripts/check_docs.py scripts/test_docs.py scripts/project.py scripts/test_cluster.py scripts/test_project.py scripts/dev_services.py scripts/database_tasks.py tools/unreal/hud_video.py tools/unreal/test_hud_video.py tools/unreal/play.py
+
+engineering-test: docs-check ## 工程命令回归
 	uv run --project $(BACKEND_DIR) --frozen ruff check $(ENGINEERING_FILES)
 	$(PY) -m unittest discover -s scripts -p "test_*.py"
 
 test: backend-test frontend-test engineering-test ue-tools-test ## 无数据库快速测试
 
-ci: quality backend-test-ci backend-migration-check backend-integration-test frontend-test frontend-build engineering-test ue-tools-test ## 完整 CI，需独立测试数据库
+ci: docs-check quality backend-test-ci backend-migration-check backend-integration-test frontend-test frontend-build engineering-test ue-tools-test ## 完整 CI，需独立测试数据库
 
 acceptance: doctor ci ue-test ue-showcase ## 本机综合验收，含 UE 实机录像

@@ -1,6 +1,6 @@
 # Godot 2D 世界页提案（2026-03-11）
 
-历史方案只替换地图渲染。React + SWR 管理快照、时间线与详情，Godot 从宿主接收数据。后续实验见 [Godot 3D](../engineering/GODOT_WORLD_IMPLEMENTATION.md)，Web 舞台见 [3D Stage V2](FEATURE_3D_STAGE_V2.md)。
+历史方案只替换地图渲染。React + SWR 管理快照、时间线与详情，Godot 从宿主接收数据。后续实验见 [Godot 3D](GODOT_WORLD_IMPLEMENTATION.md)，Web 舞台见 [3D Stage V2](../product/FEATURE_3D_STAGE_V2.md)。
 
 ## 推荐的页面结构
 

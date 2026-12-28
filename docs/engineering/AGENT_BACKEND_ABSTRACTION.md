@@ -14,4 +14,4 @@ RuntimeContext.for_backend 只传递 Run、Tick、个人记忆、工具授权开
 - Claude SDK 使用同一授权目录生成 MCP 工具。需要个人工具时绑定当前记忆快照，规划和反思独立调用。
 - heuristic 执行确定性决策，规划与反思返回空值。
 
-动作必须经过世界裁决。反思提议必须通过来源和状态校验。新增后端时在[注册表](../../backend/app/cognition/registry.py) 接入，复用[离线决策测试](../../backend/tests/evaluation/test_agent_world_baseline.py)核对最终请求和实际动作。配置见[配置说明](CONFIGURATION.md)，持久化边界见[当前架构](CURRENT_ARCHITECTURE.md)。
+动作必须经过世界裁决。反思提议必须通过来源和状态校验。新增后端时在[注册表](../../backend/app/cognition/registry.py) 接入，复用[离线决策测试](../../backend/tests/evaluation/test_agent_world_baseline.py)核对最终请求和实际动作。配置见[配置说明](CONFIGURATION.md)，持久化边界见[当前架构](../ARCHITECTURE.md)。

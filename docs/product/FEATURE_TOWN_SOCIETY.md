@@ -46,4 +46,4 @@
 
 首轮用小镇实际状态驱动启发式居民。固定输入仅验证分支和故障，单列自主运行结果。导演可核对公开事实，不能代替居民投票。正式自治、土地改建与宏观政策留给后续专题。
 
-[路线图](../engineering/roadmap.md) · [接口](../engineering/INTEGRATION_BACKLOG.md#int-016-小镇社会) · [验收记录](../engineering/INTEGRATION_TESTING.md)
+[路线图](../../ROADMAP.md) · [接口](../engineering/INTEGRATION_BACKLOG.md#int-016-小镇社会) · [验收记录](../engineering/INTEGRATION_TESTING.md)

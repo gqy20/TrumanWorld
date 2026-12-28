@@ -76,7 +76,7 @@ WorldSnapshot
 ```
 
 Godot 保留为未来独立沉浸式客户端的研究路线，详见
-[Godot 3D Client Spike](../engineering/GODOT_3D_CLIENT_SPIKE.md)。它不应阻塞网页 Golden Slice。
+[Godot 3D Client Spike](../archive/GODOT_3D_CLIENT_SPIKE.md)。它不应阻塞网页 Golden Slice。
 
 ## 验收标准
 

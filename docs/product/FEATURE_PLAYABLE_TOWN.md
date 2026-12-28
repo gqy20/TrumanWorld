@@ -8,7 +8,7 @@
 2. **过一天**。个人面板展示余额、需求、职业和日程。向在场居民输入中文，对方按可见事实、记忆与关系回应。提供等待和回复反馈，离线流程不产生付费请求。消费使用既有经济规则，账目和需求以推进结果为准。
 3. **调查与交付**。笔记保留来源和时间，区分亲历与转述。允许追问、分享或保留线索，居民可拒答。比较停电、恢复和跨日后的信息，避免预设幕后原因。验证保存返回、读档、暂停与恢复，以及 Win64 客户端独立运行。
 
-[操作](../operations/TOWN_DEMO.md#本地多身份游戏) · [INT-019 接口](../engineering/INTEGRATION_BACKLOG.md#int-019-居民生活与空间交互) · [实机记录](../engineering/INTEGRATION_TESTING.md#可玩小镇-int-019)
+[操作](../PLAY.md#身份与按键) · [INT-019 接口](../engineering/INTEGRATION_BACKLOG.md#int-019-居民生活与空间交互) · [实机记录](../engineering/INTEGRATION_TESTING.md#可玩小镇-int-019)
 
 ## P3 · 从交谈到行动
 
@@ -18,7 +18,7 @@
 
 约见目前限定次日 15 点的咖啡馆。接管人物要亲自赴约，交还后由居民按约行动。导演回看的是最近 12 条公开事件摘要，世界时间照常推进，暂停时保持暂停。
 
-[交谈和设施操作](../operations/TOWN_DEMO.md#与居民交谈) · [INT-020 接口](../engineering/INTEGRATION_BACKLOG.md#int-020-交互与世界行动)
+[交谈和设施操作](../PLAY.md#与居民交谈) · [INT-020 接口](../engineering/INTEGRATION_BACKLOG.md#int-020-交互与世界行动)
 
 ## R1–R5 首次体验
 
@@ -28,4 +28,4 @@
 
 菜单与本地服务并行启动。玩家可以提前选世界，进入时只使用校验通过的存档。交谈时区分消息送达和居民答复，等待期间显示耗时，失去交谈对象后停止输入。近景保持对话双方的相对位置，遮挡时优先保证人物可见。
 
-[发行操作](../operations/UE_OFFLINE_GAME.md) · [验收范围](../engineering/roadmap.md)
+[发行操作](../PLAY.md) · [验收范围](../../ROADMAP.md)

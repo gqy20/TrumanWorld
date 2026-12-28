@@ -2,14 +2,7 @@
 
 ## 1. 规则执行
 
-- scenario bundle 已支持 `rules.yml`、`policies/default.yml`、`constitution.md`
-- runtime 已有统一 `WorldDesignRuntimePackage`
-- rule engine 已支持基于 facts 的最小规则裁决
-- sim 已在动作执行前做规则评估与最小治理执行
-- timeline / event payload 已暴露 `rule_evaluation / governance_execution`
-- 最小治理后果已可写入 agent 运行时状态
-- relationship 后果已开始读取治理执行与治理状态
-- agent context 已注入轻量 `world_rules_summary`
+[从场景装配到治理执行](world_design/README.md)列出每一步的输入、代码入口和记录字段。排查一次行动时，先从时间线读取 `rule_evaluation` 和 `governance_execution`，再对照治理后果与关系变化。居民上下文只接收 `world_rules_summary` 摘要。
 
 ## 2. 动态规则与经济后果
 

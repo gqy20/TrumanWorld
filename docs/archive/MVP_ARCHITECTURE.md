@@ -7,7 +7,7 @@
 - 版本：`v0.1.0`
 
 > 历史文档：这是 `v0.1.0` 阶段的 MVP 架构设计稿，用于记录最初的范围、取舍和落地假设。
-> 当前实现请改看 [../engineering/CURRENT_ARCHITECTURE.md](../engineering/CURRENT_ARCHITECTURE.md)。
+> 当前实现请改看 [系统架构](../ARCHITECTURE.md)。
 
 ## 1. 架构结论
 

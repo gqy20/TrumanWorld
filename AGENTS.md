@@ -50,6 +50,8 @@ Start from `.env.example` and keep secrets in a local `.env` only. Do not commit
 ## Documentation Guidelines
 Use the lightweight `docs/` hierarchy instead of the old flat layout. New feature designs should go under `docs/product/` as `FEATURE_<TOPIC>.md` and be linked from `docs/README.md`. Current implementation and developer-facing notes belong in `docs/engineering/`, operational guides in `docs/operations/`, and scenario/reference material in `docs/references/`.
 
+Update existing guides before adding a document. Keep [priorities](ROADMAP.md), [delivered changes](CHANGELOG.md) and [test evidence](docs/engineering/INTEGRATION_TESTING.md) separate. Link to the owning page instead of copying it. Keep player instructions in [PLAY](docs/PLAY.md), and move superseded plans to `docs/archive/` with their links intact. Run `make docs-check` after changing pages or moving linked files.
+
 ## Simulation and Unreal Engine
 
 - On Windows run `make doctor` or `make install` first. Make uses the workspace temp directory. For tools started manually outside Make, dot-source `. ./scripts/dev-env.ps1` in that shell. It scopes temp files, UE automation and Zen to this checkout's ignored `build/`. Use `build/downloads/` for model staging. Keep browser profiles, secrets and installed user data outside the checkout. Never redirect system-wide AppData.

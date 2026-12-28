@@ -230,4 +230,4 @@ HF 上约 240 个 "jev" 结果中约 70–90 个是真实项目，分四条路�
 - Python SDK：<https://github.com/typesafe-ai/typesafe-sdk-python>
 - 本地实现：laya <https://pypi.org/project/laya/>（本机实测选定）；Open-Jev <https://github.com/Zefan-Cai/Open-Jev>；kev <https://github.com/jaredpalmer/kev>；JevK5 runtime <https://github.com/allebee/jevk5>
 - 独立评测：JevBench（Benchmark Heaven）<https://benchmarkheaven.com/jev-models>（注意另有同名 Jevify / kishida 基准，数字不可比）
-- 内部：[engineering/AGENT_BACKEND_ABSTRACTION.md](../engineering/AGENT_BACKEND_ABSTRACTION.md)、[engineering/CURRENT_ARCHITECTURE.md](../engineering/CURRENT_ARCHITECTURE.md)、[engineering/roadmap.md](../engineering/roadmap.md) Phase 7、[operations/JEV_LOCAL_DEPLOYMENT.md](../operations/JEV_LOCAL_DEPLOYMENT.md)、`backend/app/director/observer.py`
+- 内部：[engineering/AGENT_BACKEND_ABSTRACTION.md](../engineering/AGENT_BACKEND_ABSTRACTION.md)、[系统架构](../ARCHITECTURE.md)、[路线图](../../ROADMAP.md) Phase 7、[operations/JEV_LOCAL_DEPLOYMENT.md](../operations/JEV_LOCAL_DEPLOYMENT.md)、`backend/app/director/observer.py`

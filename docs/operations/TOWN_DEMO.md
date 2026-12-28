@@ -1,6 +1,8 @@
-# 海滨小镇 Demo 操作指南
+# 海滨小镇开发与验收
 
-[镜头与人物卡](#中文导演视角) · [时间线与干预](#时间剧情与干预) · [资产重建](#从源资产重建) · [打包](#win64-便携包和冷启动验证) · [验收](#demo-整体验收) · [排障](#排查顺序)
+[镜头与人物卡](#中文导演视角) · [时间线与干预](#时间剧情与干预) · [资产重建](UE_ASSETS.md) · [打包](#win64-便携包和冷启动验证) · [验收](#demo-整体验收) · [排障](#排查顺序)
+
+[玩家操作与存档](../PLAY.md) · [发行包构建](UE_OFFLINE_GAME.md)
 
 ## 本地多身份游戏
 
@@ -12,35 +14,6 @@ make ue-play
 ```
 
 新建世界可选 6、12、30 人。继续游戏从本机存档选择世界，再选身份。进入小镇和返回菜单时会重启 UE 游戏进程，启动终端需保持打开。UE 确认首帧后开始推进。每步写入 `unreal/TrumanWorldUE/Saved/LocalWorlds/live.sqlite`，清理 Saved 前先关闭游戏并备份 LocalWorlds。
-
-| 身份 | 操作 |
-| --- | --- |
-| 观察者 | 1 全岛，2 自由镜头，Tab 切换居民，8 自动跟拍 |
-| 楚门 / 居民 | 从名单选择要接管的居民。WASD 步行，右键或左右箭头环视。到访后可进出开放室内，B 在咖啡馆购买 |
-| 导演 | 选择地点后可停业或断电 3 步。点「导演工作台」查看人物、社会、时间线和干预记录，点「返回小镇」回到当前世界 |
-
-顶部按钮可在同一局切换身份。P 暂停或继续。切换前先等本步结算，尚未执行的行动会取消。位置、余额和个人笔记跟随角色保存。独立客户端见 [Win64 操作指南](UE_OFFLINE_GAME.md)。
-
-### 与居民交谈
-
-顶部「居民」切换扮演身份。点击场景中的近邻或点左侧「附近居民」选交谈对象。双方要在同一地点、现场半径内，彼此相距不超过 2.5 米。进出地点或移动途中请等到站。对方忙碌或不信任你时可能拒答。
-
-| 目的 | 操作 |
-|---|---|
-| 自由交谈 | T 输入最多 120 字。回车发送，Esc 取消。用「大家，」开头可以邀请附近其他人接话 |
-| 回看 | 「交谈记录」按条翻阅最近 40 条，双方仍在附近时可继续。存档每人最多保留 60 条 |
-| 调查 | E 调查，F 询问，J 翻笔记。展开后按 F 追问选中线索，或分享给在场居民 |
-| 约见 | 点击「约喝咖啡」，对方提出次日 15 点见面后点「确认赴约」。仍在接管时需自己前往，交还后居民可自主赴约 |
-| 借款或合作 | 例如「可以借我十元吗」。核对条款后输入「确认借款」或「确认合作」，等待账本结算。输入「取消」撤回待确认提议 |
-| 保持距离 | 「别来找我」会影响关系和既有约定。请留意交谈记录中的结果 |
-
-输入「咖啡太贵了」可反馈价格意见，实际调价取决于库存与经营。以上意图使用有限的中文规则。独立包默认离线。真实模型抽测只在隔离的开发后端启用。
-
-### 设施与导演
-
-在咖啡馆入室后点柜台或咖啡机拿取样品，选咖啡机冲泡，再点座位坐下、使用物品。B 另行下单购买，以成交回执为准。物品按背包顺序使用或赠送，背包上限 8 件。座位、办公桌和房门的菜单随场景变化。
-
-导演工作台支持暂停、单步、变速、天气切换、每日补充一次已领取的免费样品。样品与商店库存分开。「剧情时间线」可筛选和追踪，回放按时间顺序显示最近 12 条公开事件摘要。回放期间世界保持原来的运行或暂停状态。H 隐藏或恢复界面。
 
 `make ue-play POPULATION=30 ROLE=director` 直接新建本地存档。人数可选 6、12、30，身份为 observer、truman、resident 或 director。
 
@@ -59,7 +32,7 @@ make ue-play
 
 加 `--check menu` 验证四页菜单，加 `--check live` 用临时库验证 30 人世界的楚门视角。此入口使用本地规则，无需模型密钥。独立包使用 `make ue-package-test` 验收。
 
-## 已有 Windows 包
+## 已有 Windows 开发包
 
 完整解压后运行 `Check.cmd` 校验文件，双击 `Launch.cmd` 选择模式。仓库内的包位于 `dist/UE-Demo/Windows/`。请保留同目录下的 `scene.json`、程序和资源包。
 
@@ -132,92 +105,7 @@ uv run --project backend --frozen python tools/unreal/package_demo.py launch --d
 
 ## 从源资产重建
 
-以下命令在 Windows PowerShell 的仓库根目录执行，按顺序共七步。使用已有 GLB 全程无需调用 Tripo。重新打包前备份本机保存的原件和任务记录，尤其是 `unreal/TrumanWorldUE/Saved/Automation/`。不要清空该目录或手改 `Content/Generated/`。
-
-### 1. 核对环境和源文件
-
-需要 Git LFS、uv、Node.js 24、pnpm、Blender 5.2、UE 5.9 和 Visual Studio 的 x64 C++ 工具链。把两个可执行程序的路径换成本机安装位置，后续段落共用这些变量。
-
-```powershell
-$env:UE_ROOT = 'G:\EPIC\UE_5.9'
-$env:BLENDER = "$env:USERPROFILE\.local\bin\blender-5.2.0-windows-x64\blender.exe"
-$u = (Resolve-Path unreal/TrumanWorldUE).Path
-$out = "$u/Saved/Automation"
-$editor = "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
-$src = 'art/tripo/narrative_world'
-function Invoke-TownTool {
-    & uv run --project backend --no-sync python @args
-    if ($LASTEXITCODE) { throw "执行失败 $args" }
-}
-git lfs pull
-make install
-make assets-world
-make ue-build
-Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/demo" --demo --plan
-```
-
-| 来源 | 所需文件 |
-| --- | --- |
-| `$src/buildings`、`$src/street` | [七栋建筑、七件街景和四件自然模型](../references/streetscape/README.md)及对应的 Studio 记录 |
-| `$src/demo` | [候选清单和到货规则](../../art/tripo/narrative_world/demo/README.md)。`catalog.json` 列出 60 项，`studio.json` 和同名 GLB 决定实际到货项 |
-| `$out/HarborCafe` | `coffee_machine.glb`、`cup.glb`、`chair.glb`、`plant.glb`、`tv.glb`，保留对应的 `studio.json` |
-| `$out/Alice-C` | [Alice 的绑定原件](../references/characters/alice/README.md) `Alice-UE5.glb` |
-| `$out/StudioCast/<角色 ID>` | [另外五名角色](../references/characters/README.md)各自的 `rig.glb`，ID 为 `bob`、`neighbor`、`friend`、`spouse`、`truman` |
-
-仅检出仓库无法恢复 `Saved` 内的原件。缺失时从本地备份或已有任务恢复；已有角色 `optimized/character.glb` 和对应 `manifest.json` 时可跳过该角色的 Blender 步骤。离线计划检查本地账本与文件哈希，不查询会员余额。
-
-### 2. 生成建筑、街景和新增模型的三档 LOD
-
-```powershell
-Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/buildings"
-Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/street" --props
-Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/demo" --demo
-```
-
-三组分别写到 `$out/Buildings`、`$out/StreetProps`、`$out/Demo`。最后一条处理已到货且通过校验的全部模型，尚无到货时跳过。每档都从原件减面，重新生成原件后必须重建对应 LOD。
-
-### 3. 生成咖啡馆清单并导入场景
-
-先运行五件道具的 `lod`，从这次命令输出的首条 JSON 读取运行 ID。成功后把 **UE 读回的 `ue-lods.json`** 复制为 `CafeProps.json`。同目录的 `lods.json` 只记录 Blender 产物，缺少 UE 网格路径。
-
-```powershell
-$result = @(Invoke-TownTool tools/unreal/ue.py lod --folder "$out/HarborCafe")
-$lod = ($result[0] | ConvertFrom-Json).run
-if (-not $lod) { throw '未取得咖啡馆 LOD 运行 ID' }
-Copy-Item -LiteralPath "$out/runs/$lod/ue-lods.json" -Destination "$out/CafeProps.json" -ErrorAction Stop
-make ue-import
-```
-
-已有成功的 `lod` 运行及其 UE 资产时，可直接使用该运行 ID 复制清单。完整导入先生成基础场景，然后合并咖啡馆道具、分批导入 Demo，最终更新 `$out/models.json`。每批最多 4 件，独立启动 UE，避免纹理在同一进程中累积。
-
-基础场景已就绪后，如新增两件模型，可只执行以下命令。若上次导入中断，省略第二条的 `--names A01 D01` 即可检查并补齐所有已减面的模型。
-
-```powershell
-Invoke-TownTool scripts/assets/blender/build_street_lods.py "$src/demo" --demo --names A01 D01
-make ue-import UE_ARGS="--demo-only --names A01 D01"
-```
-
-增量导入会核对原件、三档哈希、面数、UE 文件与 `$out/Demo/ue-lods.json`。同一工程请串行运行导入。临时缺少模型时部分装饰会省略或使用基础几何体，成功出图不能证明全部 60 项已到货。
-
-### 4. 重建六名居民和动作
-
-```powershell
-make ue-characters
-$folders = @("$out/Alice-C")
-foreach ($id in 'bob','neighbor','friend','spouse','truman') {
-    $folders += "$out/StudioCast/$id"
-}
-foreach ($folder in $folders) {
-    & $env:BLENDER -b --python-exit-code 1 -P scripts/assets/blender/retarget_alice.py -- $folder
-    if ($LASTEXITCODE) { throw $folder }
-}
-foreach ($mode in '-TWAliceSample','-TWStudioCast') {
-    & $editor "$u/TrumanWorldUE.uproject" -unattended -nop4 -NullRHI -run=pythonscript "-script=$u/Content/Python/import_characters.py" $mode
-    if ($LASTEXITCODE) { throw $mode }
-}
-```
-
-`characters` 生成基础 `characters.json`。精制版先导入 Alice，再读取 `Alice-C/optimized/imported.json` 合并另外五名角色，输出 `StudioCast/imported.json`。检查六人及每人 18 段动作。单独运行 `ue.py check` 不会替代上述 Studio 角色和道具导入。
+[步骤 1–4：核对源文件、生成 LOD、导入场景与角色](UE_ASSETS.md)。已有导入资产可直接从第 5 步开始。
 
 ### 5. 查看全镇和六处室内
 
@@ -341,22 +229,7 @@ Web 导演控制台从「世界信息」进入「小镇社会」。界面展示�
 
 合并后的版本和结果见[主线联调记录](../engineering/INTEGRATION_TESTING.md)。
 
-<details>
-<summary>2026-12-27 设备数据与三轮长测记录（智能体 F7 合并前）</summary>
-
-2026-12-27 本机 Win64 Development 验收使用三个独立进程，每轮运行约一小时。证据目录为 `build/automation/TrumanWorldUE/Saved/Automation/runs/<运行 ID>`。
-
-| 运行 ID | 实测秒数 | 结果 |
-| --- | ---: | --- |
-| `fa0e4a7d635f4fe28540fa447f5a123f` | 3611.059 | 未通过。第 95 步起 Truman 离开办公室时被邻楼边界困住，共 304 条重复阻塞、一次额外读取超时 |
-| `236a815ff605408bbcb23a29189eb363` | 3611.164 | 寻路修复后零阻塞、410 帧确认，仍有一次额外超时，恢复后继续到第 576 步 |
-| `a7b4ce89f8d847b9bc4512ccb48ef82b` | 3611.046 | 包 `71abb17f2332` 通过。第 580 步结束，413 帧发布、应用和确认一致。两次注入的 503 后恢复，无额外断连、阻塞或错误 |
-
-最终轮六人均完成动作和动画切换。按交互去重后，工作 100、移动 114、交谈 145、倾听 191、喝咖啡 36、休息 1109。最大推进间隔 11.625 秒。3227 次成功轮询中位数 34 毫秒、P95 为 486 毫秒、最慢 2108 毫秒，本轮未触及原 3 秒时限。355 个窗口的平均帧间隔中位数 8.342 毫秒、P95 为 12.726 毫秒。进程私有内存每十分钟中位数依次为 2335.9、2463.5、2464.6、2477.2、2508.7、2522.4 MiB。仍需长时重复场景检查增量来源。日志有一条已知的性能工具注册警告。
-
-同包串行实测 D3D12 SM5，Intel Arc Graphics 驱动 32.0.101.8243，帧间隔中位数 29.34 毫秒、P95 为 32.81 毫秒（`8bc5bf2ac7a54b1d9e1656cbdf36fb91`）。RTX 4060 Laptop 驱动 621.14，分别为 7.52 和 8.79 毫秒（`11f595e20045483abc31546e71ee88f5`）。初版在同时运行 Live 时 Intel 退出超过 180 秒，保留为并发风险。独立控制测试 `5d811fe35c1a4399afcbe1b46c609d87` 完成停业、暂停、取消、单步、两倍速和恢复。409 冲突重试另有单元测试。
-
-</details>
+[查看设备与长测数据](../experiments/UE_BASELINES.md#设备与长测)
 
 **设备复测**　完整解压后先运行 `Check.cmd`，再双击 `DeviceCheck.cmd`。多显卡电脑在 PowerShell 运行 `.\DeviceCheck.cmd --adapter 0`，根据 UE 枚举编号逐块测试，编号因机器而异。关闭其他 UE 实例后串行测试。脚本使用包内 Python，核对发行清单、实际 D3D12 设备、六名居民各四档缓存蒙皮和六个表情目标，记录岛屿 1080p 离屏预热 240 帧后 360 帧的数据。设备被替换、软件渲染、退出超时等均判失败。保留输出路径下的 `device.json`、`director.log`、`baseline.csv` 和 `baseline.png`，目检场景是否完整。独立电脑还要复测安装、窗口输入和 Live。
 
@@ -377,19 +250,7 @@ uv run --project backend --frozen python tools/unreal/resident_check.py $run
 
 ### Win64 便携包和冷启动验证
 
-<details>
-<summary>P3.6 冷启动故障与基准数据</summary>
-
-P3.6 本机复测使用 RTX 4060 Laptop、D3D12 SM5、Win64 Development。旧运行 `7da49218253b475083c9e6321c7f01de` 在第 4 帧触发 `FMorphVertexBufferPool::GetReadingIndex` 断言。切换蒙皮路径后，在调整超宽屏相机前完成以下 1080p 基准。六次启动均记录了六名居民，每人四档缓存 LOD、六个表情目标。
-
-| 镜头 | 启动次数 | 导演就绪（秒） | 各轮帧间隔中位数（毫秒） | 最差一轮 P95（毫秒） |
-| --- | ---: | ---: | ---: | ---: |
-| Office | 3 | 5.50–8.63 | 8.11–8.19 | 9.61 |
-| Island | 3 | 6.17–6.77 | 7.51–7.59 | 9.20 |
-
-相机调整后，1920 × 810、1280 × 960、960 × 540 均通过 `TW_DESK_CHECK_OK`。最终包 `17cb758c3e11` 解压校验后离线启动成功，Live 运行 `807674d81dec4e6b88df7bca56053e5f` 通过控制检查，到第 9 步结束，无路径阻塞。日志仍有一条 `PerfToolset.CsvProfilerToolset` 注册警告。其他显卡和全新系统待复测。
-
-</details>
+[冷启动故障与基准](../experiments/UE_BASELINES.md#冷启动)
 
 修改过着色器设置后必须重新执行完整的 `build`。构建成功后在仓库根目录执行以下命令。
 
@@ -429,20 +290,7 @@ Invoke-TownTool tools/unreal/package_demo.py launch --run-id $runId --duration 2
 
 更新 Win64 Development 游戏程序后运行 `uv run --project backend --frozen python tools/unreal/live_demo.py --duration 45 --verify-workbench`。在临时世界内自动点击工作台并提交咖啡馆关闭两步。用请求 ID 对照 `TW_ORDER_SENT`、`director.receipt` 和 `TW_ORDER_RESULT`，再以 `director.observed` 的帧 ID 对照 `live.acknowledged`，检查 `TW_WORKBENCH_CHECK_OK` 和 `Closed.png`。单独运行断线测试，避免故障注入干扰干预验证。
 
-<details>
-<summary>历史复验记录 · P3.1–P3.5 与跨工作树 Live</summary>
-
-本机 P3.4 / P3.5 验收使用 Win64 Development 1920 × 1080，运行 ID 为 `1b7aab9e3b6c4905abbd179508f94dce`。第 1 步关闭咖啡馆，第 2 步暂停并撤销，推进到第 3 步仍暂停，第 4 步以 2 倍速继续，时间线显示 22 条公开事件。六条指令均收到受理回执，运行至第 6 步，无路线阻塞。此次干预记录没有可核实的居民反应，拒绝与离场证据另由后端测试覆盖。
-
-修复暂停时倍速写入未刷新世界缓存后，复测 `9c9d31d86d9c42258511ef77ab5753f3` 到第 10 步。UE 收到倍速回执后 202 毫秒读到同一步的 2 倍速快照。该数值仅为本次测量。另一次启动在首条指令前触发骨骼渲染断言，见[冷启动验证](#win64-便携包和冷启动验证)。
-
-本机 P3.3 复验记录：编辑器 1600 × 900 使用 `p33b`，完成 Alice → 街角咖啡馆 → Alice 的点击检查和离线只读检查。Win64 Development 1920 × 1080 使用 `ad563357238a44b5915a3a40f4ce834e`，第 1 步提交咖啡馆关闭两步，第 2 步确认地点已关闭。截图为运行目录的 `Closed.png`。本地更新了程序、快照与 Python 桥接，沿用已烘焙资源。
-
-本机 P3.1 / P3.2 复验记录：编辑器 960 × 540 使用 `20261226T163325-033008Z`，1600 × 900 使用 `p3-desk02`。Win64 Development 1920 × 1080 导演截图为 `1a9d8473c06146c0bb49f75ea5d6c1b8`。这些是本地运行 ID，截图不入库。自动化调用 UMG 事件处理器，实体鼠标、触控和不同系统缩放比例仍需单独验收。
-
-跨工作树 Live 验收使用 UE `2667ce7` 和后端 `fc5903d`，本机运行 ID 为 `77f8aa13bf8440f4b7668672e5549d14`。执行 `uv run --project backend --frozen python tools/unreal/live_demo.py --backend-root ../TrumanWorld-Agent/backend --duration 26 --verify-reconnect`。六名居民、七处地点正常加载，模拟两次 503 后从断线恢复，确认重发快照，自动镜头从日常活动切到对话，结束于 tick 3，无路线阻塞。此检查使用临时 SQLite 和启发式后端，不覆盖跨日转述的完整画面。
-
-</details>
+[导演界面历史复验](../experiments/UE_BASELINES.md#导演界面)
 
 ## 本机性能对照
 
@@ -470,56 +318,9 @@ uv run --project $backend --no-sync python tools/unreal/live_demo.py --backend-r
 | `TW_TOWN_LOAD`、`TW_RESIDENT_BUDGET` | 角色资源路径数、镜头距离分档。近景逐帧更新，中景约 30 Hz，远景约 10 Hz，48 人起远景关闭动态投影 |
 | `TW_TOWN_HEALTH` | 约每 10 秒记录进程驻留内存、纹理内存与角色资源路径数，检查预热后的长期趋势 |
 
-#### P2 实测
-
-RTX 4060 Laptop GPU，D3D12 SM5，UE 5.9 独立游戏进程，Island 日间固定镜头 1920 × 1080。每档预热 240 帧，采样 360 帧，所有居民均处于远景档。各档复用 12 条角色资源路径，纹理内存中位数均为 373.75 MiB。
-
-| 居民 | 帧时间中位数 / P95（ms） | GPU 中位数 / P95（ms） | 绘制调用中位数 | 运行 ID |
-|---:|---:|---:|---:|---|
-| 6 | 7.76 / 9.83 | 7.31 / 8.61 | 816 | `20261226T135643-170255Z` |
-| 48 | 8.00 / 10.00 | 7.51 / 8.84 | 1,277 | `20261226T135729-665324Z` |
-| 120 | 8.34 / 10.88 | 7.79 / 8.95 | 2,140 | `20261226T135812-217278Z` |
-
-首次 120 人采样 `20261226T133208-721446Z` 为 10.78 / 19.68 ms，绘制调用中位数 3,953。复测前调整了密集远景投影并重新导入材质。单次对照无法分离各自贡献，也不能推算 120 人实时仿真的开销。
-
-#### 本机 Win64 验收记录
-
-- UE 5.9 完整检查 `20261226T133727-189365Z` 通过 5 项引擎测试，两次回放最终状态一致。首次导入失败的日志保留在 `20261226T133251-531845Z`。基础导入需运行渲染器编译海面，Demo 增量导入仍使用 NullRHI。
-- 六房间并发 `2c707cd71ad64c868064f551f9700c58` 检查到每间 5 个候位点、无阻塞，切镜恢复咖啡馆 84 个和办公室 91 个装饰组件。60 秒脚本 `b4a325bbc9c94e1ba7c18e4f7bb34ad9` 完成 23 个节点，验证门口过渡与杯子归还。
-- 办公室三次独立启动 `fe991af4775a4512b3abcd79ec401ec4`、`ac116729fac74420b1884b2963ff7d82`、`21ab5684fbbf40fb86e682e7dc407185` 均出图，未复现 Morph 断言。开发包仍记录引擎 CsvProfilerToolset 注册警告。
-- 在本机中文带空格的临时用户目录中安装约 1.57 GiB，限制 PATH 后用随包 Python 和游戏程序成功截取商场。目标机仍需复测。
-- 跨工作树联调 `a49777c4c6e24361925ae05d5889204f` 用 6 人离线决策运行 120 秒，恢复后确认请求号，结束于 tick 11，无未解决阻塞。后端工作树在联调期间有未提交修改，结果只覆盖当次加载的代码。末次采样纹理内存 776.3 MiB，仍高于预热期，需延长观察。
-
-### 历次六人基线
-
-<details>
-<summary>展开编辑器历史数据和运行目录</summary>
-
-使用 RTX 4060 Laptop GPU、D3D12 SM5，在 UE 编辑器的独立游戏进程中运行 `uv run --project backend --no-sync python tools/unreal/town_benchmark.py --view Island`。同一日间机位、1920 × 1080、六人、360 个采样帧。表中三次采样均通过海面颜色检查。重编水面材质后若首轮仍显示灰色，等待着色器编译完成后复测，保留失败截图。数据覆盖整批场景和光照变化，无法单独归因到某个资产。
-
-| 指标 | 升级前 | 60 件模型导入后 | 角色、室内与光照调整后 |
-|---|---:|---:|---:|
-| 帧时间中位数 / P95 | 7.02 / 8.44 ms | 7.51 / 8.94 ms | 7.65 / 10.22 ms |
-| GPU 中位数 / P95 | 6.61 / 7.74 ms | 7.11 / 8.25 ms | 7.22 / 8.47 ms |
-| 每帧绘制调用中位数 | 595 | 806 | 806 |
-| 图元中位数 | 1,343,426 | 2,176,694 | 2,176,694 |
-| 纹理内存中位数 | 338.39 MiB | 373.75 MiB | 373.75 MiB |
-
-手势、分区灯光和远海波纹调整后的同机位复测见 `20261226T093954-410464Z`。帧时间中位数 / P95 为 7.44 / 9.62 ms，GPU 为 7.10 / 8.35 ms，绘制调用中位数 808，图元中位数 2,176,914，纹理内存 373.75 MiB。单次采样有波动。
-
-原始记录位于本机 `Saved/Automation/runs` 下的 `20261226T073014-606340Z`、`20261226T085535-230000Z` 和 `20261226T091950-818147Z`。每个目录均含 `town.json`、`baseline.csv` 和 `baseline.png`。这些数字不能外推到更多居民、其他机器或打包版的所有机位。
-
-</details>
+[查看历次性能和打包实测](../experiments/UE_BASELINES.md#本机性能与打包)
 
 ## Win64 测试包验收
-
-- 2026-12-26，最终包的离线场景和 Live 清单均核对过 60 件新模型，另复用 5 件咖啡馆道具。打包进程的 23 幕加速播放完整结束，输出 900 帧，预览为 1280 × 720、30 fps、30 秒、无声。默认时长另用 1920 × 1080 离屏验收。UE 日志显示从 TW_DIRECTOR_READY 到 TW_DEMO_DONE 共 600.204 秒，23 幕全部执行。
-- 本机打包版证据已归档到 `build/automation/TrumanWorldUE/Saved/Automation/runs`。脚本目录为 `20261226T094356-144816Z`，正常速度记录在 realtime-1f5b7eb96ccf46a2b6bd6957d628b56b/engine.log。六名居民分别拟合握杯和持手机姿势，按道具骨骼的缩放混合手指旋转。口型加入停顿，尚无逐指碰撞或音素同步。未在其他机器进行冷启动安装测试。
-- 隔离 SQLite 和 heuristic 后端下，Live 导演测试 `36cf7fae96bb4e9794b6f131a075d5c5` 在 tick 45 选中咖啡馆停电，tick 51 复电后切换到 Bob 的对话。测试结束后暂停请求遭遇 SQLite 写锁。对临时库做完整性检查并启用 WAL 后，固定机位测试 `0fbf8a8f97c245afb2c95536344ca3c4` 在 tick 60 关闭店内三盏灯，tick 66 恢复。项目默认数据库配置不变。
-
-- 打包版对照正午、傍晚和夜间全岛以及早上海岸。夜间同机位对比左上方远海，亮度标准差从 12.68 降至 6.51，仍可见部分周期性波纹。按固定机位比较时注意区分局部照明和环境光。
-
-- 新版的公寓、办公室、住宅和咖啡馆均通过打包版停复电检查。公寓使用自动运行，其余三处使用手动 tick。公寓测试后，SQLite 在自动运行暂停时再次发生写锁冲突。调度器现为 SQLite 正在执行的回调保留最多 0.5 秒收尾时间，超时通过外层任务取消。隔离服务连续八次恢复和暂停通过，期间 tick 从 100 推进到 118。
 
 ### 连续互动验收
 

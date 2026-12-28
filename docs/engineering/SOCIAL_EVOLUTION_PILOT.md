@@ -2,7 +2,7 @@
 
 暂缓。先在[现有小镇](../product/FEATURE_TOWN_SOCIETY.md)验证生活经济、公共协商和组织。
 
-R0 设计 · [产品与研究依据](../product/FEATURE_SOCIAL_EVOLUTION.md) · [路线图](roadmap.md) · [跨端契约](INTEGRATION_BACKLOG.md)
+R0 设计 · [产品与研究依据](../product/FEATURE_SOCIAL_EVOLUTION.md) · [路线图](../../ROADMAP.md) · [跨端契约](INTEGRATION_BACKLOG.md)
 
 **问题**　面对相同的公共资源压力，居民能否通过交流改变实际采集行为？如果能，结果来自个人算计、临时协作、共同预期，还是正式授权？第一轮只检验前两项。六人沿用现有身份，实验场景独立冻结，不改现代小镇默认配置。
 

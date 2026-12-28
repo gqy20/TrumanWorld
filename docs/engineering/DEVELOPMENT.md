@@ -2,7 +2,7 @@
 
 ## 启动
 
-首次安装按[仓库首页](../../README.md#本地启动-web-控制台)执行。开发环境使用 Python 3.13、uv、Node.js 24（`nvm use`）、pnpm 和 PostgreSQL。Redis 7+ 用于缓存，Docker 用于本地数据库容器。[配置说明](CONFIGURATION.md)列出模型、数据库和日志变量。
+首次安装按[仓库首页](../../README.md#从源码运行)执行。开发环境使用 Python 3.13、uv、Node.js 24（`nvm use`）、pnpm 和 PostgreSQL。Redis 7+ 用于缓存，Docker 用于本地数据库容器。[配置说明](CONFIGURATION.md)列出模型、数据库和日志变量。
 
 | 命令 | 作用 |
 |---|---|
@@ -47,7 +47,7 @@ cd frontend && pnpm build     # 前端生产构建检查
 
 ## 项目结构
 
-- `backend/app/` 负责 API、仿真和持久化，见[模块分工](CURRENT_ARCHITECTURE.md)。测试在 `backend/tests/`。
+- `backend/app/` 负责 API、仿真和持久化，见[模块分工](../ARCHITECTURE.md)。测试在 `backend/tests/`。
 - `frontend/app/` 存放页面，`frontend/components/` 存放组件。使用 pnpm，保留 `pnpm-lock.yaml`。
 - `unreal/TrumanWorldUE/` 是 UE 工程，`tools/unreal/` 存放桥接与验收脚本。接口见[联调指南](../../contracts/README.md)。
 - `scenarios/` 保存题材、角色和场景资产。
@@ -171,6 +171,7 @@ curl -X POST "$api/runs/RUN_ID/start"
 | 开发环境 | `make doctor` 列出基础工具版本，`make ue-doctor` 检查 UE 5.9 与编译器 |
 | 日常回归 | `make test` 跑非集成 pytest、Jest、工程脚本和 UE Python 测试，无需游戏引擎 |
 | 定位失败 | `make backend-test PYTEST_ARGS="-x -v tests/api/test_runs.py"` |
+| 文档 | `make docs-check` 检查仓库根目录、`docs/` 和 `contracts/` 的 Markdown 本地链接、图片与标题锚点。所有 `docs/` 页面应能从根 README 逐级访问。外部网址不联网检查。 |
 | 工程和契约 | `make engineering-test ue-tools-test contracts-check` |
 | CI | `make ci` 检查质量、覆盖率、迁移、集成测试、前端测试和构建，以及工具链与契约 |
 | UE | `make ue-test` 编译并执行引擎自动化。`make ue-test-menu ue-test-live` 单测菜单与实时行动 |
@@ -221,7 +222,7 @@ uv run --directory backend --frozen alembic revision -m "add_new_column"
 
 ## 添加居民
 
-从 [Alice](../../scenarios/narrative_world/agents/alice/) 复制角色结构，在目标场景的 `agents/<id>/` 中配置身份、职业、提示词与技能。初始位置和计划写入 `initial.yml`。角色提示词只写个人差异，全局约束见 [system.md](../../backend/app/agent/prompts/system.md)。用新建世界验证，[存档](CURRENT_ARCHITECTURE.md#场景与技能配置)继续使用创建时的配置。
+从 [Alice](../../scenarios/narrative_world/agents/alice/) 复制角色结构，在目标场景的 `agents/<id>/` 中配置身份、职业、提示词与技能。初始位置和计划写入 `initial.yml`。角色提示词只写个人差异，全局约束见 [system.md](../../backend/app/agent/prompts/system.md)。用新建世界验证，[存档](../ARCHITECTURE.md#场景与技能配置)继续使用创建时的配置。
 
 ## 常见问题
 

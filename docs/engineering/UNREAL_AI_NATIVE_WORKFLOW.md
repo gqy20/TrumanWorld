@@ -1,6 +1,6 @@
 # UE5 AI-Native 开发流程与规范
 
-Phase 12 的架构决策与工程规范。命令细节与排错顺序见 [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md)。开发顺序和验收条件见[工程路线图](roadmap.md)。
+Phase 12 的架构决策与工程规范。命令细节与排错顺序见 [UNREAL_AUTOMATION.md](UNREAL_AUTOMATION.md)。开发顺序和验收条件见[工程路线图](../../ROADMAP.md)。
 
 ## 1. 仿真与渲染
 

@@ -3,10 +3,10 @@
 <p align="center"><strong>你让公寓停了电。走到街上，居民会告诉你什么？</strong></p>
 
 <p align="center">
-  <a href="docs/operations/UE_OFFLINE_GAME.md">Windows 试玩指南</a> ·
+  <a href="docs/PLAY.md">Windows 试玩指南</a> ·
   <a href="https://home.gqy20.top/projects/trumanworld/">在线体验</a> ·
   <a href="docs/README.md">文档</a> ·
-  <a href="docs/engineering/roadmap.md">路线图</a> ·
+  <a href="ROADMAP.md">路线图</a> ·
   <a href="CHANGELOG.md">更新记录</a>
 </p>
 
@@ -40,7 +40,7 @@
 - **居民**　从名单接管另一人。按 <kbd>J</kbd> 翻笔记，选一条后按 <kbd>F</kbd> 追问或点击分享。进咖啡馆拿豆、冲泡、坐下喝咖啡，或按 <kbd>B</kbd> 直接购买。
 - **观察者**　交还角色，看居民如何继续生活。按 <kbd>1</kbd> 看全岛，<kbd>Tab</kbd> 换人，<kbd>8</kbd> 自动跟拍。
 
-[完整按键与镜头](docs/operations/TOWN_DEMO.md#本地多身份游戏) · [存档位置与备份](docs/operations/UE_OFFLINE_GAME.md) · [本地录制一局](docs/operations/UE_HUD_RECORDING.md)
+[身份与按键](docs/PLAY.md#身份与按键) · [存档位置与备份](docs/PLAY.md#存档与恢复) · [本地录制一局](docs/operations/UE_HUD_RECORDING.md)
 
 ## 换个视角看小镇
 
@@ -72,6 +72,8 @@
 
 </details>
 
+## 从源码运行
+
 <details>
 <summary>从源码启动 Web 控制台</summary>
 
@@ -98,7 +100,7 @@ make install
 
 ## 开发与验证
 
-[开发环境](docs/engineering/DEVELOPMENT.md) · [CLI](docs/engineering/CLI.md) · [系统架构](docs/engineering/CURRENT_ARCHITECTURE.md) · [跨端契约](contracts/README.md) · [贡献指南](CONTRIBUTING.md)
+[开发环境](docs/engineering/DEVELOPMENT.md) · [CLI](docs/engineering/CLI.md) · [系统架构](docs/ARCHITECTURE.md) · [跨端契约](contracts/README.md) · [贡献指南](CONTRIBUTING.md)
 
 `make test` 运行后端非集成测试、前端 Jest、工程和 UE 工具测试。配置独立 PostgreSQL 测试库后运行 `make ci`。UE 开发机用 `make acceptance-local` 创建临时数据库并验收完整游戏流程，详见[开发指南](docs/engineering/DEVELOPMENT.md#测试与-ci)。
 

@@ -1,5 +1,7 @@
 # 联调验收
 
+[街道与移动](#q3q4-街道与人物移动) · [AI 试玩](#ai-试玩-int-023) · [五日经营](#五日经营与选址) · [智能体对照](../experiments/AGENT_TRIALS.md) · [UE 历史数据](../experiments/UE_BASELINES.md) · [资产与模型成本](../experiments/UE_BASELINES.md#早期实验与成本)
+
 ## Q3–Q4 街道与人物移动
 
 2026-12-28，Windows、30 人离线世界。首轮 1080p 暴露接管时沿用旧路线的问题，角色未移动，展示停在第 16 阶段。接管改为对齐当前街道位置，并允许行人在静止人群前重新规划。
@@ -201,7 +203,7 @@ uv run --directory backend --frozen python -m scripts.town_replay --tick-minutes
 
 ## 主线联调记录
 
-2026-12-27 主线 `897e8cf` 合并 UE `b8ebf7f` 与智能体 `292d047`。本次沿用既有快照、导演操作和回执接口，无新增迁移。离线社交实验见[架构记录 §10.14–10.16](AGENT_WORLD_ARCHITECTURE.md)，后续跨日用例见[工程路线图](roadmap.md)。
+2026-12-27 主线 `897e8cf` 合并 UE `b8ebf7f` 与智能体 `292d047`。本次沿用既有快照、导演操作和回执接口，无新增迁移。离线社交实验见[架构记录 §10.14–10.16](AGENT_WORLD_ARCHITECTURE.md)，后续跨日用例见[工程路线图](../../ROADMAP.md)。
 
 | 验证 | 范围和结果 |
 |---|---|

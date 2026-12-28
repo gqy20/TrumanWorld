@@ -1,6 +1,6 @@
 # 产品需求
 
-[开发顺序与技术验收](../engineering/roadmap.md) · [已交付功能](../../CHANGELOG.md) · [联调结果](../engineering/INTEGRATION_TESTING.md)
+[开发顺序与技术验收](../../ROADMAP.md) · [已交付功能](../../CHANGELOG.md) · [联调结果](../engineering/INTEGRATION_TESTING.md)
 
 ## 近期场景
 
@@ -19,7 +19,7 @@
 - **记忆**　减少日常对话和反思重复。比较按重要性检索、语义记忆、压缩与过期策略，检查是否误删承诺。
 - **企业与雇佣**　把工作、工资和消费接到企业账户，跟踪欠薪、晋升、裁员和生计变化。新增表需配套迁移。
 - **领域认知**　区分个人信念、议题态度和实际接触的信息，验证怀疑如何改变行动。
-- **[Jev 分层认知](FEATURE_JEV_COGNITION.md)**　暂缓。重启条件与成本、延迟对照见[工程路线图](../engineering/roadmap.md)。
+- **[Jev 分层认知](FEATURE_JEV_COGNITION.md)**　暂缓。重启条件与成本、延迟对照见[工程路线图](../../ROADMAP.md)。
 
 ## 相关基线
 

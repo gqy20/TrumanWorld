@@ -6,7 +6,7 @@
 - 最后更新：`2026-03-08`
 
 > 历史文档：这是 `v0.1.0` 阶段的 MVP 产品需求文档。
-> 当前实现请看 [../engineering/CURRENT_ARCHITECTURE.md](../engineering/CURRENT_ARCHITECTURE.md)。
+> 当前实现请看 [系统架构](../ARCHITECTURE.md)。
 
 ## 1. 产品定义
 

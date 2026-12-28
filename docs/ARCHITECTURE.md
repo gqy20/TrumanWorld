@@ -2,6 +2,8 @@
 
 Python 后端裁决行动并保存世界状态。Web 负责管理运行和回放，UE 订阅公开快照并呈现动作。两个客户端都通过 FastAPI 提交导演指令。
 
+[居民决策](engineering/AGENT_WORLD_ARCHITECTURE.md) · [世界规则](engineering/WORLD_RULE_SYSTEM.md) · [跨端数据契约](../contracts/README.md) · [UE 接入](engineering/UNREAL_AUTOMATION.md)
+
 ## 后端模块
 
 | `backend/app/` | 职责 |
@@ -15,14 +17,14 @@ Python 后端裁决行动并保存世界状态。Web 负责管理运行和回放
 
 ## 从决策到画面
 
-1. **选择行动**　启发式策略 K 在可见居民中选择互动对象，结合关系维护需求和本人记忆决定是否拜访。主要对象优先转述消息，重复行为采用固定窗口。时间衰减与统一转述评分仅用于[离线实验](AGENT_WORLD_ARCHITECTURE.md)。
-2. **更新世界**　仿真裁决后写入位置、事件、记忆和关系。`Agent.status.mental_state` 中的[情绪](../product/FEATURE_MENTAL_STATE.md)和[需求](../product/FEATURE_NEEDS.md)随事件和时间更新，摘要进入后续决策。
+1. **选择行动**　启发式策略 K 在可见居民中选择互动对象，结合关系维护需求和本人记忆决定是否拜访。主要对象优先转述消息，重复行为采用固定窗口。时间衰减与统一转述评分仅用于[离线实验](engineering/AGENT_WORLD_ARCHITECTURE.md)。
+2. **更新世界**　仿真裁决后写入位置、事件、记忆和关系。`Agent.status.mental_state` 中的[情绪](product/FEATURE_MENTAL_STATE.md)和[需求](product/FEATURE_NEEDS.md)随事件和时间更新，摘要进入后续决策。
 3. **呈现动作**　UE 按运行 ID、请求号、步数和居民 ID 将公开快照与动作对齐。候位、避让和落座由 UE 表现，本地偏移不回写后端。私有信念和评分不进入画面。
-4. **核对干预**　[导演接口](DIRECTOR_CONTROL_PLANE.md)的回执表示请求是否获受理。停业、停电等效果要在后续世界快照中确认。
+4. **核对干预**　[导演接口](engineering/DIRECTOR_CONTROL_PLANE.md)的回执表示请求是否获受理。停业、停电等效果要在后续世界快照中确认。
 
 ## 查询与观测
 
-Web 支持创建、启动、暂停和恢复运行，查询人物、地点和时间线。事件可按 [`since_tick` 增量读取](EVENTS_INCREMENTAL_QUERY.md)。[运行质量报告](../operations/RUN_QUALITY.md)汇总动作多样性、导演效果、告警、记忆与情绪轨迹。
+Web 支持创建、启动、暂停和恢复运行，查询人物、地点和时间线。事件可按 [`since_tick` 增量读取](engineering/EVENTS_INCREMENTAL_QUERY.md)。[运行质量报告](operations/RUN_QUALITY.md)汇总动作多样性、导演效果、告警、记忆与情绪轨迹。
 
 治理记录、案件、限制和经济摘要已有后端接口，Web 尚未覆盖全部操作。Godot 保留在 `/labs/godot-world`，已冻结。
 
@@ -83,5 +85,5 @@ seed 是独立入口，可以在成功结束时 commit；当前已有测试覆�
 - `scenario.yml` 的 adapter 选择场景实现。semantics 中的 subject_role、support_roles、alert_metric 决定主体、支援角色和告警字段。场景级 capabilities 控制导演、告警跟踪等能力。
 - `agents/<id>/agent.yml` 声明 world_role、occupation、workplace、motivation。缺省角色为 resident。初始地点和目标写在 initial.yml 的 spawn，状态写在 status，当日计划写在 plan。
 - 每人可声明一项工作技能，如 `skills: [barista]`，以及 `skill_references: [menu]`。说明位于人物目录下的 `skills/barista/SKILL.md`，引用位于同目录的 menu.md。只有工作目标、职业、工作地点和人物实例全部匹配时才授予技能。人物的工作描述用作摘要。
-- `world.yml` 的 occupation_names、location_id_map 负责名称与场景位置映射。人物、角色和地点均由当前 Run 归档解析。新增职业时可参照[技能授权测试](../../backend/tests/agent/test_decision_tools.py)中的图书馆示例。
+- `world.yml` 的 occupation_names、location_id_map 负责名称与场景位置映射。人物、角色和地点均由当前 Run 归档解析。新增职业时可参照[技能授权测试](../backend/tests/agent/test_decision_tools.py)中的图书馆示例。
 - 启动与恢复要求完整快照。配置变更用新世界验证，已冻结世界继续使用各自的文件。缺少快照时请恢复原归档或新建世界。

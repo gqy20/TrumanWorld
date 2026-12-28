@@ -1,24 +1,31 @@
-# Truman World 文档
+# 文档导航
 
-| 要做的事 | 从这里开始 |
+**想知道项目下一步做什么，直接看[路线图](../ROADMAP.md)。** 查看已经交付的变化，读[更新记录](../CHANGELOG.md)。
+
+| 你想做什么 | 从哪开始 |
 |---|---|
-| 运行小镇 | [Windows 演示与快捷键](operations/TOWN_DEMO.md) · [Web 启动](../README.md#本地启动-web-控制台) · [导演干预示例](operations/DEMO_INTERVENTIONS.md) |
-| 配置开发环境 | [安装与调试](engineering/DEVELOPMENT.md) · [配置项](engineering/CONFIGURATION.md) · [命令行](engineering/CLI.md) |
-| 追踪居民行为 | [系统架构](engineering/CURRENT_ARCHITECTURE.md) · [智能体决策与实验](engineering/AGENT_WORLD_ARCHITECTURE.md) · [场景](references/SCENARIOS.md) |
-| 接入 UE | [接口与样例](../contracts/README.md) · [对接清单](engineering/INTEGRATION_BACKLOG.md) · [联调结果](engineering/INTEGRATION_TESTING.md) |
-| 制作资产 | [资产管线](engineering/ASSET_PIPELINE.md) · [Blender 脚本](engineering/BPY_AUTHORING_GUIDE.md) · [角色](references/characters/README.md) · [街景](references/streetscape/README.md) |
-| 部署与排障 | [Railway](operations/RAILWAY_DEPLOYMENT.md) · [日志与指标](operations/OBSERVABILITY.md) · [运行质量](operations/RUN_QUALITY.md) · [降级路径](fallbacks.md) |
-| 查询进度 | [下一步](engineering/roadmap.md) · [已交付](../CHANGELOG.md) · [产品需求](product/BACKLOG.md) |
+| 第一次了解项目 | [项目介绍和实机画面](../README.md) |
+| 启动 Windows 试玩版、交谈或恢复存档 | [玩家指南](PLAY.md) |
+| 在本机跑 Web、后端和 UE | [开发指南](engineering/DEVELOPMENT.md) |
+| 弄懂居民如何决策，画面如何更新 | [系统架构](ARCHITECTURE.md) |
+| 查某次测试的结果和局限 | [联调验收记录](engineering/INTEGRATION_TESTING.md) |
 
-## 功能设计
+## 按需查阅
 
-- 社会演化　[小镇 T1–T3](product/FEATURE_TOWN_SOCIETY.md) · [理论与观察标准](product/FEATURE_SOCIAL_EVOLUTION.md) · [公共林地实验与实施顺序](engineering/SOCIAL_EVOLUTION_PILOT.md)
-- 操作与身份　[可玩小镇与首次体验](product/FEATURE_PLAYABLE_TOWN.md)
-- 居民与社会　[移动](product/FEATURE_AGENT_TRANSIT.md) · [情绪](product/FEATURE_MENTAL_STATE.md) · [需求](product/FEATURE_NEEDS.md) · [经济](product/FEATURE_ECONOMY.md) · [分层认知](product/FEATURE_JEV_COGNITION.md)
-- 场景与画面　[地图](product/FEATURE_WORLD_MAP_V1.md) · [2D 场景](product/FEATURE_WORLD_2D_SCENE.md) · [2.5D 街区](product/FEATURE_VOXEL_2_5D_WORLD_STAGE.md) · [3D 小镇](product/FEATURE_3D_STAGE_V2.md)
+- [产品设计](product/README.md)　玩家体验、居民需求、经济与社会演化。产品需求池不代表排期。
+- [工程实现](engineering/README.md)　开发工具、决策系统、世界规则、UE、契约和协作。
+- [操作手册](operations/README.md)　打包、录制、部署、排障和实验复现。
+- [参考资料](references/README.md)　场景、素材和演示脚本。
+- [历史归档](archive/README.md)　早期地图、Godot 实验和世界规则草案，仅供追溯。
 
-## 目录与维护
+<details>
+<summary>按主题展开全部功能设计</summary>
 
-[产品](product/README.md)收录 `FEATURE_<TOPIC>.md`，新功能在上方补链接。[工程](engineering/README.md)记录实现与接口，[运维](operations/README.md)记录可执行流程，[参考](references/README.md)保存历史方案、估算与演示材料。提交前见[贡献指南](../CONTRIBUTING.md)。
+- 玩家体验　[多身份游戏](product/FEATURE_PLAYABLE_TOWN.md) · [AI 试玩](product/FEATURE_AI_PLAYTEST.md)
+- 居民行为　[移动](product/FEATURE_AGENT_TRANSIT.md) · [情绪](product/FEATURE_MENTAL_STATE.md) · [需求](product/FEATURE_NEEDS.md) · [分层认知试验](product/FEATURE_JEV_COGNITION.md)
+- 自主社会　[小镇 T1–T4](product/FEATURE_TOWN_SOCIETY.md) · [规范、组织、制度与技术传承](product/FEATURE_SOCIAL_EVOLUTION.md)
+- 世界经济　[账本、资产、市场与企业](product/FEATURE_ECONOMY.md)
+- 三维小镇　[视觉方向与样板验收](product/FEATURE_3D_STAGE_V2.md)
+- Web 地图　[地图布局](product/FEATURE_WORLD_MAP_V1.md) · [早期地图方案](archive/README.md)
 
-- [AI 玩家试玩](product/FEATURE_AI_PLAYTEST.md)
+</details>

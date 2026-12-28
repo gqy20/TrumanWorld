@@ -1,6 +1,6 @@
 # Godot 具身世界实验归档
 
-2026-09-27 冻结于 labs。Phase 0–4 和世界页受控接入已完成，Web 默认舞台沿用 [R3F](../product/FEATURE_3D_STAGE_V2.md)。[前置验证](GODOT_3D_CLIENT_SPIKE.md) · [当前架构](CURRENT_ARCHITECTURE.md)
+2026-09-27 冻结于 labs。Phase 0–4 和世界页受控接入已完成，Web 默认舞台沿用 [R3F](../product/FEATURE_3D_STAGE_V2.md)。[前置验证](GODOT_3D_CLIENT_SPIKE.md) · [当前架构](../ARCHITECTURE.md)
 
 下文先记录 2026-08-05 的交付范围，再列实验采用的协议、测试场景与性能预算。预算是目标值。
 
@@ -1084,9 +1084,9 @@ Web 嵌入态以容器实际尺寸驱动 3D viewport，不锁定设计分辨率�
 - [Godot Web 导出](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html)
 - [Godot Dedicated Server](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html)
 - [Godot NavigationAgent3D](https://docs.godotengine.org/en/stable/classes/class_navigationagent3d.html)
-- [当前系统架构](CURRENT_ARCHITECTURE.md)
+- [当前系统架构](../ARCHITECTURE.md)
 - [Godot 3D 客户端技术验证](GODOT_3D_CLIENT_SPIKE.md)
 - [Agent 在途状态](../product/FEATURE_AGENT_TRANSIT.md)
 - [World Map V1](../product/FEATURE_WORLD_MAP_V1.md)
-- [Voxel 2.5D 世界舞台](../product/FEATURE_VOXEL_2_5D_WORLD_STAGE.md)
-- [导演控制平面](DIRECTOR_CONTROL_PLANE.md)
+- [Voxel 2.5D 世界舞台](FEATURE_VOXEL_2_5D_WORLD_STAGE.md)
+- [导演控制平面](../engineering/DIRECTOR_CONTROL_PLANE.md)

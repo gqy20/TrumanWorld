@@ -1,6 +1,6 @@
 # Web 体素舞台
 
-2026-08-01 的实现快照。后续美术与资产规范见 [3D Stage V2](FEATURE_3D_STAGE_V2.md)。
+2026-08-01 的实现快照。后续美术与资产规范见 [3D Stage V2](../product/FEATURE_3D_STAGE_V2.md)。
 
 ## 渲染与交互基线
 

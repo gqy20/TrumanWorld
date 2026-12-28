@@ -26,6 +26,7 @@ class MakeTests(unittest.TestCase):
         self.assertEqual(len(commands), len(set(commands)))
         for target in [
             "doctor",
+            "docs-check",
             "backend-test",
             "ue-build",
             "ue-showcase",
@@ -40,6 +41,7 @@ class MakeTests(unittest.TestCase):
         plan = self.run_make("-n", "acceptance")
         self.assertEqual(plan.returncode, 0, plan.stderr)
         self.assertEqual(plan.stdout.count("ue.py build"), 1)
+        self.assertEqual(plan.stdout.count("scripts/check_docs.py\n"), 1)
         for cmd in (
             "ue.py test",
             "play.py --check showcase",
