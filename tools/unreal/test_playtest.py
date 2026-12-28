@@ -11,6 +11,9 @@ class PlayerTests(unittest.TestCase):
     def test_input_bounds(self):
         row = dict(action="click", x=0, y=719, text="点一下", type="attempt")
         self.assertEqual(playtest.command(row), "click 0 719")
+        self.assertEqual(
+            playtest.command(row | dict(action="type", value="你好")), "type 5L2g5aW9"
+        )
         for invalid in (
             dict(x=1280),
             dict(y=-1),

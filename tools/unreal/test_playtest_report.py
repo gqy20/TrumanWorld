@@ -160,4 +160,5 @@ class PlaytestReportTests(unittest.TestCase):
         )
         text = report(folder).read_text(encoding="utf8")
         self.assertIn("连续 15 步", text)
+        self.assertIn("00:15", text)
         self.assertIn("](screenshots/015.jpg)", text)

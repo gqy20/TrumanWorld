@@ -248,6 +248,7 @@ def _review(folder):
         evidence=evidence,
         verified=verified,
         shots=shots,
+        observations=observations,
         steps=len(actions),
         duration=duration,
         issues=issues,
@@ -299,7 +300,26 @@ def report(folder: Path):
         ]
     if data["warnings"]:
         lines += ["", "## 证据缺口", ""] + ["- " + w for w in data["warnings"][:10]]
-    for filename in ("gameplay.mp4", "commentary.mp4", "timeline.json"):
+    if data["observations"]:
+        lines += ["", "## 解说与操作后画面", ""]
+        for row in data["observations"]:
+            step, at = row.get("step"), row.get("time")
+            if not _number(step) or not _number(at):
+                continue
+            shot = data["shots"].get(step)
+            label = f"{int(at) // 60:02}:{int(at) % 60:02}"
+            if (folder / "commentary.mp4").is_file():
+                label = f"[{label}](commentary.mp4#t={at:.2f})"
+            link = f" · [截图]({shot})" if shot else ""
+            lines.append(f"- {label} · {_clean(row.get('text', ''))}{link}")
+    for clip in sorted((folder / "clips").glob("key-[0-9][0-9].mp4")):
+        lines.append(f"- [原速片段 {clip.stem[-2:]}](clips/{clip.name})")
+    for filename in (
+        "gameplay.mp4",
+        "commentary.mp4",
+        "subtitles.srt",
+        "timeline.json",
+    ):
         if (folder / filename).is_file():
             lines += ["", f"[{filename}]({filename})"]
     path = folder / "report.md"

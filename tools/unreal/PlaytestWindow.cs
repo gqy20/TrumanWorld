@@ -16,7 +16,7 @@ class PlaytestWindow {
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dest, uint flags);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Rectangle rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point pt);
-    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,int msg,IntPtr a,IntPtr b);
+    [DllImport("user32.dll", EntryPoint="PostMessageW", ExactSpelling=true)] static extern bool PostMessage(IntPtr h,int msg,IntPtr a,IntPtr b);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr insert,int x,int y,int w,int z,int flags);
