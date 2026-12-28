@@ -118,6 +118,21 @@ class WorldSavesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             saves.protect(self.folder)
 
+    def test_invalid_frozen_world_and_reserved_writer(self):
+        backup = saves.backup(self.folder)
+        with closing(sqlite3.connect(self.live)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            with self.assertRaises(sqlite3.OperationalError):
+                saves.restore(self.folder, backup)
+            db.rollback()
+        with closing(sqlite3.connect(backup)) as db, db:
+            db.execute(
+                "UPDATE simulation_runs SET metadata=json_set(metadata,'$.run_snapshot.digest','invalid')"
+            )
+        with self.assertRaises(ValueError):
+            saves.restore(self.folder, backup)
+        self.assertEqual(saves.worlds(self.folder)[0][0], self.key)
+
     def test_failed_replace_keeps_current(self):
         backup = saves.backup(self.folder)
         saves.change(self.folder, self.key, "保留")
