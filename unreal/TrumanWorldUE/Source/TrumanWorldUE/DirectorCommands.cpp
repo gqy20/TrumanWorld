@@ -13,6 +13,18 @@ DEFINE_LOG_CATEGORY_STATIC(LogDirectorDesk, Log, All);
 void UDirectorDesk::NativeConstruct()
 {
     Super::NativeConstruct();
+    DesktopPreview = !FPlatformMisc::GetEnvironmentVariable(TEXT("TW_PREVIEW")).IsEmpty();
+    if (DesktopPreview)
+    {
+        const FString Prefs = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_DISPLAY"));
+        if (Prefs.Len()==3)
+        {
+            DisplaySize=FMath::Clamp(Prefs[0]-'0',0,2);
+            DetailLevel=FMath::Clamp(Prefs[1]-'0',0,3);
+            FrameLimit=FMath::Clamp(Prefs[2]-'0',0,1);
+        }
+    }
+    if (IFileManager::Get().FileExists(*(ASandboxGameMode::EvidenceDir() / TEXT("guide.txt")))) Guide=1;
     Showcase = FParse::Param(FCommandLine::Get(), TEXT("TWShowcase"));
     if (FParse::Param(FCommandLine::Get(), TEXT("TWMenu")))
     {

@@ -216,6 +216,18 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
     if (ShowStart<0) ShowStart=Now;
     const double Elapsed = Now-ShowStart;
     if (Showcase) ShowStep(D,Elapsed);
+    if (Guide && !Switching)
+    {
+        if (Role==1) Guide=1;
+        else if (Role==3)
+        {
+            const auto* Place=D.Town->PublicPlaces.Find(SelectedId);
+            if (Guide>=7) Guide=8;
+            else Guide=Place && Place->bPowerOutage ? 3 : 2;
+        }
+        else if (Role==4) Guide=7;
+        else if (Role==2) Guide=Exchanges.Num() ? 6 : ClueCount ? 5 : 4;
+    }
     if (ReplayLines.Num() && (Panel!=EAction::Timeline || Now-ReplayStart>=ReplayLines.Num()*2.5)) ReplayLines.Reset();
     if (!IsPlayer() || !D.CastList.IsValidIndex(D.Selected)) return;
     if (!WatchPeer.IsEmpty())

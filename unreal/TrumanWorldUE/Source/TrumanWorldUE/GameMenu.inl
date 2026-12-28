@@ -8,10 +8,10 @@ if (MenuPage)
     Box(X, Y, 364, 440, Ink);
     Box(X + 32, Y + 35, 32, 3, Gold);
     Text(X+76, Y+23, 250, 26, TEXT("TRUMAN   /   WORLD"), Gold, 11);
-    const TCHAR* Headings[] = {TEXT(""), TEXT("海滨小镇"), TEXT("新建世界"), TEXT("选择身份"), TEXT("继续游戏")};
+    const TCHAR* Headings[] = {TEXT(""), TEXT("海滨小镇"), TEXT("新建世界"), TEXT("选择身份"), TEXT("我的世界"), TEXT("显示设置")};
     Text(X+32, Y+58, 304, 60, Headings[MenuPage], Paper, 31);
     auto Option = [&](int32 Row, int32 Code, FString Label, bool Active = false) {
-        const float Top = MenuPage==3 ? Y+158+Row*49 : Y+171+Row*54;
+        const float Top = MenuPage==1 ? Y+153+Row*52 : MenuPage==3 ? Y+158+Row*49 : Y+171+Row*54;
         const bool Hover = Area(X+32,Top,300,45,EAction::Menu,Code);
         Box(X+32,Top,300,45,Active ? Gold : Hover ? FLinearColor(.05f,.22f,.23f) : Teal);
         Text(X+51,Top,246,45,Label,Active ? Ink : White,14);
@@ -20,12 +20,18 @@ if (MenuPage)
     FString Tip;
     if (MenuPage == 1)
     {
-        Tip = TEXT("一天从港湾的晨光开始。");
-        Option(0,1,TEXT("新建世界"),Saves.IsEmpty());
-        if (Saves.Num()) Option(1,2,TEXT("继续游戏"),true);
-        else Text(X+51,Y+225,246,45,TEXT("暂无本地存档"),Muted,13);
-        Option(2,3,TEXT("退出游戏"));
-        Text(X+32,Y+377,300,30,TEXT("本地模拟    /    自动保存"),Mint,11);
+        Tip = Saves.Num() ? TEXT("欢迎回来。小镇还记得你。") : TEXT("从一个不寻常的早晨开始。");
+        if (Saves.Num()) Option(0,271,TEXT("继续游玩"),true);
+        Option(Saves.Num()?1:0,270,TEXT("开始体验    ·    新手引导"),Saves.IsEmpty());
+        Option(Saves.Num()?2:1,1,TEXT("自定义世界"));
+        if (DesktopPreview || Saves.Num()) Option(Saves.Num()?3:2,2,TEXT("我的世界"));
+        if (DesktopPreview)
+        {
+            Button(X+32,Y+370,94,35,TEXT("显示设置"),EAction::Menu,false,273);
+            Button(X+133,Y+370,94,35,TEXT("观看演示"),EAction::Menu,false,274);
+        }
+        Button(X+234,Y+370,98,35,TEXT("退出游戏"),EAction::Menu,false,3);
+        Text(X+32,Y+404,300,29,TEXT("0.1.0-alpha.1    /    离线    /    自动保存"),Mint,10);
     }
     else if (MenuPage == 2)
     {
@@ -44,10 +50,20 @@ if (MenuPage)
         Option(2,43,TEXT("导演"),Role==3);
         Option(3,44,TEXT("居民"),Role==4);
     }
+    else if (MenuPage==5)
+    {
+        Tip=TEXT("点选切换，保存后重新加载菜单。");
+        const TCHAR* Sizes[]={TEXT("1280 × 720"),TEXT("1600 × 900"),TEXT("1920 × 1080")};
+        const TCHAR* Levels[]={TEXT("低"),TEXT("中"),TEXT("高"),TEXT("极高")};
+        Option(0,276,FString(TEXT("分辨率       "))+Sizes[DisplaySize]);
+        Option(1,277,FString(TEXT("画质           "))+Levels[DetailLevel]);
+        Option(2,278,FrameLimit ? TEXT("帧率上限    60 FPS") : TEXT("帧率上限    30 FPS"));
+    }
     else
     {
+        if (DesktopPreview) Button(X+209,Y+73,123,33,TEXT("管理与备份"),EAction::Menu,false,272);
         const int32 First = Slot / 3 * 3;
-        Tip = FString::Printf(TEXT("自动保存   ·   第 %d / %d 页"), First/3+1, (Saves.Num()+2)/3);
+        Tip = Saves.IsEmpty() ? TEXT("暂无存档，可从备份恢复。") : FString::Printf(TEXT("自动保存   ·   第 %d / %d 页"), First/3+1, (Saves.Num()+2)/3);
         if (First > 0) Button(X+254,Y+119,36,32,TEXT("<"),EAction::Menu,false,53);
         if (First+3 < Saves.Num()) Button(X+296,Y+119,36,32,TEXT(">"),EAction::Menu,false,54);
         for (int32 I=0; I<3 && First+I<Saves.Num(); ++I)
@@ -57,7 +73,8 @@ if (MenuPage)
     if (MenuPage!=1)
     {
         Button(X+32,Y+366,95,42,TEXT("返回"),EAction::Menu,false,4);
-        Button(X+139,Y+366,193,42,MenuPage==3 ? TEXT("进入小镇") : TEXT("选择身份"),EAction::Menu,true,5);
+        if (MenuPage==5) Button(X+139,Y+366,193,42,TEXT("保存设置"),EAction::Menu,true,279);
+        else if (MenuPage!=4 || Saves.Num()) Button(X+139,Y+366,193,42,MenuPage==3 ? TEXT("进入小镇") : TEXT("选择身份"),EAction::Menu,true,5);
     }
     return Layer;
 }
@@ -129,6 +146,26 @@ if (Role && !FullDesk)
         Text(X+114,Y+355,180,36,FString::Printf(TEXT("%d / %d   ·   %d 人"),ListPage+1,FMath::Max(1,(Roster.Num()+5)/6),Roster.Num()),Paper,12,true);
         if (First+6<Roster.Num()) Button(X+300,Y+355,86,36,TEXT("下一页"),EAction::Menu,false,86);
         return Layer;
+    }
+    if (Guide>0 && Guide<=8 && !Conversation && !Journal)
+    {
+        const TCHAR* Prompts[]={
+            TEXT(""),TEXT("观察街区。按 Tab 跟拍居民，或切换导演。"),
+            TEXT("试着让选中地点停电三步，再听听居民怎么说。"),
+            TEXT("停电已生效。换到楚门，看看他能发现什么。"),
+            TEXT("按 E 调查现场。错过停电也可按 T 交谈。"),
+            TEXT("靠近居民，按 T 输入问题，回车发送。"),
+            TEXT("回复已记下。换成另一人，比较各自的记录。"),
+            TEXT("这是你自己的日程。按 J 翻阅个人笔记。"),
+            TEXT("打开工作台，观察干预之后的小镇动态。")};
+        const TCHAR* NextLabels[]={TEXT(""),TEXT("成为导演"),TEXT("断电 3 步"),TEXT("成为楚门"),TEXT("调查现场"),
+            TEXT("交谈"),TEXT("选择居民"),TEXT("切回导演"),TEXT("工作台")};
+        const float GX=Mid-233;
+        Card(GX,85,466,78);
+        Text(GX+14,91,346,28,Prompts[Guide],White,11);
+        Text(GX+14,122,195,31,FString::Printf(TEXT("初见小镇    %02d / 08"),Guide),Mint,11);
+        Button(GX+246,120,88,32,TEXT("跳过"),EAction::Menu,false,280);
+        Button(GX+340,120,112,32,Guide==5 && Witness.IsEmpty() ? TEXT("换位体验") : NextLabels[Guide],EAction::Menu,true,281);
     }
     if (Role==1)
     {

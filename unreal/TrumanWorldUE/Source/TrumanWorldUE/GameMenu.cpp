@@ -23,6 +23,36 @@ void UDirectorDesk::MenuInput(int32 Index)
         }
         return true;
     };
+    if ((MenuPage==1 || MenuPage==4) && Index>=270 && Index<=275)
+    {
+        if (Index==273) { MenuPage=5; return; }
+        const TCHAR* Actions[]={TEXT("guide"),TEXT("resume"),TEXT("manage"),TEXT(""),TEXT("story"),TEXT("advanced")};
+        if (Write(TEXT("choice.txt"),Actions[Index-270])) FGenericPlatformMisc::RequestExit(false);
+        return;
+    }
+    if (MenuPage==5)
+    {
+        if (Index==4) MenuPage=1;
+        if (Index==276) DisplaySize=(DisplaySize+1)%3;
+        if (Index==277) DetailLevel=(DetailLevel+1)%4;
+        if (Index==278) FrameLimit=1-FrameLimit;
+        if (Index==279 && Write(TEXT("choice.txt"),FString::Printf(TEXT("display %d%d%d"),DisplaySize,DetailLevel,FrameLimit)))
+            FGenericPlatformMisc::RequestExit(false);
+        return;
+    }
+    if (Index==280) { Guide=0; return; }
+    if (Index==281 && Guide)
+    {
+        if (Guide==1) MenuInput(73);
+        else if (Guide==2 && Role==3) MenuInput(64);
+        else if (Guide==3) MenuInput(72);
+        else if (Guide==4) MenuInput(66);
+        else if (Guide==5) MenuInput(Witness.IsEmpty() ? 74 : 75);
+        else if (Guide==6) MenuInput(74);
+        else if (Guide==7) MenuInput(73);
+        else { Guide=0; MenuInput(88); }
+        return;
+    }
     if (Index==264 && FullDesk)
     {
         if (ReplayLines.Num()) { ReplayLines.Reset(); return; }
