@@ -25,6 +25,11 @@ def user_dir():
     if override:
         return Path(override).resolve()
     build = ue.workspace_build()
+    base = Path(ue.__file__).resolve().parents[2]
+    if base.parts[-4:] == ("dist", "UE-Preview", "Windows", "Client"):
+        repo = base.parents[3]
+        if (repo / "unreal/TrumanWorldUE/TrumanWorldUE.uproject").is_file():
+            build = repo / "build"
     return (build / "automation" if build else Path(os.environ["LOCALAPPDATA"])) / "TrumanWorldUE"
 
 
@@ -98,8 +103,11 @@ def is_shipping(root):
 
 def check_ready(run, mode):
     ready = run / "ready.txt"
-    if not ready.is_file() or ready.read_text(encoding="utf8").split()[:1] != [mode]:
-        raise RuntimeError(f"Missing Shipping {mode} startup receipt: {ready}")
+    values = ready.read_text(encoding="utf8").split() if ready.is_file() else []
+    if len(values) != 4 or values[0] != mode or not all(v.lstrip("-").isdigit() for v in values[1:]):
+        raise RuntimeError(f"Invalid Shipping {mode} startup receipt: {ready}")
+    shadow, texture, fps = map(int, values[1:])
+    ue.event("shipping.ready", mode=mode, shadow=shadow, texture=texture, fps_limit=fps)
 
 
 def launch(opts):
@@ -108,8 +116,11 @@ def launch(opts):
     exe = game_executable(root)
     if not exe.is_file():
         raise FileNotFoundError(exe)
-    if is_shipping(root) and (opts.run_id or opts.record or opts.story or opts.capture or opts.duration):
-        raise ValueError("Shipping supports local play and snapshots only. Use Play.cmd or Launch.cmd.")
+    if is_shipping(root) and (
+        opts.run_id or opts.record or opts.verify_story or opts.capture or opts.duration
+        or opts.story not in (None, 600)
+    ):
+        raise ValueError("Shipping supports local play, snapshots and the ten-minute story only. Use Play.cmd or Launch.cmd.")
     user = user_dir()
     run = user / "Saved/Automation/runs" / uuid4().hex
     run.mkdir(parents=True)
@@ -275,8 +286,10 @@ def run_game(opts, root, exe, user, run, password):
 def parse_args(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("build").add_argument("--config", choices=("Development", "Shipping"), default="Development")
-    commands.add_parser("release")
+    for action in ("build", "release"):
+        commands.add_parser(action).add_argument(
+            "--config", choices=("Development", "Shipping"), default="Development"
+        )
     game = commands.add_parser("launch")
     game.add_argument("--package", type=Path, default=ARCHIVE / "Windows")
     mode = game.add_mutually_exclusive_group()
@@ -364,7 +377,7 @@ def main():
     elif opts.action == "release":
         from stage_client import portable
 
-        portable(ARCHIVE / "Windows")
+        portable(archive_dir(opts.config) / "Windows")
     else:
         launch(opts)
 

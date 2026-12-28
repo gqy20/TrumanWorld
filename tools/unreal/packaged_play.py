@@ -276,7 +276,10 @@ def main():
     user = demo.user_dir()
     ue.OUT = user / "Saved/Automation"
     display = graphics(
-        args.resolution, args.quality, 30 if args.check == "showcase" else args.fps, shipping=demo.is_shipping(ROOT)
+        args.resolution,
+        args.quality,
+        30 if args.check == "showcase" else args.fps,
+        shipping=demo.is_shipping(ROOT),
     )
     # Private host process. The existing role/lease loop owns all menu and game decisions.
     play.stage = partial(stage, user=user, display=display)
