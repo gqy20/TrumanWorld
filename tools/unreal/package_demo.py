@@ -25,6 +25,11 @@ def user_dir():
     if override:
         return Path(override).resolve()
     build = ue.workspace_build()
+    base = Path(ue.__file__).resolve().parents[2]
+    if base.parts[-4:] == ("dist", "UE-Preview", "Windows", "Client"):
+        repo = base.parents[3]
+        if (repo / "unreal/TrumanWorldUE/TrumanWorldUE.uproject").is_file():
+            build = repo / "build"
     return (build / "automation" if build else Path(os.environ["LOCALAPPDATA"])) / "TrumanWorldUE"
 
 
@@ -98,8 +103,11 @@ def is_shipping(root):
 
 def check_ready(run, mode):
     ready = run / "ready.txt"
-    if not ready.is_file() or ready.read_text(encoding="utf8").split()[:1] != [mode]:
-        raise RuntimeError(f"Missing Shipping {mode} startup receipt: {ready}")
+    values = ready.read_text(encoding="utf8").split() if ready.is_file() else []
+    if len(values) != 4 or values[0] != mode or not all(v.lstrip("-").isdigit() for v in values[1:]):
+        raise RuntimeError(f"Invalid Shipping {mode} startup receipt: {ready}")
+    shadow, texture, fps = map(int, values[1:])
+    ue.event("shipping.ready", mode=mode, shadow=shadow, texture=texture, fps_limit=fps)
 
 
 def launch(opts):

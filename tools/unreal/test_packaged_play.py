@@ -36,6 +36,31 @@ class PackagedPlayTests(unittest.TestCase):
             self.enterContext(patch.object(obj, key, value))
         self.execute = self.enterContext(patch.object(game.ue, "execute"))
 
+    def test_shipping_menu_requires_receipt_without_stdout(self):
+        exe = (
+            self.root / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE-Win64-Shipping.exe"
+        )
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        (self.root / "scene.json").write_text("{}")
+        display = game.graphics("1600x900", "high", 30, shipping=True)
+        self.assertIn("-TWQuality=2", display)
+        self.assertIn("-TWMaxFPS=30", display)
+        self.assertFalse(any(a.startswith("-ExecCmds") for a in display))
+        for receipt in ("", "live 2 2 30", "snapshot 2 2 30"):
+
+            def finish(*args, **kwargs):
+                if receipt:
+                    (game.ue.RUN / "ready.txt").write_text(receipt)
+
+            self.execute.side_effect = finish
+            if receipt.startswith("snapshot"):
+                game.stage("snapshot", user=self.root, display=display, slots=[])
+            else:
+                with self.assertRaises(RuntimeError):
+                    game.stage("snapshot", user=self.root, display=display, slots=[])
+            self.assertEqual(self.execute.call_args.args[2], [])
+
     def test_packaged_menu_preserves_save_labels(self):
         (self.root / "scene.json").write_text("{}")
         path = game.stage(
@@ -127,3 +152,41 @@ class PackagedPlayTests(unittest.TestCase):
                 game.demo.read(folder / "performance.json")["requested_seconds"],
                 seconds,
             )
+
+
+class SilentGameTest(unittest.TestCase):
+    def test_no_stdout_still_polls_and_acknowledges_live(self):
+        import sys
+        import time
+        import uuid
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(game.ue, "RUN", Path(folder)),
+        ):
+            root = Path(folder)
+            (root / "live.json").touch()
+            bridge = game.demo.Live(
+                "http://127.0.0.1:1/api", uuid.uuid4().hex, root, [], game.ue.event, 0
+            )
+            bridge.sent = time.monotonic()
+            bridge.last = {"tick": 1}
+            bridge.pending_request_id = "first"
+            bridge.next_poll = float("inf")
+            child = """from pathlib import Path
+from threading import Event
+Path("live.json").unlink()
+while "live.acknowledged" not in Path("events.jsonl").read_text(encoding="utf8"):
+    Event().wait(.05)
+"""
+            result = game.ue.execute(
+                "packaged",
+                [sys.executable, "-c", child],
+                [],
+                timeout=10,
+                cwd=root,
+                live=bridge,
+            )
+            self.assertTrue(result["routes_ok"])
+            self.assertIsNotNone(bridge.ready)
+            self.assertEqual((root / "packaged.log").stat().st_size, 0)

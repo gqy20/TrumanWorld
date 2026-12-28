@@ -51,6 +51,44 @@ class DemoTest(unittest.TestCase):
         with patch.object(sys, "argv", ["package_demo.py", *args]):
             demo.main()
 
+    def test_preview_user_dir_is_scoped_to_checkout(self):
+        project = self.root / "unreal/TrumanWorldUE/TrumanWorldUE.uproject"
+        project.parent.mkdir(parents=True)
+        project.touch()
+        packaged = self.root / "dist/UE-Preview/Windows/Client/tools/unreal/ue.py"
+        with patch.object(ue, "__file__", str(packaged)):
+            self.assertEqual(demo.user_dir(), self.root / "build/automation/TrumanWorldUE")
+
+    def test_shipping_story_has_no_automated_capture(self):
+        import client
+
+        binary = self.package / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE-Win64-Shipping.exe"
+        binary.touch()
+        (self.package / "scene.json").write_text(json.dumps(dict(items=[{}], roads=[])))
+        def finish(*args, **kwargs):
+            (ue.RUN / "ready.txt").write_text("snapshot 1 1 60")
+            return {}
+        self.execute.side_effect = finish
+        with patch.object(client, "ROOT", self.package):
+            demo.launch(client.options("story", "", ""))
+        _, cmd, markers = self.execute.call_args.args
+        self.assertEqual(cmd[0], binary)
+        self.assertEqual(markers, [])
+        self.assertIn("-TWDemoSeconds=600", cmd)
+        self.assertIn("-TWDemoExit", cmd)
+        self.assertNotIn("-RenderOffscreen", cmd)
+        for args in (["--story", "60"], ["--story", "--verify-story"], ["--capture"]):
+            with self.assertRaises(ValueError):
+                self.run_cli("launch", "--package", str(self.package), *args)
+        self.execute.assert_called_once()
+
+    def test_release_uses_matching_archive(self):
+        with patch("stage_client.portable") as portable:
+            self.run_cli("release")
+            portable.assert_called_once_with(demo.ARCHIVE / "Windows")
+            self.run_cli("release", "--config", "Shipping")
+            portable.assert_called_with(demo.ARCHIVE.parent / "UE-Preview/Windows")
+
     def test_verified_story_checks_interactions(self):
         (self.package / "scene.json").write_text(json.dumps(dict(items=[{}], roads=[])))
         self.run_cli(
