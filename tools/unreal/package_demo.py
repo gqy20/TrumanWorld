@@ -1,4 +1,4 @@
-"""Build a Win64 Development demo or run its packaged snapshot / HTTP Live bridge."""
+"""Build a Win64 demo or preview or run its packaged snapshot / HTTP Live bridge."""
 
 import argparse
 import json
@@ -32,7 +32,12 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def build():
+def archive_dir(config):
+    return ARCHIVE.parent / "UE-Preview" if config == "Shipping" else ARCHIVE
+
+
+def build(config="Development"):
+    archive = archive_dir(config)
     models = read(ue.OUT / "models.json")
     cast = read(ue.OUT / "StudioCast/imported.json")
     snapshot.add_resident_cast(cast, ue.OUT)
@@ -40,7 +45,6 @@ def build():
     if "reef" not in scene.get("street_props", {}):
         raise ValueError("Run the street LOD import before packaging")
     uat = ue.engine_root() / "Engine/Build/BatchFiles/RunUAT.bat"
-    # Shipping excludes the snapshot and live entry points in StartPlay.
     subprocess.run(
         [
             uat,
@@ -49,7 +53,7 @@ def build():
             "-noP4",
             "-unattended",
             "-platform=Win64",
-            "-clientconfig=Development",
+            f"-clientconfig={config}",
             "-build",
             "-cook",
             f"-map={ENTRY}",
@@ -58,13 +62,13 @@ def build():
             "-package",
             "-prereqs",
             "-archive",
-            f"-archivedirectory={ARCHIVE}",
+            f"-archivedirectory={archive}",
             "-utf8output",
         ],
         check=True,
         env=ue.process_env(),
     )
-    root = ARCHIVE / "Windows"
+    root = archive / "Windows"
     if not (root / "TrumanWorldUE.exe").is_file():
         raise FileNotFoundError(root / "TrumanWorldUE.exe")
     (root / "scene.json").write_text(
@@ -82,12 +86,30 @@ def build():
     print(root / "Launch.cmd")
 
 
+def game_executable(root):
+    binaries = root / "TrumanWorldUE/Binaries/Win64"
+    shipping = binaries / "TrumanWorldUE-Win64-Shipping.exe"
+    return shipping if shipping.is_file() else binaries / "TrumanWorldUE.exe"
+
+
+def is_shipping(root):
+    return game_executable(root).name.endswith("-Shipping.exe")
+
+
+def check_ready(run, mode):
+    ready = run / "ready.txt"
+    if not ready.is_file() or ready.read_text(encoding="utf8").split()[:1] != [mode]:
+        raise RuntimeError(f"Missing Shipping {mode} startup receipt: {ready}")
+
+
 def launch(opts):
     root = opts.package.resolve()
     # Start the game directly so timeouts and exit codes refer to it, not the prerequisite bootstrap.
-    exe = root / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe"
+    exe = game_executable(root)
     if not exe.is_file():
         raise FileNotFoundError(exe)
+    if is_shipping(root) and (opts.run_id or opts.record or opts.story or opts.capture or opts.duration):
+        raise ValueError("Shipping supports local play and snapshots only. Use Play.cmd or Launch.cmd.")
     user = user_dir()
     run = user / "Saved/Automation/runs" / uuid4().hex
     run.mkdir(parents=True)
@@ -231,12 +253,14 @@ def run_game(opts, root, exe, user, run, password):
     result = ue.execute(
         "packaged",
         args,
-        markers,
+        [] if is_shipping(root) else markers,
         timeout=seconds + 180 if smoke else None,
         cwd=root / "TrumanWorldUE",
         live=None if opts.archive_frames else bridge,
         context={"simulation_run_id": bridge.run} if bridge else None,
     )
+    if is_shipping(root):
+        check_ready(run, "snapshot")
     if opts.archive_frames:
         from recording import encode_archive
         result["recording"] = encode_archive(run, opts.record, bridge)
@@ -251,7 +275,7 @@ def run_game(opts, root, exe, user, run, password):
 def parse_args(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("build")
+    commands.add_parser("build").add_argument("--config", choices=("Development", "Shipping"), default="Development")
     commands.add_parser("release")
     game = commands.add_parser("launch")
     game.add_argument("--package", type=Path, default=ARCHIVE / "Windows")
@@ -336,7 +360,7 @@ def parse_args(args=None):
 def main():
     opts = parse_args()
     if opts.action == "build":
-        build()
+        build(opts.config)
     elif opts.action == "release":
         from stage_client import portable
 

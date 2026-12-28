@@ -1789,7 +1789,9 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
     }
     const bool LotsChanged = UpdateLots(Data);
     MotionRate = Status == TEXT("running") ? Speed : 0.f;
+#if !UE_BUILD_SHIPPING
     bFilm = FParse::Param(FCommandLine::Get(), TEXT("TWFilm"));
+#endif
     for (auto &Pair : States)
     {
         auto &Slot = WorldAgents.FindOrAdd(Pair.Key);
@@ -1972,12 +1974,16 @@ void ASandboxGameMode::StepLive()
         if (ArchiveFrames > 0 || Files.FileExists(*(Dir / TEXT("stop"))))
         {
             GetWorldTimerManager().ClearTimer(LiveTimer);
+#if UE_BUILD_SHIPPING
+            FGenericPlatformMisc::RequestExit(false);
+#else
             FScreenshotRequest::OnScreenshotRequestProcessed().AddLambda([Tick = LiveTick] {
                 UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_DONE tick=%d"), Tick);
                 FGenericPlatformMisc::RequestExit(false);
             });
             FScreenshotRequest::RequestScreenshot(Dir / TEXT("Live.png"),
                 FParse::Param(FCommandLine::Get(), TEXT("TWDirector")), false);
+#endif
             return;
         }
         const bool bStale = Files.FileExists(*(Dir / TEXT("stale")));

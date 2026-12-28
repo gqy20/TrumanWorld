@@ -53,8 +53,9 @@ ue-showcase: ue-build ## 临时世界完整玩法验收、录制、拼接与解�
 ue-video: ## 重新拼接 MENU_ID 和 RUN_ID 对应的 HUD 录像
 	$(PY) tools/unreal/hud_video.py "$(MENU_ID)" "$(RUN_ID)"
 
-ue-package: ## 构建 UE Win64 包
-	$(PY) tools/unreal/package_demo.py build
+UE_CONFIG ?= Development
+ue-package: ## 构建 Win64，默认 Development，UE_CONFIG=Shipping 生成试玩版
+	$(PY) tools/unreal/package_demo.py build --config "$(UE_CONFIG)"
 
 ue-release: ## 生成便携客户端
 	$(PY) tools/unreal/package_demo.py release
