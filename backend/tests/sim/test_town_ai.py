@@ -121,7 +121,10 @@ async def test_invalid_json_still_counts_usage_and_fences_are_unwrapped(tmp_path
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         calls = Decisions(ledger, client, config=CONFIG)
         assert await calls.complete(0, "reactor", "a", "", json.loads) is None
+        offset = ledger.stat().st_size
         assert await calls.complete(0, "reactor", "a", "", json.loads) == {"action": "keep"}
+        assert report(ledger, offset)["input_tokens"] == 11
+        assert report(ledger, offset)["requests"] == 1
         assert report(ledger)["input_tokens"] == 22
         assert report(ledger)["missing_usage"] == 0
 

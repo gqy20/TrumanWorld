@@ -16,12 +16,12 @@ from scripts.town_api import Decisions, LIMIT
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def report(ledger):
-    rows = (
-        [json.loads(line) for line in ledger.read_text(encoding="utf8").splitlines()]
-        if ledger.exists()
-        else []
-    )
+def report(ledger, offset=0):
+    rows = []
+    if ledger.exists():
+        with ledger.open("rb") as stream:
+            stream.seek(offset)
+            rows = [json.loads(line) for line in stream]
     calls = [r for r in rows if "reserved" in r]
     accepted = [r for r in rows if r.get("accepted")]
     times = sorted(r["latency_ms"] for r in rows if "latency_ms" in r)
@@ -60,13 +60,15 @@ async def session(mode, output):
             )
             if calls.reserved >= LIMIT:
                 raise ValueError("Town AI budget exhausted")
+            offset = ledger.stat().st_size if ledger.exists() else 0
             brain = TownAI(mode, calls)
             token = town_ai.set(brain)
             try:
                 yield brain
             finally:
                 town_ai.reset(token)
-                summary = dict(last_mode=mode, **report(ledger))
+                brain.usage = report(ledger, offset)
+                summary = dict(last_mode=mode, last_session=brain.usage, **report(ledger))
                 (output / "usage.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
                 print(json.dumps(summary), flush=True)
     finally:
@@ -77,6 +79,7 @@ class TownAI:
     def __init__(self, mode, calls):
         self.mode = mode
         self.calls = calls
+        self.usage = {}
         self.last_decision = {}
         self.last_dialogue = None
 

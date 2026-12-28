@@ -65,7 +65,11 @@ async def run(output, mode, steps):
                 folder, steps, 5, controlled=False, ordinary=24, ask=brain.calls, isolated=True
             )
     result = dict(
-        mode=mode, seed=42, elapsed_s=round(perf_counter() - started, 2), **summarize(folder)
+        mode=mode,
+        seed=42,
+        elapsed_s=round(perf_counter() - started, 2),
+        usage={"requests": 0} if mode == "offline" else brain.usage,
+        **summarize(folder),
     )
     (folder.with_suffix(".json")).write_text(json.dumps(result, indent=2), encoding="utf8")
     print(json.dumps(result))
