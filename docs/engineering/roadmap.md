@@ -4,7 +4,21 @@
 
 [产品需求](../product/BACKLOG.md) · [已交付](../../CHANGELOG.md) · [验收记录](INTEGRATION_TESTING.md) · [接口清单](INTEGRATION_BACKLOG.md) · [协作约定](COLLABORATION.md)
 
-## 当前主线 · 楚门的世界
+## 当前主线 · Windows 首次体验
+
+目标为本机离线试玩版 `0.1.0-alpha.1`。[交付约定 INT-021](INTEGRATION_BACKLOG.md#int-021-windows-试玩版) · [玩家流程](../product/FEATURE_PLAYABLE_TOWN.md#r1r5-首次体验)
+
+| 阶段 | 交付与验证 |
+|---|---|
+| R1 | 区分 Shipping 发行和 Development 测试，检查版本、资源清单及摘要 |
+| R2 | 一个 Windows 启动入口，环境检查、进度、失败恢复 |
+| R3 | 主菜单区分快速体验、自定义、继续、存档和设置，持久化偏好 |
+| R4 | 首次体验引导观察、调查、交谈、换人和导演操作，允许跳过 |
+| R5 | 世界管理、备份和恢复、旧档保护、重启续玩 |
+
+后续 R6 优化交互和镜头，R7 接入 AI 配置与 Web，R8 完成独立设备、授权、安装升级和公开发布。
+
+## 楚门的世界
 
 [可玩小镇 P2–P3](../product/FEATURE_PLAYABLE_TOWN.md) 已合入主线。在同一存档中接管人物、交谈、约见、使用设施或切回导演。支持 6、12、30 人，默认离线。
 

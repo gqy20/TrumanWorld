@@ -13,7 +13,7 @@
 ## 功能设计
 
 - 社会演化　[小镇 T1–T3](product/FEATURE_TOWN_SOCIETY.md) · [理论与观察标准](product/FEATURE_SOCIAL_EVOLUTION.md) · [公共林地实验与实施顺序](engineering/SOCIAL_EVOLUTION_PILOT.md)
-- 操作与身份　[可玩小镇 P2](product/FEATURE_PLAYABLE_TOWN.md)
+- 操作与身份　[可玩小镇与首次体验](product/FEATURE_PLAYABLE_TOWN.md)
 - 居民与社会　[移动](product/FEATURE_AGENT_TRANSIT.md) · [情绪](product/FEATURE_MENTAL_STATE.md) · [需求](product/FEATURE_NEEDS.md) · [经济](product/FEATURE_ECONOMY.md) · [分层认知](product/FEATURE_JEV_COGNITION.md)
 - 场景与画面　[地图](product/FEATURE_WORLD_MAP_V1.md) · [2D 场景](product/FEATURE_WORLD_2D_SCENE.md) · [2.5D 街区](product/FEATURE_VOXEL_2_5D_WORLD_STAGE.md) · [3D 小镇](product/FEATURE_3D_STAGE_V2.md)
 
