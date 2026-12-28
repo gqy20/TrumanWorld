@@ -77,6 +77,8 @@ class TownAI:
     def __init__(self, mode, calls):
         self.mode = mode
         self.calls = calls
+        self.last_decision = {}
+        self.last_dialogue = None
 
     def backend(self):
         return TownBackend(self)
@@ -86,13 +88,17 @@ class TownAI:
             "你是小镇居民。只用自然中文一句话回应感受或提问，限六十字，不编造事实、不承诺行动、不复述输入。"
             f"最近话题：{list(topics)[-3:]}。对方说：{text}"
         )
-        return await self.calls.complete(
+        self.last_dialogue = None
+        answer = await self.calls.complete(
             None,
             "dialogue",
             "resident",
             prompt,
             lambda answer: answer if validate(answer, text) else None,
         )
+        if answer:
+            self.last_dialogue = (text, answer)
+        return answer
 
 
 class TownBackend(HeuristicAgentBackend):
@@ -148,13 +154,13 @@ class TownBackend(HeuristicAgentBackend):
         ):
             return base
         peer = world.get("nearby_agent_id")
-        if (
-            self.brain.mode == "hybrid"
-            and tick is not None
-            and tick % 6
-            and not (world.get("encounter_opportunity") or base.action_type == "talk")
-        ):
-            return base
+        key = (getattr(runtime_ctx, "run_id", None), invocation.agent_id)
+        if self.brain.mode == "hybrid" and tick is not None:
+            last = self.brain.last_decision.get(key, -6)
+            if tick - last < 6:
+                return base
+            if tick % 6 and not (world.get("encounter_opportunity") or base.action_type == "talk"):
+                return base
         choices = {"keep": f"沿用原定动作 {base.action_type}"}
         if "rest" in invocation.allowed_actions and base.action_type != "rest":
             choices["rest"] = "短暂休息"
@@ -162,10 +168,13 @@ class TownBackend(HeuristicAgentBackend):
             choices["talk"] = "与身边的人攀谈"
         if len(choices) == 1:
             return base
+        if tick is not None:
+            self.brain.last_decision[key] = tick
         offer = world.get("cafe_offer") or {}
         facts = {
             "地点": world.get("current_location_type"),
             "时段": world.get("time_period"),
+            "小时": world.get("hour"),
             "日程": world.get("daily_schedule"),
             "咖啡价格分": offer.get("price"),
             "库存": offer.get("stock"),

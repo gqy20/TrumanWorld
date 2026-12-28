@@ -87,6 +87,10 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             ctx.tick_no = 6
             assert (await engine.decide_action(action, ctx)).action_type == "rest"
             assert "secret" not in str(sent)
+            action.context["world"]["encounter_opportunity"] = True
+            ctx.tick_no = 7
+            assert (await engine.decide_action(action, ctx)).action_type == "work"
+            assert len(sent) == 1
             assert (await investigation.dialogue_action("想喝咖啡吗"))["answer"] == "今天天气真好。"
             assert "answer" not in await investigation.dialogue_action("喝什么呢")
             assert "answer" not in await investigation.dialogue_action("为什么停电")
