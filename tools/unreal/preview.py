@@ -121,7 +121,13 @@ def launch(saved, prefs, mode):
                     if marker.exists():
                         try:
                             current = Path(marker.read_text(encoding="utf8"))
-                            if (current / "ready.txt").exists():
+                            if (current / "choice.txt").exists() or (
+                                current / "return.txt"
+                            ).exists():
+                                status.configure(text="正在切换场景…")
+                                if root.state() == "withdrawn":
+                                    root.deiconify()
+                            elif (current / "ready.txt").exists():
                                 root.withdraw()
                             else:
                                 status.configure(
