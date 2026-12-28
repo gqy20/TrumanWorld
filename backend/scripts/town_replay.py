@@ -93,6 +93,7 @@ async def capture(
     ask=None,
     through=None,
     ordinary=0,
+    quiet=False,
 ):
     from app.sim.town_deliberation import consult, pending
 
@@ -151,7 +152,8 @@ async def capture(
                     break
             if through is not None and data["tick"] != through:
                 raise RuntimeError("Insufficient steps")
-            print(json.dumps(data["town_society"], ensure_ascii=False))
+            if not quiet:
+                print(json.dumps(data["town_society"], ensure_ascii=False))
     finally:
         await engine.dispose()
 

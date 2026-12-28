@@ -43,6 +43,7 @@ class ReflectionInvocation:
     agent_name: str
     prompt: str
     context: dict[str, Any]
+    event_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass

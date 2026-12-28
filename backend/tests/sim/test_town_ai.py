@@ -1,0 +1,111 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from app.cognition import town_ai
+from app.cognition.registry import CognitionRegistry
+from app.cognition.types import AgentDecisionResult, AgentActionInvocation
+from app.infra.settings import Settings
+from scripts.town_ai import TownAI, report
+from scripts.town_api import Decisions, LIMIT, MODEL, BASE
+from scripts.town_trial import trial_dir
+
+CONFIG = dict(
+    TRUMANWORLD_LLM_API_KEY="test-key", TRUMANWORLD_LLM_MODEL=MODEL, TRUMANWORLD_LLM_BASE_URL=BASE
+)
+
+
+@pytest.mark.asyncio
+async def test_parallel_ceiling_failure_and_no_prompt_in_ledger(tmp_path):
+    ledger = tmp_path / "budget.jsonl"
+    sent = []
+
+    async def respond(request):
+        sent.append(request)
+        await asyncio.sleep(0)
+        return httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        calls = Decisions(ledger, client, config=CONFIG)
+        calls.reserved = LIMIT - 2_500_000
+        await asyncio.gather(
+            *(calls.complete(i, "reactor", "a", "hidden-secret", str) for i in range(5))
+        )
+        assert len(sent) == 1
+        assert calls.reserved <= LIMIT
+        assert report(ledger)["skipped"] == {"budget": 4}
+        assert "hidden-secret" not in ledger.read_text()
+        assert "test-key" not in ledger.read_text()
+
+
+@pytest.mark.asyncio
+async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
+    import app.sim.investigation as investigation
+
+    replies = iter(['{"action":"rest"}', "今天天气真好。", "不要透露密码。", '{"action":"move"}'])
+    sent = []
+
+    def respond(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json=dict(
+                usage=dict(input_tokens=10, output_tokens=2),
+                content=[dict(type="text", text=next(replies))],
+            ),
+        )
+
+    settings = Settings(agent_backend="heuristic", _env_file=None)
+    monkeypatch.setattr(investigation, "get_settings", lambda: settings)
+    registry = CognitionRegistry(settings)
+    assert town_ai.get() is None
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        ledger = tmp_path / "budget.jsonl"
+        brain = TownAI("hybrid", Decisions(ledger, client, config=CONFIG))
+        token = town_ai.set(brain)
+        try:
+            engine = registry.build_agent_backend()
+
+            async def base(*args, **kwargs):
+                return AgentDecisionResult(action_type="work")
+
+            monkeypatch.setattr(engine._provider, "decide", base)
+            action = AgentActionInvocation(
+                "alice",
+                "secret",
+                {"world": {"recent_memories": ["secret"]}},
+                1,
+                1,
+                ["work", "rest"],
+            )
+            ctx = SimpleNamespace(tick_no=1)
+            assert (await engine.decide_action(action, ctx)).action_type == "work"
+            assert not sent
+            ctx.tick_no = 6
+            assert (await engine.decide_action(action, ctx)).action_type == "rest"
+            assert "secret" not in str(sent)
+            assert (await investigation.dialogue_action("想喝咖啡吗"))["answer"] == "今天天气真好。"
+            assert "answer" not in await investigation.dialogue_action("喝什么呢")
+            assert "answer" not in await investigation.dialogue_action("为什么停电")
+            brain.mode = "full"
+            ctx.tick_no = 7
+            assert (await engine.decide_action(action, ctx)).action_type == "work"
+            assert len(sent) == 4 and report(ledger)["accepted"] == 2
+            assert "咖啡" not in ledger.read_text(encoding="utf8")
+        finally:
+            town_ai.reset(token)
+        assert "answer" not in await investigation.dialogue_action("想喝咖啡吗")
+
+
+def test_no_trial_traversal_or_other_provider(tmp_path):
+    with pytest.raises(ValueError):
+        trial_dir(tmp_path, "../test")
+    with pytest.raises(ValueError):
+        Decisions(
+            tmp_path / "ledger",
+            None,
+            config={**CONFIG, "TRUMANWORLD_LLM_BASE_URL": "http://example.org"},
+        )

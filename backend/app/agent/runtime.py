@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -302,6 +303,9 @@ class AgentRuntime:
         )
         result = await self.backend.reflect_day(
             ReflectionInvocation(
+                event_counts=dict(
+                    Counter(e["event_type"] for e in daily_events if e.get("event_type"))
+                ),
                 agent_id=agent_id,
                 agent_name=agent_name,
                 prompt=prompt,

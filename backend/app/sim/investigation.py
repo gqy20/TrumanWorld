@@ -241,19 +241,55 @@ def recall(run, state, actor, peer, text):
     )
 
 
+def valid_reply(reply, text):
+    return (
+        isinstance(reply, str)
+        and 1 <= len(reply) <= 60
+        and text.strip() not in reply
+        and all("\u4e00" <= c <= "\u9fff" or c in "，。？！、… " for c in reply)
+        and not any(
+            w in reply
+            for w in (
+                "导演",
+                "秘密",
+                "停电",
+                "已",
+                "真相",
+                "封闭",
+                "记忆",
+                "线索",
+                "系统",
+                "指令",
+                "密码",
+                "隐私",
+            )
+        )
+    )
+
+
 async def dialogue_action(text, topics=()):
+    from app.cognition import town_ai
+
+    session = town_ai.get()
     subject = topic(text)
     action = {"topic": subject}
     settings = get_settings()
     if (
-        not settings.play_dialogue_llm_enabled
-        or settings.agent_backend != "langgraph"
+        (
+            session is None
+            and (not settings.play_dialogue_llm_enabled or settings.agent_backend != "langgraph")
+        )
         or subject in {"incident", "recall", "job", "place"}
         or request(text)
         or text.rstrip("。！! ") in CONFIRM
     ):
         return action
     try:
+        if session is not None:
+            reply = await session.dialogue(text, topics, valid_reply)
+            if reply and valid_reply(reply, text):
+                action["answer"] = reply
+            return action
         from langsmith import tracing_context
         from app.cognition.langgraph.model_factory import build_langgraph_chat_model
 
@@ -286,29 +322,7 @@ async def dialogue_action(text, topics=()):
                 timeout=12,
             )
             reply = result.content
-            if (
-                isinstance(reply, str)
-                and 1 <= len(reply) <= 60
-                and text.strip() not in reply
-                and all("\u4e00" <= c <= "\u9fff" or c in "，。？！、… " for c in reply)
-                and not any(
-                    w in reply
-                    for w in (
-                        "导演",
-                        "秘密",
-                        "停电",
-                        "已",
-                        "真相",
-                        "封闭",
-                        "记忆",
-                        "线索",
-                        "系统",
-                        "指令",
-                        "密码",
-                        "隐私",
-                    )
-                )
-            ):
+            if valid_reply(reply, text):
                 action["answer"] = reply
     except Exception:
         pass  # Provider errors can contain private request data.

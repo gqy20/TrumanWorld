@@ -1,0 +1,195 @@
+"""Opt-in decisions for isolated narrative-world experiments. Never loaded by Shipping."""
+
+import json
+from collections import Counter
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+from dotenv import dotenv_values
+
+from app.cognition import town_ai
+from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
+from app.cognition.types import AgentDecisionResult
+from scripts.town_api import Decisions, LIMIT
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def report(ledger):
+    rows = (
+        [json.loads(line) for line in ledger.read_text(encoding="utf8").splitlines()]
+        if ledger.exists()
+        else []
+    )
+    calls = [r for r in rows if "reserved" in r]
+    accepted = [r for r in rows if r.get("accepted")]
+    times = sorted(r["latency_ms"] for r in rows if "latency_ms" in r)
+    return dict(
+        requests=len(calls),
+        accepted=len(accepted),
+        topics=dict(Counter(r["topic"] for r in accepted)),
+        failures=len(calls) - len(accepted),
+        skipped=dict(
+            Counter(r["status"] for r in rows if r.get("status") in ("budget", "circuit_open"))
+        ),
+        reserved_usd=sum(r["reserved"] for r in calls) / 1e9,
+        estimated_usd=sum(r.get("estimate", 0) for r in rows) / 1e9,
+        input_tokens=sum(r.get("input", 0) for r in rows),
+        output_tokens=sum(r.get("output", 0) for r in rows),
+        median_ms=times[len(times) // 2] if times else None,
+        max_ms=max(times, default=None),
+    )
+
+
+@asynccontextmanager
+async def session(mode, output):
+    if mode not in {"hybrid", "full"} or town_ai.get() is not None:
+        raise ValueError("Expected one isolated AI session")
+    output.mkdir(parents=True, exist_ok=True)
+    ledger = output / "budget.jsonl"
+    lock = output / "active.lock"
+    with lock.open("x"):
+        pass
+    try:
+        async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
+            calls = Decisions(
+                ledger, client, config=dotenv_values(ROOT / ".env", interpolate=False)
+            )
+            if calls.reserved >= LIMIT:
+                raise ValueError("Town AI budget exhausted")
+            brain = TownAI(mode, calls)
+            token = town_ai.set(brain)
+            try:
+                yield brain
+            finally:
+                town_ai.reset(token)
+                summary = dict(mode=mode, **report(ledger))
+                (output / "usage.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
+                print(json.dumps(summary), flush=True)
+    finally:
+        lock.unlink()
+
+
+class TownAI:
+    def __init__(self, mode, calls):
+        self.mode = mode
+        self.calls = calls
+
+    def backend(self):
+        return TownBackend(self)
+
+    async def dialogue(self, text, topics, validate):
+        prompt = (
+            "你是小镇居民。只用自然中文一句话回应感受或提问，限六十字，不编造事实、不承诺行动、不复述输入。"
+            f"最近话题：{list(topics)[-3:]}。对方说：{text}"
+        )
+        return await self.calls.complete(
+            None,
+            "dialogue",
+            "resident",
+            prompt,
+            lambda answer: answer if validate(answer, text) else None,
+        )
+
+
+class TownBackend(HeuristicAgentBackend):
+    def __init__(self, brain):
+        super().__init__()
+        self.brain = brain
+
+    def decision_concurrency_limit(self):
+        return 4
+
+    async def plan_day(self, invocation, runtime_ctx=None):
+        fields = ("morning", "daytime", "evening", "intention")
+        prompt = (
+            f"你是小镇居民{invocation.agent_name}，今天{invocation.context.get('weekday', '')}。"
+            "结合日常生活、工作和社交安排一天。只返回 JSON 对象，所有值用中文短句，"
+            "键为 morning, daytime, evening, intention。每项限三十字。不要编造具体人名或承诺。"
+        )
+
+        def parse(answer):
+            plan = json.loads(answer)
+            if isinstance(plan, dict) and all(
+                isinstance(plan.get(k), str) and 0 < len(plan[k].strip()) <= 30 for k in fields
+            ):
+                return {k: plan[k] for k in fields}
+
+        return await self.brain.calls.complete(
+            getattr(runtime_ctx, "tick_no", None), "planner", invocation.agent_id, prompt, parse
+        )
+
+    async def reflect_day(self, invocation, runtime_ctx=None):
+        from app.sim.investigation import valid_reply
+
+        counts = invocation.event_counts
+        prompt = f"你是{invocation.agent_name}。今日事件数量{dict(counts)}。写一句中文感想，限六十字，不编造事实与人名。"
+        return await self.brain.calls.complete(
+            getattr(runtime_ctx, "tick_no", None),
+            "reflector",
+            invocation.agent_id,
+            prompt,
+            lambda text: {"reflection": text} if valid_reply(text, "<reflection>") else None,
+        )
+
+    async def decide_action(self, invocation, runtime_ctx=None):
+        from app.sim.investigation import valid_reply
+
+        base = await super().decide_action(invocation, runtime_ctx)
+        world = invocation.context.get("world", {})
+        tick = getattr(runtime_ctx, "tick_no", None)
+        if (
+            base.directive_id
+            or world.get("pending_reply")
+            or str(world.get("current_goal")).startswith("move:")
+        ):
+            return base
+        peer = world.get("nearby_agent_id")
+        if (
+            self.brain.mode == "hybrid"
+            and tick is not None
+            and tick % 6
+            and not (world.get("encounter_opportunity") or base.action_type == "talk")
+        ):
+            return base
+        choices = {"keep": f"沿用原定动作 {base.action_type}"}
+        if "rest" in invocation.allowed_actions and base.action_type != "rest":
+            choices["rest"] = "短暂休息"
+        if peer and "talk" in invocation.allowed_actions:
+            choices["talk"] = "与身边的人攀谈"
+        if len(choices) == 1:
+            return base
+        offer = world.get("cafe_offer") or {}
+        facts = {
+            "地点": world.get("current_location_type"),
+            "时段": world.get("time_period"),
+            "日程": world.get("daily_schedule"),
+            "咖啡价格分": offer.get("price"),
+            "库存": offer.get("stock"),
+            "有人在身边": bool(peer),
+        }
+        prompt = (
+            f"你是小镇居民 {invocation.agent_id}。{json.dumps(facts, ensure_ascii=False)}。"
+            f"根据计划和需要选择 {choices}，优先保持日常安排。只返回 JSON 对象，键 action 是选项英文键，"
+            "仅 talk 另带 message 中文一句限六十字，不编造事实或承诺。"
+        )
+
+        def parse(answer):
+            obj = json.loads(answer)
+            if not isinstance(obj, dict) or obj.get("action") not in choices:
+                return None
+            action = obj["action"]
+            if action == "keep":
+                return base
+            if action == "rest":
+                return AgentDecisionResult(action_type="rest")
+            if valid_reply(obj.get("message"), "<talk>"):
+                return AgentDecisionResult(
+                    action_type="talk", target_agent_id=peer, message=obj["message"]
+                )
+
+        return (
+            await self.brain.calls.complete(tick, "reactor", invocation.agent_id, prompt, parse)
+            or base
+        )

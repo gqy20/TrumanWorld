@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+from app.cognition import town_ai
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
 from app.cognition.heuristic.director_backend import HeuristicDirectorBackend
 from app.cognition.langgraph.agent_backend import LangGraphAgentBackend
@@ -56,7 +57,8 @@ class CognitionRegistry:
                 )
                 return HeuristicAgentBackend()
             return LangGraphAgentBackend(self._settings)
-        return HeuristicAgentBackend()
+        session = town_ai.get()
+        return session.backend() if session is not None else HeuristicAgentBackend()
 
     def build_director_backend(self):
         director_backend = self._settings.director_backend or "heuristic"

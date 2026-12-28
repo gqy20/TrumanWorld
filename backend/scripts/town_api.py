@@ -1,6 +1,7 @@
 """Explicit paid replay only. Reserve the peak list price before each non-retried request."""
 
 import json
+from time import perf_counter
 import os
 import httpx
 
@@ -11,17 +12,24 @@ MAX_OUTPUT = 768
 
 
 class Decisions:
-    def __init__(self, ledger, client):
+    def __init__(self, ledger, client, *, config=None):
+        config = os.environ if config is None else config
         if (
-            os.environ.get("TRUMANWORLD_LLM_MODEL") != MODEL
-            or os.environ.get("TRUMANWORLD_LLM_BASE_URL", "").rstrip("/") != BASE
+            config.get("TRUMANWORLD_LLM_MODEL") != MODEL
+            or config.get("TRUMANWORLD_LLM_BASE_URL", "").rstrip("/") != BASE
         ):
             raise ValueError("Unpriced model or endpoint")
-        self.secret = os.environ["TRUMANWORLD_LLM_API_KEY"]
+        self.secret = config.get("TRUMANWORLD_LLM_API_KEY")
+        if not self.secret or not self.secret.isascii() or not self.secret.isprintable():
+            raise ValueError("Missing or invalid model key")
+        self.failures = 0
         self.client = client
         self.ledger = ledger
         self.reserved = (
-            sum(json.loads(line).get("reserved", 0) for line in ledger.read_text().splitlines())
+            sum(
+                json.loads(line).get("reserved", 0)
+                for line in ledger.read_text(encoding="utf8").splitlines()
+            )
             if ledger.exists()
             else 0
         )
@@ -32,6 +40,14 @@ class Decisions:
 
     async def __call__(self, tick, topic, role, facts, choices):
         question = f"你是小镇居民，角色与议题为{role}。根据公开数据{json.dumps(facts, ensure_ascii=False)}（金额分），权衡生活成本、经营及邻居意见。从{json.dumps(choices, ensure_ascii=False)}中选择一项。只输出对应英文键，无标点、解释或推理。"
+        return await self.complete(
+            tick, topic, role, question, lambda text: text if text in choices else None
+        )
+
+    async def complete(self, tick, topic, role, question, parse):
+        if self.failures >= 3:
+            self.record(tick=tick, topic=topic, status="circuit_open")
+            return None
         body = json.dumps(
             dict(
                 model=MODEL,
@@ -49,6 +65,7 @@ class Decisions:
             return None
         self.record(tick=tick, topic=topic, reserved=reserve, model=MODEL)
         self.reserved += reserve
+        started = perf_counter()
         status = "transport"
         try:
             response = await self.client.post(
@@ -64,6 +81,8 @@ class Decisions:
             response.raise_for_status()
             data = response.json()
             usage = data["usage"]
+            if not isinstance(usage, dict) or not {"input_tokens", "output_tokens"} <= usage.keys():
+                raise ValueError
             counts = [
                 usage.get(k, 0)
                 for k in (
@@ -81,12 +100,17 @@ class Decisions:
                 .strip()
                 .strip('"')
             )
-            choice = answer if answer in choices else None
+            choice = parse(answer)
+            self.failures = 0
             self.record(
                 tick=tick,
                 topic=topic,
                 status=status,
-                choice=choice,
+                choice=choice
+                if topic not in {"dialogue", "planner", "reflector", "reactor"}
+                else None,
+                accepted=choice is not None,
+                latency_ms=round((perf_counter() - started) * 1000),
                 role=role,
                 input=fresh,
                 output=out,
@@ -95,6 +119,14 @@ class Decisions:
                 estimate=(fresh + written) * 150 + out * 600 + cached * 3,
             )
             return choice
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            self.record(tick=tick, topic=topic, status=status, choice=None)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            self.failures += 1
+            self.record(
+                tick=tick,
+                topic=topic,
+                status=status,
+                choice=None,
+                accepted=False,
+                latency_ms=round((perf_counter() - started) * 1000),
+            )
             return None
