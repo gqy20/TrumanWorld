@@ -334,7 +334,8 @@ class PlayerBridge(Live):
                     paused=frame["paused"],
                 )
         if scene and self.queued_at is not None and scene["tick"] > self.queued_at:
-            self.receipt(f"上次请求于第 {self.queued_at} 步提交    ·    可继续操作")
+            if not scene["player"]["pending"]:
+                self.receipt("世界已推进，可继续操作")
             self.queued_at = None
         return scene
 
@@ -421,6 +422,29 @@ class PlayerBridge(Live):
             finally:
                 read.unlink(missing_ok=True)
 
+    @staticmethod
+    def action_feedback(response, payload):
+        if response.is_success:
+            return "已排队，等待世界推进"
+        # The HUD releases the local input latch on 未接受 / 失败.
+        if "NOT_ON_SITE" in response.text:
+            return (
+                "未接受 · 对方已走远或正在移动，靠近后再试"
+                if payload.get("agent_id")
+                else "未接受 · 请先抵达现场"
+            )
+        if "ACTION_CONFLICT" in response.text:
+            return "未接受 · 时间已推进或本步已有行动，请核对记录后再试"
+        if response.status_code in (401, 403):
+            return "未接受 · 当前身份不可用，请重新选择角色"
+        if response.status_code == 422:
+            return (
+                "未接受 · 请检查交谈内容和目标"
+                if payload.get("action") == "talk"
+                else "未接受 · 请重新选择行动"
+            )
+        return "请求未接受，请刷新后重试"
+
     def submit_action(self, endpoint, payload):
         response = self.client.post(endpoint, json=payload)
         # Only setting weather is idempotent across a tick boundary.
@@ -462,6 +486,12 @@ class PlayerBridge(Live):
                 player = self.last["player"]
                 allowed = {a["id"] for a in player["peers"]}
                 peer = fields[2] if len(fields) > 2 and fields[2] in allowed else None
+                if (
+                    len(fields) >= 3
+                    and fields[1] in ("67", "77", "82", "94")
+                    and not peer
+                ):
+                    raise ValueError("peer_left")
                 endpoint, payload = command(
                     self.role,
                     text,
@@ -479,13 +509,9 @@ class PlayerBridge(Live):
                     super().poll()
                     return
                 if response.is_success:
-                    self.queued_at = self.last["tick"]
+                    self.queued_at = payload.get("tick", self.last["tick"])
                     self.next_poll = 0
-                message = (
-                    "已排队，等待世界推进"
-                    if response.is_success
-                    else "请求未接受，请刷新后重试"
-                )
+                message = self.action_feedback(response, payload)
                 if endpoint == "environment":
                     self.queued_at = None
                     message = (
@@ -510,7 +536,12 @@ class PlayerBridge(Live):
                         getattr(exc, "response", None), "status_code", None
                     ),
                 )
-                message = "提交失败，请核对行动和连接"
+                if isinstance(exc, httpx.HTTPError):
+                    message = "回执获取失败 · 请先核对记录，避免重复提交"
+                elif exc.args == ("peer_left",):
+                    message = "未接受 · 对方已离开，请靠近后重新选择"
+                else:
+                    message = "提交失败，请检查目标或输入内容"
             action.unlink()
             self.receipt(message)
         super().poll()

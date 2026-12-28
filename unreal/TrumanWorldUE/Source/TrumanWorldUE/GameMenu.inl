@@ -224,22 +224,29 @@ if (Role && !FullDesk)
         if (!ChatInput && !Waiting && !Conversation && !Journal && !Reply.IsEmpty() && GetWorld()->GetTimeSeconds()-ReplyStart<11)
         {
             const FString Words=Reply.Left(FMath::Max(1,int((GetWorld()->GetTimeSeconds()-ReplyStart)*23)));
-            const bool Offer=Reply.Contains(TEXT("确认赴约")) && DialoguePeer==Witness;
+            const bool Offer=Reply.Contains(TEXT("确认赴约")) && !Witness.IsEmpty() && Speaker==Witness && DialoguePeer==Witness;
             Card(Mid-216,H-279,432,104);
             if (Offer)
             {
                 Button(Mid-157,H-319,151,34,TEXT("确认赴约"),EAction::Menu,true,253);
                 Button(Mid+6,H-319,151,34,TEXT("取消提议"),EAction::Menu,false,255);
             }
-            Text(Mid-198,H-273,395,27,Question.IsEmpty() ? TEXT("行动回应") : TEXT("我  ·  ")+Question,Gold,11);
-            Text(Mid-198,H-242,395,27,Words.Left(24),White,13);
-            Text(Mid-198,H-213,395,27,Words.Mid(24),White,13);
+            const FString Caption=ReplyName.IsEmpty() ? FString(TEXT("行动回应")) : ReplyName;
+            Text(Mid-198,H-274,395,23,Caption,Gold,11);
+            for (int32 Row=0; Row<3; ++Row)
+                Text(Mid-198,H-251+Row*23,395,23,Words.Mid(Row*24,24),White,12);
         }
-        if (Waiting && !Question.IsEmpty() && !ChatInput)
+        if (WaitingTick>=0 && !AwaitedPeer.IsEmpty() && !ChatInput && !Journal && !Conversation)
         {
+            const int32 Seconds=FMath::Max(0,int(GetWorld()->GetTimeSeconds()-TalkSentAt));
+            const bool Nearby=Neighbors.ContainsByPredicate([&](const FChoice& C){return C.Id==AwaitedPeer;});
+            const FString Progress=PausedWorld ? TEXT("时间暂停，按 P 继续") :
+                !Nearby ? TEXT("对方已离开，等待核实结果") :
+                PendingInput || MenuMessage.StartsWith(TEXT("已排队")) ? TEXT("已送达，等待下一步回应") :
+                Seconds>=5 ? TEXT("仍在等待回执，请勿重复发送") : TEXT("正在发送…");
             Card(Mid-200,H-244,400,68);
-            Text(Mid-184,H-238,368,26,TEXT("我  ·  ")+Question,Paper);
-            Text(Mid-184,H-211,368,26,TEXT("等待对方回应…"),Gold);
+            Text(Mid-184,H-238,368,26,TEXT("与 ")+ReplyName+TEXT(" 交谈"),Paper);
+            Text(Mid-184,H-211,368,26,FString::Printf(TEXT("%s    %d 秒"),*Progress,Seconds),Gold,12);
         }
         Card(Mid-325,H-163,650,54);
         Button(Mid-315,H-155,124,38,OnSite ? TEXT("E  调查现场") : TEXT("离开现场"),EAction::Menu,OnSite,66);
@@ -289,7 +296,7 @@ if (Role && !FullDesk)
             {
                 const auto& Turn=Exchanges[Exchanges.Num()-1-JournalOffset];
                 Text(L+18,Top+45,300,28,FString::Printf(TEXT("%s   /   第 %d 步"),*Turn.Name,Turn.Tick),Mint,12);
-                const FString Said=Turn.Words.IsEmpty() ? FString(TEXT("对方发起交谈")) : TEXT("我  ·  ")+Turn.Words;
+                const FString Said=Turn.Words.IsEmpty() ? FString(TEXT("居民回应或行动结果")) : TEXT("我  ·  ")+Turn.Words;
                 const int32 Rows=FMath::Clamp((Said.Len()+20)/21,1,6);
                 for (int32 I=0; I<Rows; ++I)
                     Text(L+18,Top+75+I*17,300,17,Said.Mid(21*I,21),Muted,10);
@@ -298,7 +305,10 @@ if (Role && !FullDesk)
                 Button(L+16,Top+254,96,34,TEXT("上一条"),EAction::Menu,false,97);
                 Text(L+116,Top+254,106,34,FString::Printf(TEXT("%d / %d"),Exchanges.Num()-JournalOffset,Exchanges.Num()),Paper,11,true);
                 Button(L+224,Top+254,96,34,TEXT("下一条"),EAction::Menu,false,98);
-                Button(L+16,Top+300,304,35,TEXT("继续交谈   ·   ")+Turn.Name,EAction::Menu,true,89,Turn.Peer);
+                if (Neighbors.ContainsByPredicate([&](const FChoice& C){return C.Id==Turn.Peer;}))
+                    Button(L+16,Top+300,304,35,TEXT("继续交谈   ·   ")+Turn.Name,EAction::Menu,true,89,Turn.Peer);
+                else
+                    Text(L+16,Top+300,304,35,TEXT("对方不在附近，走近后可继续交谈"),Muted,11,true);
             }
         }
     }

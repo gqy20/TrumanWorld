@@ -78,9 +78,15 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
     NoteIndex=FMath::Clamp(NoteIndex,0,FMath::Max(0,Notebook.Num()-1));
     if (!Changed && !Witness.IsEmpty())
         Neighbor=Neighbors.IndexOfByPredicate([&](const FChoice& C){return C.Id==Witness;});
-    if (Neighbor==INDEX_NONE) Conversation=false;
+    const bool LostPeer=!Changed && Neighbor==INDEX_NONE && (Conversation || ChatInput.IsValid());
+    if (LostPeer)
+    {
+        Conversation=false;
+        CloseChat();
+        MenuMessage=WitnessName+TEXT(" 已离开交谈范围，请重新选择居民");
+    }
     SelectPeer();
-    ReadConversation(P,Changed);
+    const bool NewTurn=ReadConversation(P,Changed);
     PlayerName=P.GetStringField(TEXT("name"));
     Work=P.GetStringField(TEXT("job"));
     Plan=P.GetStringField(TEXT("plan"));
@@ -98,8 +104,24 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
     if (Entered!=P.GetBoolField(TEXT("entered"))) { ObjectFocus=0; MenuMessage.Reset(); WatchPeer.Reset(); }
     Entered=P.GetBoolField(TEXT("entered"));
     const FString Answer=P.GetStringField(TEXT("reply"));
-    if (Reply!=Answer || (WaitingTick>=0 && D.Town->LiveTick>WaitingTick)) {Reply=Answer; ReplyStart=GetWorld()->GetTimeSeconds();}
-    if (WaitingTick>=0 && D.Town->LiveTick>WaitingTick) WaitingTick=-1;
+    if (WaitingTick>=0 && D.Town->LiveTick>WaitingTick && !P.GetBoolField(TEXT("pending")))
+    {
+        if (!NewTurn)
+        {
+            if (!AwaitedPeer.IsEmpty())
+            {
+                MenuMessage=TEXT("本步未收到对方回应，请检查距离和交谈记录");
+                Question.Reset();
+            }
+            else if (AwaitingActionReply && !Answer.IsEmpty())
+            {
+                Reply=Answer;
+                ReplyStart=GetWorld()->GetTimeSeconds();
+            }
+        }
+        WaitingTick=-1;
+        AwaitedPeer.Reset();
+    }
     Finding = P.GetStringField(TEXT("feedback"));
     ClueCount = P.GetIntegerField(TEXT("count"));
     ClueTitle = P.GetStringField(TEXT("title"));

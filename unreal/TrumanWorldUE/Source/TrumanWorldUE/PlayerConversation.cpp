@@ -7,7 +7,7 @@ void UDirectorDesk::ChoosePerson(const FString& Id)
     const int32 Index=Neighbors.IndexOfByPredicate([&](const FChoice& C){ return C.Id==Id; });
     if (Index==INDEX_NONE || !IsPlayer() || Switching)
     {
-        MenuMessage=TEXT("请先走近对方");
+        MenuMessage=TEXT("请走到对方身边，在同一地点相距 2.5 米以内再交谈");
         Conversation=false;
         return;
     }
@@ -23,7 +23,8 @@ void UDirectorDesk::Say(const FString& Words)
 {
     if (Witness.IsEmpty() || PendingInput || WaitingTick>=0 || PausedWorld)
     {
-        MenuMessage=TEXT("请确认对方在场，并等待下一步");
+        MenuMessage=PausedWorld ? TEXT("按 P 继续时间后再交谈") :
+            Witness.IsEmpty() ? TEXT("附近没有居民，请走近对方") : TEXT("上次行动尚未结束");
         return;
     }
     DialoguePeer=Witness;
@@ -31,7 +32,7 @@ void UDirectorDesk::Say(const FString& Words)
     MenuInput(82);
 }
 
-void UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
+bool UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
 {
     const FString Previous=Exchanges.IsEmpty() ? FString() : Exchanges.Last().Id;
     Exchanges.Reset();
@@ -39,11 +40,14 @@ void UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
     Belongings.Reset();
     if (Changed)
     {
+        DialoguePeer.Reset();
+        AwaitedPeer.Reset();
+        ReplyName.Reset();
         Speaker.Reset();
         Bubble.Reset();
         JournalOffset=0;
     }
-    if (!IsPlayer()) return;
+    if (!IsPlayer()) return false;
     const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
     if (P.TryGetArrayField(TEXT("relations"),Rows))
         for (const auto& V:*Rows)
@@ -63,11 +67,23 @@ void UDirectorDesk::ReadConversation(const FJsonObject& P,bool Changed)
     JournalOffset=FMath::Clamp(JournalOffset,0,FMath::Max(0,Exchanges.Num()-1));
     if (!Changed && Exchanges.Num() && Exchanges.Last().Id!=Previous)
     {
-        const auto& Latest=Exchanges.Last();
-        Speaker=Latest.Peer;
-        Bubble=Latest.Answer;
-        BubbleStart=GetWorld()->GetTimeSeconds();
-        JournalOffset=0;
-        UE_LOG(LogTemp,Display,TEXT("TW_PLAY_REPLY tick=%d count=%d"),Latest.Tick,Exchanges.Num());
+        const FExchange* Turn=&Exchanges.Last();
+        // Group replies follow the addressee's answer in the same tick.
+        if (WaitingTick>=0 && !AwaitedPeer.IsEmpty())
+        {
+            Turn=nullptr;
+            for (int32 I=Exchanges.Num()-1; I>=0 && Exchanges[I].Tick>WaitingTick; --I)
+                if (Exchanges[I].Peer==AwaitedPeer) { Turn=&Exchanges[I]; break; }
+            if (!Turn) return false;
+        }
+        Speaker=Turn->Peer;
+        Bubble=Reply=Turn->Answer;
+        ReplyName=Turn->Name;
+        Question=Turn->Words;
+        BubbleStart=ReplyStart=GetWorld()->GetTimeSeconds();
+        if (!Journal) JournalOffset=0;
+        UE_LOG(LogTemp,Display,TEXT("TW_PLAY_REPLY tick=%d count=%d"),Turn->Tick,Exchanges.Num());
+        return true;
     }
+    return false;
 }

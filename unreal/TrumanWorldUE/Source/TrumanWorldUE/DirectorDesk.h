@@ -29,7 +29,9 @@ class UDirectorDesk : public UUserWidget
     struct FChoice { FString Id, Name; };
     TArray<FChoice> Roster, Neighbors, Notebook;
     FString Controlled, PlayerName, Work, Plan, Balance, Reply, Question, PlayerRoom;
-    FString DialoguePeer;
+    FString DialoguePeer, AwaitedPeer, ReplyName;
+    double TalkSentAt = 0;
+    bool AwaitingActionReply = false;
     struct FExchange { FString Id, Peer, Name, Words, Answer; int32 Tick; };
     TArray<FExchange> Exchanges;
     FString WatchPeer;
@@ -39,7 +41,7 @@ class UDirectorDesk : public UUserWidget
     int32 JournalOffset=0, WaitingTick=-1;
     FString Speaker, Bubble;
     double BubbleStart=-100.;
-    void ReadConversation(const FJsonObject& P, bool Changed);
+    bool ReadConversation(const FJsonObject& P, bool Changed);
     void ChoosePerson(const FString& Id);
     void Say(const FString& Words);
     FString DemoResident, ShopSite;

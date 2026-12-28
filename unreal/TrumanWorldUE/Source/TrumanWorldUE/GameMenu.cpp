@@ -157,7 +157,6 @@ void UDirectorDesk::MenuInput(int32 Index)
         D->Town->PublicPlaces.GetKeys(Keys);
         Keys.Sort();
         if (!Keys.Num()) return;
-        if (Index==67 || Index==77 || Index==76 || Index==66) Question.Reset();
         if (Index<=62)
         {
             const int32 Current = Keys.IndexOfByKey(SelectedId);
@@ -189,6 +188,10 @@ void UDirectorDesk::MenuInput(int32 Index)
                 if (IsPlayer() && Index<100 && !(Index>=71 && Index<=73))
                 {
                     WaitingTick=D->Town->LiveTick;
+                    TalkSentAt=GetWorld()->GetTimeSeconds();
+                    AwaitingActionReply=Item || Index==76 || Index==66;
+                    AwaitedPeer=(Index==82 || Index==67 || Index==77 || Index==94) ? Witness : FString();
+                    ReplyName=AwaitedPeer.IsEmpty() ? FString() : WitnessName;
                     Reply.Reset();
                     Bubble.Reset();
                     Conversation=Journal=false;
