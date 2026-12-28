@@ -52,6 +52,10 @@ class UResidentMotion : public UAnimInstance
     FTransform CupRest;
     float CupLift = 0, GroundZ = 3;
     void AnimateCup(float Progress);
+    bool IsPoseAnchored() const
+    {
+        return Seated || Seat > 0 || CounterReach > 0 || Action == TEXT("use_object");
+    }
     void LookAtPartner(const FVector& Direction, bool Speaking)
     {
         PartnerDirection=Direction;

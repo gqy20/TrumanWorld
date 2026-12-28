@@ -588,6 +588,13 @@ void UResidentMotion::Express(float Delta, bool Moving)
     Mesh->SetMorphTarget(TEXT("Speak"), FMath::Clamp(Mouth, 0.f, 1.f));
 }
 
+static float ConversationLook(float ActorYaw, const FVector &Direction, bool Anchored)
+{
+    const float Turn = SeatedTurn(ActorYaw, Direction);
+    const float Lead = FMath::DegreesToRadians(28.f);
+    return Anchored ? Turn : FMath::Clamp(Turn, -Lead, Lead);
+}
+
 void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResidentPeer> Peers)
 {
     if (Delta <= 0 || (Paused && !Talking && FacePeer.IsEmpty()))
@@ -611,15 +618,17 @@ void UResidentMotion::Advance(AActor &Actor, float Delta, TConstArrayView<FResid
     // Refresh only while both actors can see each other. Never overwrite a snapshot's talk flag.
     GazeRemaining=Moving ? 0.f : FMath::Max(0.f,GazeRemaining-Delta);
     GazeWeight=FMath::FInterpConstantTo(GazeWeight,GazeRemaining>0 ? 1.f : 0.f,Delta,4.f);
-    const bool Anchored=Seated || Seat>0 || CounterReach>0 || Action==TEXT("use_object");
-    const float Look=GazeRemaining>0 && Anchored ? SeatedTurn(Actor.GetActorRotation().Yaw,PartnerDirection) : 0.f;
+    const bool Anchored = IsPoseAnchored();
+    const float Look = GazeRemaining > 0
+        ? ConversationLook(Actor.GetActorRotation().Yaw, PartnerDirection, Anchored) : 0.f;
     GazeTurn=FMath::FInterpTo(GazeTurn,Look,Delta,9.f);
     Express(Delta, Moving);
     Glance+=GazeTurn-GazeWeight*PeerTurn;
     const bool Rising = Seat > 0 && (Moving || !Seated);
     float Yaw = Facing;
-    if (!Anchored && !Moving && GazeWeight>0)
-        Yaw+=GazeWeight*FMath::FindDeltaAngleDegrees(Yaw,float(PartnerDirection.Rotation().Yaw)-90.f);
+    // Let RInterpConstantTo follow the shortest arc from the actual pose, even across +/-180.
+    if (!Anchored && !Moving && GazeRemaining > 0 && PartnerDirection.SizeSquared2D() >= 1)
+        Yaw = float(PartnerDirection.Rotation().Yaw) - 90.f;
     if (Rising || (Seated && !Moving))
     {
         if (Rising)
@@ -768,6 +777,10 @@ bool FResidentStrideTest::RunTest(const FString &Parameters)
     TestTrue(TEXT("Catch up after two frames"), Sample.Offset().IsNearlyZero());
     Sample.Update(FVector(120,0,0), .4f, 1, 1.f/60, true);
     TestTrue(TEXT("Never blend a teleport"), Sample.Offset().IsNearlyZero());
+    TestTrue(TEXT("Head leads the standing body by at most 28 degrees"),
+        FMath::IsNearlyEqual(ConversationLook(0.f,FVector(-100,0,0),false),FMath::DegreesToRadians(28.f)));
+    TestTrue(TEXT("Relax the neck when the torso faces the partner"),
+        FMath::IsNearlyZero(ConversationLook(90.f,FVector(-100,0,0),false)));
     TestTrue(TEXT("Seated gaze stays within a natural angle"),
         FMath::IsNearlyEqual(SeatedTurn(0.f,FVector(-100,0,0)),FMath::DegreesToRadians(52.f)));
     TestTrue(TEXT("No gaze through the back of a chair"),

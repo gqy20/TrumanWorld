@@ -29,6 +29,12 @@ inline bool SameThread(const FString& Expected, const FString& Link)
     return !Expected.IsEmpty() && Expected.Equals(Link, ESearchCase::CaseSensitive);
 }
 
+// Incremental quadratic ease-out on the fixed director clock, including interrupted moves.
+inline float TransitionStep(int32 Remaining)
+{
+    return 1.f - FMath::Square(1.f - 1.f / FMath::Max(1, Remaining));
+}
+
 inline bool BlocksSubject(const FBox& Bounds, const FVector& Eye, const FVector& Subject)
 {
     return !Bounds.IsInsideOrOn(Subject) &&

@@ -922,7 +922,7 @@ void ATownDirector::Frame()
             (Span.X > Span.Y ? FVector(0,-1,0) : FVector(-1,0,0));
         if (Side.IsNearlyZero())
             Side = FVector(-1,0,0);
-        if (Mode == 8 && FVector::DotProduct(Side, Camera->GetActorLocation()-Aim) < 0)
+        if (!Script && FVector::DotProduct(Side, Camera->GetActorLocation()-Aim) < 0)
             Side *= -1;
         Eye = Aim + Side * FMath::Max(412., Span.Size2D()*1.5) + FVector(0,0,Subjects.Num() > 2 ? 230 : 138);
     }
@@ -991,7 +991,7 @@ void ATownDirector::Frame()
         Eye = Candidates[Angle];
         // Frame runs on the 30 Hz director clock. Cut when the blended view would hide the subject.
         const FVector Previous = Camera->GetActorLocation();
-        if (!ExitFrames && Lens != 4 && Angle == LastAngle && FVector::DistSquared(Previous, Eye) < 180 * 180)
+        if (!ExitFrames && FVector::DistSquared(Previous, Eye) < 180 * 180)
         {
             const FVector Smooth = FMath::Lerp(Previous, Eye, .30);
             if (Clear(Smooth))
@@ -1003,16 +1003,16 @@ void ATownDirector::Frame()
             LastAngle = Angle;
             LastAngleChange = Now;
         }
-        if (ExitFrames && !Clear(Camera->GetActorLocation()))
+        if (ExitFrames && !Clear(FMath::Lerp(Previous, Eye, StoryCamera::TransitionStep(ExitFrames))))
             ExitFrames = 0;
     }
     FRotator ViewRotation = (Aim-Eye).Rotation();
     Fov = FMath::Clamp(Fov * Zoom, 22.f, 106.f);
     if (!Script && ExitFrames > 0)
     {
-        const float Alpha = 1.f / ExitFrames--;
+        const float Alpha = StoryCamera::TransitionStep(ExitFrames--);
         Eye = FMath::Lerp(Camera->GetActorLocation(),Eye,Alpha);
-        ViewRotation = FMath::Lerp(Camera->GetActorRotation(),ViewRotation,Alpha);
+        ViewRotation = FQuat::Slerp(Camera->GetActorQuat(), ViewRotation.Quaternion(), Alpha).Rotator();
         Fov = FMath::Lerp(Camera->GetCameraComponent()->FieldOfView,Fov,Alpha);
     }
     Camera->GetCameraComponent()->SetFieldOfView(Fov);

@@ -20,6 +20,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "Misc/PackageName.h"
 #include "Json.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
@@ -1447,7 +1450,7 @@ bool ASandboxGameMode::StartReplay()
             State.Action = Agent->GetStringField(TEXT("action"));
             State.ClipPath = Agent->GetStringField(TEXT("clip"));
             State.bPaused = Agent->GetBoolField(TEXT("paused"));
-            State.Clip = GeneratedAsset<UAnimSequence>(State.ClipPath, TEXT("Characters/"));
+            State.Clip = ResidentAsset<UAnimSequence>(State.ClipPath);
             TWeakObjectPtr<ASkeletalMeshActor> *ActorSlot = WorldAgents.Find(Key);
             ASkeletalMeshActor *Actor = ActorSlot ? ActorSlot->Get() : nullptr;
             auto *Mesh = Actor ? Actor->GetSkeletalMeshComponent()->GetSkeletalMeshAsset() : nullptr;
@@ -1717,10 +1720,16 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
         for (auto &Pair : Initial)
             WorldAgents.Add(Pair.Key, Pair.Value);
     }
+#if !UE_BUILD_SHIPPING
+    const double RoomsStart = FPlatformTime::Seconds();
+#endif
     if (!PrepareTownInterior(Data) || !SyncAllTownInteractions(Data))
         return false;
     const FString Status = Data->GetStringField(TEXT("status"));
     const float Speed = Data->GetNumberField(TEXT("speed"));
+#if !UE_BUILD_SHIPPING
+    const double ResidentsStart = FPlatformTime::Seconds();
+#endif
     struct FLiveAgent : FWorldAgentState
     {
         FRow Source;
@@ -1787,6 +1796,9 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
             It.RemoveCurrent();
         }
     }
+#if !UE_BUILD_SHIPPING
+    const double LotsStart = FPlatformTime::Seconds();
+#endif
     const bool LotsChanged = UpdateLots(Data);
     MotionRate = Status == TEXT("running") ? Speed : 0.f;
 #if !UE_BUILD_SHIPPING
@@ -1939,12 +1951,44 @@ bool ASandboxGameMode::ConsumeLive(const FString &File)
                *FString::Join(BlackoutLocationIds, TEXT(",")));
     }
     SetTownHour(Hour);
+    // Warm common action changes once per live world, after resolving all required assets.
+    if (LiveTick < 0)
+    {
+        TSet<FSoftObjectPath> Pending;
+        for (const auto &Pair : States)
+        {
+            const FRow *Clips = nullptr;
+            if (!Pair.Value.Source->TryGetObjectField(TEXT("clips"), Clips))
+                continue;
+            for (const TCHAR *Action : {TEXT("idle"), TEXT("sit"), TEXT("talk"), TEXT("use_object"),
+                                        TEXT("carry"), TEXT("drink"), TEXT("read"), TEXT("jog")})
+            {
+                FString Path;
+                if (Pending.Num() < 180 && (*Clips)->TryGetStringField(Action, Path) &&
+                    Path.StartsWith(TEXT("/Game/Generated/Automation/Characters/")) &&
+                    !Path.Contains(TEXT("..")) && FPackageName::IsValidObjectPath(Path) &&
+                    !ResidentAssets.Contains(Path))
+                    Pending.Add(FSoftObjectPath(Path));
+            }
+        }
+        if (!Pending.IsEmpty())
+            LiveClips = UAssetManager::GetStreamableManager().RequestAsyncLoad(Pending.Array());
+        UE_LOG(LogTrumanSnapshot, Display, TEXT("TW_LIVE_PREFETCH clips=%d"), Pending.Num());
+    }
     LiveTick = Tick;
     LiveSpeed = float(Data->GetNumberField(TEXT("speed")));
     UpdatePublicDetails(Data);
     if (auto *Player = GetWorld()->GetFirstPlayerController())
         if (auto *Director = Player->GetHUD<ATownDirector>())
             Director->ApplyLiveFrame(Data);
+#if !UE_BUILD_SHIPPING
+    const double End = FPlatformTime::Seconds();
+    if (End - RoomsStart >= .012)
+        UE_LOG(LogTrumanSnapshot, Display,
+            TEXT("TW_LIVE_COST tick=%d rooms_ms=%.2f residents_ms=%.2f scene_ms=%.2f"),
+            Tick, (ResidentsStart - RoomsStart) * 1000., (LotsStart - ResidentsStart) * 1000.,
+            (End - LotsStart) * 1000.);
+#endif
     UE_LOG(LogTrumanSnapshot, Display,
            TEXT("TW_LIVE_APPLIED tick=%d request_id=%s status=%s speed=%.2f agents=%d"),
            Tick, *Data->GetStringField(TEXT("request_id")), *Status, Speed, States.Num());
@@ -2038,9 +2082,10 @@ void ASandboxGameMode::StepLive()
             if (auto *Partner = WorldAgents.FindRef(Motion->FacePeer).Get())
             {
                 const FVector ToPartner = Partner->GetActorLocation() - Motion->Expected;
-                if (Motion->Seated && Motion->Route.IsEmpty() && Motion->Seat >= .99f)
+                const bool Anchored = Motion->IsPoseAnchored();
+                if (Anchored && Motion->Route.IsEmpty())
                     Turn = SeatedTurn(Actor->GetActorRotation().Yaw, ToPartner);
-                else if (!Motion->Seated && ToPartner.SizeSquared2D() > 1)
+                else if (!Anchored && Motion->Route.IsEmpty() && ToPartner.SizeSquared2D() > 1)
                     Motion->Facing = ToPartner.Rotation().Yaw - 90;
             }
         Motion->PeerTurn = MotionRate == 0 ? Turn
