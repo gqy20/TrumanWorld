@@ -26,6 +26,7 @@ class PlaytestWindow {
     static string root;
     static IntPtr window;
     static Rectangle rect;
+    static int Width,Height,FPS;
 
     static void Scan(){
         pids.Clear();
@@ -59,9 +60,9 @@ class PlaytestWindow {
                     PrintWindow(window,dc,3);
                     g.ReleaseHdc(dc);
                 }
-                double f=Math.Min(1.0,Math.Min(1280.0/rect.Width,720.0/rect.Height));
+                double f=Math.Min(1.0,Math.Min((double)Width/rect.Width,(double)Height/rect.Height));
                 int w=(int)(rect.Width*f),h=(int)(rect.Height*f);
-                draw.DrawImage(b,(1280-w)/2,(720-h)/2,w,h);
+                draw.DrawImage(b,(Width-w)/2,(Height-h)/2,w,h);
             }
         }
     }
@@ -115,19 +116,20 @@ class PlaytestWindow {
 
     // Only enumerate processes in this temporary extraction. Never record the desktop.
     static int Main(string[] a) {
+        Width=int.Parse(a[3]); Height=int.Parse(a[4]); FPS=int.Parse(a[5]);
         root=Path.GetFullPath(a[0])+Path.DirectorySeparatorChar;
         string dir=Path.GetFullPath(a[1]);
-        string command=dir+"/input", latest=dir+"/latest.jpg";
-        string options="-v error -n -f rawvideo -pixel_format bgra -video_size 1280x720 "+
-            "-framerate 15 -i pipe:0 -an -c:v libx264 -preset ultrafast -crf 19 "+
+        string command=dir+"/input", latest=dir+"/latest.png";
+        string options="-v error -n -f rawvideo -pixel_format bgra -video_size " + Width + "x" + Height + " "+
+            "-framerate "+FPS+" -i pipe:0 -an -c:v libx264 -preset veryfast -crf 16 "+
             "-pix_fmt yuv420p -movflags +faststart \""+dir+"/gameplay.mp4\"";
         Console.InputEncoding=new UTF8Encoding(false);
         var config=new ProcessStartInfo(a[2],options) {
             UseShellExecute=false, RedirectStandardInput=true, CreateNoWindow=true
         };
         using(var ff=Process.Start(config))
-        using(var frame=new Bitmap(1280,720,PixelFormat.Format32bppRgb)) {
-            var buffer=new byte[1280*720*4];
+        using(var frame=new Bitmap(Width,Height,PixelFormat.Format32bppRgb)) {
+            var buffer=new byte[Width*Height*4];
             var clock=Stopwatch.StartNew();
             int count=0,last=-1,close=-1,attempt=-1;
             using(var app=Process.Start(new ProcessStartInfo(root+"TrumanWorld.exe"){
@@ -135,14 +137,14 @@ class PlaytestWindow {
             })) {
                 try {
                     while(!app.HasExited) {
-                        int now=(int)(clock.Elapsed.TotalMilliseconds*15/1000);
+                        int now=(int)(clock.Elapsed.TotalMilliseconds*FPS/1000);
                         if(now<count){Thread.Sleep(5);continue;}
-                        int s=now/15;
+                        int s=now/FPS;
                         if(s!=last){Scan();last=s;}
                         window=IntPtr.Zero;
                         rect=Rectangle.Empty;
                         EnumWindows(Find,IntPtr.Zero);
-                        bool game=rect.Width==1280 && rect.Height==720;
+                        bool game=rect.Width==Width && rect.Height==Height;
                         if(File.Exists(dir+"/stop") || s>=660) {
                             if(close<0) close=s;
                             if(game && s>=attempt) { Send(16,0,0); attempt=s+5; }
@@ -154,12 +156,12 @@ class PlaytestWindow {
                         }
                         Grab(frame);
                         if(File.Exists(dir+"/capture")) {
-                            frame.Save(latest,ImageFormat.Jpeg);
+                            frame.Save(latest,ImageFormat.Png);
                             File.Delete(dir+"/capture");
                         }
                         if(now/6 != (count-1)/6 || count==0)
                             File.WriteAllText(dir+"/window", game ? "ready" : "loading");
-                        var data=frame.LockBits(new Rectangle(0,0,1280,720),ImageLockMode.ReadOnly,frame.PixelFormat);
+                        var data=frame.LockBits(new Rectangle(0,0,Width,Height),ImageLockMode.ReadOnly,frame.PixelFormat);
                         Marshal.Copy(data.Scan0,buffer,0,buffer.Length);
                         frame.UnlockBits(data);
                         while(count<=now) {

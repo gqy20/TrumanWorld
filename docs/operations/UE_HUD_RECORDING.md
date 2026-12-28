@@ -4,6 +4,8 @@
 
 在已导入资产的 Windows 开发机运行 `make ue-showcase`。命令增量编译，创建独立的临时世界，验证导演干预、楚门调查与步行、中文交谈、分享笔记、确认次日赴约、接管收信居民、拿取咖啡豆、冲泡、坐下、饮用、进店成交、暂停恢复、切换观察者及返回导演工作台调整天气和速度。默认从 PATH 查找 FFmpeg，也支持 `TW_FFMPEG` 指定实际路径。需要 NVENC 和同目录的 ffprobe。
 
+`make ue-showcase` 默认 2560×1440、Epic、30 FPS。`make ue-playtest` 默认 1920×1080、High、30 FPS。两者默认使用 GPU 离屏渲染，内部画面比例 100%。例如 `make ue-showcase RESOLUTION=1920x1080 QUALITY=high FPS=60`。分辨率可选 1280x720、1600x900、1920x1080、2560x1440、3840x2160，画质可选 low、medium、high、epic，帧率可选 30、60。输出帧率包含补帧，实际性能看帧耗时和 TW_HUD_RECORD_DONE。
+
 两个运行目录各保留 `HUD.mp4`。成片位于 `unreal/TrumanWorldUE/Saved/Automation/runs/<小镇运行 ID>/Showcase.mp4`，无音频。输出前完成拼接、全片解码与帧数核对。复用已有原片可执行 `make ue-video MENU_ID=<菜单运行 ID> RUN_ID=<小镇运行 ID>`，成功后替换该次运行的成片。
 
 `make ue-record DURATION=120 OUTPUT=build/live.mp4` 走打包客户端的定时录制，要求已有 Win64 包和未占用的输出文件名。编排的多身份 HUD 演示使用上述 showcase 命令。

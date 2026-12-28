@@ -43,7 +43,12 @@ def preset():
         ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem))
         and mem.total < 12 * 2**30
     )
-    return "000" if low else "011"
+    if low:
+        return "000"
+    screen = ctypes.windll.user32.GetSystemMetrics
+    if screen(0) >= 1920 and screen(1) >= 1080:
+        return "221"
+    return "011"
 
 
 def preflight(saved):

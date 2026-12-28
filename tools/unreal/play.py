@@ -719,7 +719,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
             guide = selected == "guide"
             who = None
             preview = os.environ.get("TW_PREVIEW")
-            resume = ue.OUT.parent / "last-world.json"
+            resume = Path(os.getenv("TW_PLAYTEST_DIR") or ue.OUT.parent) / "last-world.json"
             if guide:
                 run, size, role = None, 12, 1
             elif selected == "resume":
@@ -740,7 +740,7 @@ def game(api, password, check=False, showcase=False, initial=None, check_seconds
                 run, size, role = selected
 
             def remember(identity, resident=None):
-                if check or showcase:
+                if check or showcase or os.getenv("TW_PLAYTEST_DIR"):
                     return
                 tmp = resume.with_suffix(".tmp")
                 tmp.write_text(

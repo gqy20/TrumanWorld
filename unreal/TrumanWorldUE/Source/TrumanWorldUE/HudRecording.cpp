@@ -2,6 +2,8 @@
 #include "Engine/GameEngine.h"
 #include "Containers/Ticker.h"
 #include "FrameGrabber.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/CoreDelegates.h"
 #include "Slate/SceneViewport.h"
@@ -18,6 +20,10 @@ struct FHudRecording
     FDelegateHandle Tick;
     int32 Written = 0, Dropped = 0, Pending = 0;
     double Next = 0;
+    FString Driver, Run;
+    FIntPoint Dimensions;
+    int32 FPS = 30;
+    bool Ready = false;
 
     bool Open(const FString &Directory, TSharedRef<FSceneViewport> View)
     {
@@ -32,14 +38,20 @@ struct FHudRecording
         const FIntPoint Size = View->GetSizeXY();
         if (Size.X < 2 || Size.Y < 2)
             return false;
+        Dimensions = Size;
+        Run = FPaths::GetCleanFilename(Directory);
+        if (FParse::Param(FCommandLine::Get(), TEXT("TWPlaytest")) &&
+            FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
+            Driver = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_PLAYTEST_DIR"));
+        if (FParse::Param(FCommandLine::Get(), TEXT("TWRecord60"))) FPS = 60;
         void *Read = nullptr;
         if (!FPlatformProcess::CreatePipe(Read, Input, true))
             return false;
         const FString Args = FString::Printf(
             TEXT("-hide_banner -loglevel error -nostdin -n -f rawvideo -pix_fmt bgra -s %dx%d ")
-            TEXT("-filter_threads 2 -framerate 30 -use_wallclock_as_timestamps 1 -i pipe:0 -an -r 30 -fps_mode cfr ")
-            TEXT("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v h264_nvenc -preset p3 -cq 20 ")
-            TEXT("-pix_fmt yuv420p -movflags +faststart \"%s\""), Size.X, Size.Y, *Output);
+            TEXT("-filter_threads 2 -framerate %d -use_wallclock_as_timestamps 1 -i pipe:0 -an -r %d -fps_mode cfr ")
+            TEXT("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2 -c:v h264_nvenc -preset p4 -cq 16 ")
+            TEXT("-pix_fmt yuv420p -movflags +faststart \"%s\""), Size.X, Size.Y, FPS, FPS, *Output);
         Encoder = FPlatformProcess::CreateProc(*Exe, *Args, false, true, true, nullptr, 0, nullptr, nullptr, Read);
         FPlatformProcess::ClosePipe(Read, nullptr);
         if (!Encoder.IsValid())
@@ -56,6 +68,22 @@ struct FHudRecording
     void Pump()
     {
         auto Frames = Grabber->GetCapturedFrames();
+        if (!Driver.IsEmpty() && !Frames.IsEmpty() && Written >= 4)
+        {
+            if (!Ready)
+                Ready = FFileHelper::SaveStringToFile(Run, *(Driver / TEXT("window")),
+                    FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            const FString Request = Driver / TEXT("capture");
+            if (IFileManager::Get().FileExists(*Request))
+            {
+                auto& Buffer = Frames.Last().ColorBuffer;
+                for (auto& Pixel : Buffer) Pixel.A = 255;
+                TArray64<uint8> Image;
+                FImageUtils::PNGCompressImageArray(Dimensions.X, Dimensions.Y, Buffer, Image);
+                if (!Image.IsEmpty() && FFileHelper::SaveArrayToFile(Image, *(Driver / TEXT("latest.png"))))
+                    IFileManager::Get().Delete(*Request);
+            }
+        }
         if (Write.IsValid() && Write.IsReady())
         {
             if (!Write.Consume())
@@ -84,13 +112,14 @@ struct FHudRecording
         {
             ++Pending;
             Grabber->CaptureThisFrame(nullptr);
-            Next = FMath::Max(Now + .001, Next + 1. / 30.);
+            Next = FMath::Max(Now + .001, Next + 1. / FPS);
         }
     }
 
     void Finish()
     {
         FCoreDelegates::OnBeginFrame.Remove(Tick);
+        if (!Driver.IsEmpty()) IFileManager::Get().Delete(*(Driver / TEXT("window")));
         Grabber->StopCapturingFrames();
         FlushRenderingCommands();
         Grabber->Shutdown();

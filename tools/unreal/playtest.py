@@ -1,4 +1,4 @@
-"""Run isolated Shipping sessions. A separate player sends one JSON action per screenshot."""
+"""Run isolated offscreen or explicit Shipping sessions. A separate player sends one JSON action per screenshot."""
 
 import argparse
 import base64
@@ -41,7 +41,7 @@ def append(path, row):
         print(json.dumps(row, ensure_ascii=False), file=stream)
 
 
-def command(row):
+def command(row, size=(1280, 720)):
     action = row["action"]
     text = row["text"]
     if (
@@ -55,7 +55,7 @@ def command(row):
         if (
             type(x) is not int
             or type(y) is not int
-            or not (0 <= x < 1280 and 0 <= y < 720)
+            or not (0 <= x < size[0] and 0 <= y < size[1])
         ):
             raise ValueError("Outside game")
         if action == "scroll":
@@ -82,16 +82,17 @@ def command(row):
 
 def step(folder):
     row = json.load(sys.stdin)
-    command(row)
     if not (folder / "manifest.json").is_file() or (folder / "stop").exists():
         raise ValueError("No active player")
+    info = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
+    command(row, info["size"])
     request = folder / "request.json"
     answer = folder / "answer.json"
     if request.exists():
         raise RuntimeError("Previous action still pending")
     answer.unlink(missing_ok=True)
     dump(request, row)
-    deadline = time.monotonic() + 65
+    deadline = time.monotonic() + 180
     while not answer.exists():
         if (folder / "stop").exists():
             raise RuntimeError("Session ended before screenshot")
@@ -103,12 +104,12 @@ def step(folder):
 
 def ready(folder):
     try:
-        return (folder / "window").read_text() == "ready"
+        return bool((folder / "window").read_text().strip())
     except OSError:
         return False
 
 
-def interact(folder, proc, start):
+def interact(folder, proc, start, size=(1280, 720), offscreen=False):
     request = folder / "request.json"
     count = stalled = 0
     while time.monotonic() - start < 600 and count < 50:
@@ -118,15 +119,25 @@ def interact(folder, proc, start):
             time.sleep(0.15)
             continue
         row = json.loads(request.read_text(encoding="utf8"))
-        payload = command(row)
+        payload = command(row, size)
         action = row["action"]
         if payload and not ready(folder):
             request.unlink()
             dump(folder / "answer.json", {"retry": "Loading, observe before acting"})
             continue
+        if offscreen:
+            deadline = time.monotonic() + 135
+            while not ready(folder):
+                if time.monotonic() > deadline or proc.poll() is not None:
+                    raise RuntimeError("Offscreen viewport did not start")
+                time.sleep(0.2)
         count += 1
         meta = dict(step=count, time=round(time.monotonic() - start, 2))
-        shot = f"screenshots/{count:03}.jpg"
+        if offscreen:
+            marker = folder / "window"
+            meta["segment"] = marker.read_text().strip()
+            meta["elapsed"] = round(max(0, time.time() - marker.stat().st_mtime), 3)
+        shot = f"screenshots/{count:03}.png"
         append(
             folder / "observations.jsonl",
             dict(**meta, type=row["type"], text=row["text"]),
@@ -149,15 +160,15 @@ def interact(folder, proc, start):
                 and proc.poll() is None
             ):
                 time.sleep(0.25)
-        # The recorder acknowledges only after closing this step's JPEG.
+        # The recorder acknowledges only after closing this step's PNG.
         capture = folder / "capture"
         capture.touch()
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + (130 if offscreen else 15)
         while capture.exists():
             if proc.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("Screenshot not acknowledged")
             time.sleep(0.05)
-        (folder / "latest.jpg").replace(folder / shot)
+        (folder / "latest.png").replace(folder / shot)
         extra = {
             k: row[k] for k in ("x", "y", "delta") if k in row and type(row[k]) is int
         }
@@ -178,6 +189,56 @@ def interact(folder, proc, start):
     return "timeout"
 
 
+def host(folder):
+    import asyncio
+    import play
+    import live_demo
+    import ue
+
+    # Keep the existing lease and save handling, only change how the UE stage runs.
+    stage = play.stage
+
+    def render_stage(name, **opts):
+        try:
+            return stage(name, playtest=True, **opts)
+        finally:
+            (folder / "window").unlink(missing_ok=True)
+            if ue.RUN:
+                append(folder / "segments.jsonl", dict(run=ue.RUN.name))
+
+    play.stage = render_stage
+    os.environ["TW_PLAYTEST_DIR"] = str(folder)
+    os.environ["TW_FFMPEG"] = str(hud_video.encoder())
+    os.environ.pop("TW_PREVIEW", None)
+    asyncio.run(
+        live_demo.run(Path(os.environ["TRUMANWORLD_UE_USER_DIR"]), 0, play=play.game)
+    )
+
+
+def finalize(folder):
+    import ue
+
+    keys = [
+        json.loads(line)["run"]
+        for line in (folder / "segments.jsonl").read_text().splitlines()
+    ]
+    with (folder / "events.jsonl").open("wb") as log:
+        for key in keys:
+            with (ue.OUT / "runs" / key / "events.jsonl").open("rb") as source:
+                shutil.copyfileobj(source, log)
+    offsets = hud_video.combine(keys, folder / "gameplay.mp4")
+    # Startup and teardown are not game frames. Align captions to each rendered segment.
+    for name in ("actions", "observations"):
+        path = folder / f"{name}.jsonl"
+        rows = []
+        for line in path.read_text(encoding="utf8").splitlines():
+            row = json.loads(line)
+            row["wall_time"] = row["time"]
+            row["time"] = round(offsets[row["segment"]] + row["elapsed"], 3)
+            rows.append(json.dumps(row, ensure_ascii=False))
+        path.write_text("\n".join(rows) + "\n", encoding="utf8")
+
+
 def record(exe, game, user, folder, profile, goal):
     folder.mkdir(parents=True)
     (folder / "screenshots").mkdir()
@@ -185,10 +246,44 @@ def record(exe, game, user, folder, profile, goal):
         (folder / f"{name}.jsonl").touch()
     saved = user / "Saved"
     saved.mkdir(parents=True)
-    (saved / "display.txt").write_text("011", encoding="ascii")
+    width, height, quality, fps = hud_video.settings()
+    offscreen = exe is None
+    if offscreen:
+        launch = [
+            sys.executable,
+            "-X",
+            "utf8",
+            Path(__file__).resolve(),
+            "host",
+            "--run",
+            folder.name,
+        ]
+    else:
+        display = f"{(1280, 1600, 1920).index(width)}{('low', 'medium', 'high', 'epic').index(quality)}{int(fps == 60)}"
+        (saved / "display.txt").write_text(display, encoding="ascii")
+        launch = [
+            exe,
+            game,
+            folder,
+            hud_video.encoder(),
+            str(width),
+            str(height),
+            str(fps),
+        ]
     info = dict(
         run=folder.name,
-        version=stage_client.PREVIEW,
+        mode="offscreen" if offscreen else "shipping",
+        size=[width, height],
+        quality=quality,
+        fps=fps,
+        version=(
+            "development-"
+            + subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True
+            ).strip()
+        )
+        if offscreen
+        else stage_client.PREVIEW,
         profile=profile,
         goal=goal,
         status="recording",
@@ -201,15 +296,17 @@ def record(exe, game, user, folder, profile, goal):
     print(folder, goal, flush=True)
     try:
         with subprocess.Popen(
-            [exe, game, folder, hud_video.encoder()],
+            launch,
             env=dict(os.environ, TRUMANWORLD_UE_USER_DIR=str(user)),
         ) as proc:
             try:
-                info["outcome"] = interact(folder, proc, start)
+                info["outcome"] = interact(
+                    folder, proc, start, (width, height), offscreen
+                )
             finally:
                 (folder / "stop").touch()
                 try:
-                    code = proc.wait(timeout=65)
+                    code = proc.wait(timeout=155 if offscreen else 65)
                 except subprocess.TimeoutExpired:
                     if proc.poll() is None:
                         subprocess.run(
@@ -227,6 +324,8 @@ def record(exe, game, user, folder, profile, goal):
                     raise
                 if code:
                     raise RuntimeError("Window recorder or preview failed")
+        if offscreen:
+            finalize(folder)
         info["status"] = "completed"
     finally:
         if info["status"] != "completed":
@@ -235,10 +334,11 @@ def record(exe, game, user, folder, profile, goal):
                 (folder / name).unlink(missing_ok=True)
         info["duration"] = round(time.monotonic() - start, 2)
         dump(manifest, info)
-        with (folder / "events.jsonl").open("wb") as log:
-            for src in sorted((saved / "Automation/runs").glob("*/events.jsonl")):
-                with src.open("rb") as stream:
-                    shutil.copyfileobj(stream, log)
+        if not offscreen:
+            with (folder / "events.jsonl").open("wb") as log:
+                for src in sorted((saved / "Automation/runs").glob("*/events.jsonl")):
+                    with src.open("rb") as stream:
+                        shutil.copyfileobj(stream, log)
 
 
 def process(folder):
@@ -251,7 +351,9 @@ def process(folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["one", "suite", "step", "report", "summary"])
+    parser.add_argument(
+        "mode", choices=["one", "suite", "step", "report", "summary", "host"]
+    )
     parser.add_argument("--run", default=os.getenv("RUN", ""))
     parser.add_argument(
         "--profile", choices=PROFILES, default=os.getenv("PROFILE", "newcomer")
@@ -262,6 +364,9 @@ def main():
     if args.profile not in PROFILES or (args.mode == "suite" and len(args.run) > 47):
         parser.error("Invalid profile or suite name")
     base = OUT / args.run
+    if args.mode == "host":
+        host(base)
+        return
     if args.mode == "step":
         step(base)
         return
@@ -288,28 +393,37 @@ def main():
     ]
     if any(f.exists() for f in folders):
         parser.error("Use a new run name to preserve prior evidence")
-    stage_client.verify_preview(archive)
+    visible = os.getenv("VISIBLE", "0")
+    if visible not in ("0", "1"):
+        parser.error("VISIBLE must be 0 or 1")
+    width, *_ = hud_video.settings()
+    if visible == "1":
+        if width > 1920:
+            parser.error("The Shipping launcher supports at most 1920x1080")
+        stage_client.verify_preview(archive)
     with tempfile.TemporaryDirectory(
         dir=ROOT / "build/temp", prefix="playtest-"
     ) as temp:
         root = Path(temp)
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(root)
-        exe = root / "Window.exe"
-        compiler = (
-            Path(os.environ["SystemRoot"])
-            / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-        )
-        subprocess.run(
-            [
-                compiler,
-                "/nologo",
-                "/r:System.Drawing.dll",
-                f"/out:{exe}",
-                Path(__file__).with_name("PlaytestWindow.cs"),
-            ],
-            check=True,
-        )
+        exe = None
+        if visible == "1":
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(root)
+            exe = root / "Window.exe"
+            compiler = (
+                Path(os.environ["SystemRoot"])
+                / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            )
+            subprocess.run(
+                [
+                    compiler,
+                    "/nologo",
+                    "/r:System.Drawing.dll",
+                    f"/out:{exe}",
+                    Path(__file__).with_name("PlaytestWindow.cs"),
+                ],
+                check=True,
+            )
         for folder, profile in zip(folders, profiles, strict=True):
             record(
                 exe,

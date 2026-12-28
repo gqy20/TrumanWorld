@@ -737,8 +737,12 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 raise ValueError("Alice C 动作清单不匹配")
             characters["alice"] = sample
     showcase = getattr(opts,"showcase",False)
-    if showcase:
-        args.extend(["-TWShowcase", "-TWRecordHUD", "-RenderOffscreen", "-ForceRes", "-ExecCmds=t.MaxFPS 30"])
+    recording = showcase or getattr(opts, "playtest", False)
+    if recording:
+        import hud_video
+        args.extend(hud_video.render_args(showcase))
+    else:
+        args.extend(["-ResX=960", "-ResY=540", "-ForceRes"])
     if name == "live":
         assets = [
             json.loads(path.read_text(encoding="utf-8"))
@@ -756,14 +760,12 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
                 "/Engine/Maps/Entry",
                 "-game",
                 "-windowed",
-                "-ResX=1280" if showcase else "-ResX=960",
-                "-ResY=720" if showcase else "-ResY=540",
                 "-TWLive",
                 f"-TWEvidence={RUN.name}",
             ]
         )
         markers = ["TW_LIVE_APPLIED"]
-        if showcase:
+        if recording:
             markers.append("TW_HUD_RECORD_DONE")
         if opts.film:
             args.append("-TWFilm")
@@ -916,7 +918,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append(
             f"TW_SNAPSHOT_READY tick={scene['tick']} agents={agents} places={places} roads={len(scene['roads'])}"
         )
-    args.extend([level, "-game", "-windowed", "-ResX=1280" if showcase else "-ResX=960", "-ResY=720" if showcase else "-ResY=540", "-ForceRes"])
+    args.extend([level, "-game", "-windowed"])
     if name == "test":
         args.extend(
             [
@@ -937,7 +939,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
     if name == "snapshot" and getattr(opts, "menu", False):
         args.extend(["-TWDirector", "-TWMenu", "-ModelContextProtocolPort=18036", "-TWHour=16", f"-TWEvidence={RUN.name}"])
         markers.append("TW_DESK_READY")
-        if showcase:
+        if recording:
             markers.append("TW_HUD_RECORD_DONE")
         if opts.check:
             args.extend(["-TWMenuCheck", "-RenderOffscreen"])

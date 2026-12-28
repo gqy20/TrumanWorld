@@ -8,11 +8,55 @@ import playtest
 
 
 class PlayerTests(unittest.TestCase):
+    @patch.dict("os.environ", clear=True)
+    def test_render_profiles(self):
+        video = playtest.hud_video
+        self.assertEqual(video.settings(), (1920, 1080, "high", 30))
+        self.assertEqual(video.settings(True), (2560, 1440, "epic", 30))
+        for showcase in (True, False):
+            args = video.render_args(showcase)
+            self.assertIn("-RenderOffscreen", args)
+            self.assertIn("-TWShowcase" if showcase else "-TWPlaytest", args)
+            self.assertIn("r.ScreenPercentage 100", " ".join(args))
+        with patch.dict("os.environ", RESOLUTION="3840x2160", FPS="60"):
+            self.assertIn("-TWRecord60", video.render_args(True))
+        for key in ("QUALITY", "FPS", "RESOLUTION"):
+            with (
+                patch.dict("os.environ", {key: "30,quit"}),
+                self.assertRaises(ValueError),
+            ):
+                video.render_args(False)
+
+    def test_captions_skip_loading_between_processes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for key in ("menu", "town"):
+                path = folder / "runs" / key
+                path.mkdir(parents=True)
+                (path / "events.jsonl").touch()
+                playtest.append(folder / "segments.jsonl", dict(run=key))
+            for name in ("actions", "observations"):
+                playtest.append(
+                    folder / f"{name}.jsonl", dict(segment="town", time=60, elapsed=2)
+                )
+            with (
+                patch("ue.OUT", folder),
+                patch("hud_video.combine", return_value={"menu": 0, "town": 7.5}),
+            ):
+                playtest.finalize(folder)
+            for name in ("actions", "observations"):
+                row = json.loads((folder / f"{name}.jsonl").read_text())
+                self.assertEqual((row["time"], row["wall_time"]), (9.5, 60))
+
     def test_input_bounds(self):
         row = dict(action="click", x=0, y=719, text="点一下", type="attempt")
         self.assertEqual(playtest.command(row), "click 0 719")
         self.assertEqual(
             playtest.command(row | dict(action="type", value="你好")), "type 5L2g5aW9"
+        )
+        self.assertEqual(
+            playtest.command(row | dict(x=1919, y=1079), (1920, 1080)),
+            "click 1919 1079",
         )
         for invalid in (
             dict(x=1280),
@@ -36,7 +80,7 @@ class PlayerTests(unittest.TestCase):
 
             def capture(_):
                 if (folder / "capture").exists():
-                    (folder / "latest.jpg").write_bytes(b"frame")
+                    (folder / "latest.png").write_bytes(b"frame")
                     (folder / "capture").unlink()
 
             wait.side_effect = capture
@@ -65,7 +109,7 @@ class PlayerTests(unittest.TestCase):
             root = Path(tmp)
             folder = root / "evidence"
 
-            def interrupted(output, proc, start):
+            def interrupted(output, proc, start, *args):
                 (output / "input").write_text("test")
                 (output / "request.json").touch()
                 raise RuntimeError("interrupted")

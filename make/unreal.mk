@@ -64,10 +64,14 @@ ue-run: ## 其他 UE 子命令，UE_ARGS 指定完整参数
 	$(UET) $(UE_ARGS)
 
 PROFILE ?= newcomer
-export PROFILE RUN
+VISIBLE ?= 0
+export PROFILE RUN VISIBLE RESOLUTION QUALITY FPS
+ifeq ($(VISIBLE),0)
+ue-playtest ue-playtest-suite: ue-build
+endif
 PLAYTEST := $(PY) tools/unreal/playtest.py
 .PHONY: ue-playtest ue-playtest-suite ue-playtest-step ue-playtest-report ue-playtest-summary
-ue-playtest: ## 启动独立 AI 玩家局，指定 RUN 和 PROFILE
+ue-playtest: ## 默认离屏 AI 试玩，指定 RUN 和 PROFILE，VISIBLE=1 打开正式版
 	$(PLAYTEST) one
 
 ue-playtest-suite: ## 串行启动三名玩家，指定 RUN 批次

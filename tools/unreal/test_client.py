@@ -11,6 +11,13 @@ import preview
 
 
 class ClientTest(unittest.TestCase):
+    @patch("preview.ctypes.windll", create=True)
+    def test_first_launch_uses_high_only_when_it_fits(self, win):
+        win.kernel32.GlobalMemoryStatusEx.return_value = 0
+        win.user32.GetSystemMetrics.side_effect = [1920, 1080, 1366]
+        self.assertEqual(preview.preset(), "221")
+        self.assertEqual(preview.preset(), "011")
+
     def test_native_menu_settings_are_bounded(self):
         self.assertEqual(
             preview.display("011"),

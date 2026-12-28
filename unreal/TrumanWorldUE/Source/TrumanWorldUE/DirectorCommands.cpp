@@ -13,6 +13,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogDirectorDesk, Log, All);
 void UDirectorDesk::NativeConstruct()
 {
     Super::NativeConstruct();
+#if !UE_BUILD_SHIPPING
+    const FString Driver = FPlatformMisc::GetEnvironmentVariable(TEXT("TW_PLAYTEST_DIR"));
+    if (!Driver.IsEmpty() && FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
+        && FParse::Param(FCommandLine::Get(), TEXT("TWPlaytest")))
+    {
+        FTimerHandle Poll;
+        GetWorld()->GetTimerManager().SetTimer(Poll, FTimerDelegate::CreateWeakLambda(this,
+            [this,Driver]{ OffscreenInput(Driver); }), .05f, true);
+    }
+#endif
     DesktopPreview = !FPlatformMisc::GetEnvironmentVariable(TEXT("TW_PREVIEW")).IsEmpty();
     if (DesktopPreview)
     {

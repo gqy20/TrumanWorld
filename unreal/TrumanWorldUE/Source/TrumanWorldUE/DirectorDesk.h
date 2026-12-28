@@ -16,6 +16,9 @@ class UDirectorDesk : public UUserWidget
     int32 MenuPage = 0, Population = 6, Slot = -1, Role = 0;
     int32 Guide = 0, DisplaySize = 0, DetailLevel = 1, FrameLimit = 1;
     bool DesktopPreview = false;
+#if !UE_BUILD_SHIPPING
+    void OffscreenInput(const FString& Directory);
+#endif
     friend class ATownDirector;
     FString MenuMessage, HomeSite, Witness, WitnessName, Finding, ClueTitle, ClueDetail, NearbySite;
     bool Switching = false, Steering = false, Showcase = false, PendingInput = false;
