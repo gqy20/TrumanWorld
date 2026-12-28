@@ -134,6 +134,9 @@ def launch(saved, prefs, mode):
                                     root.deiconify()
                         except OSError:
                             pass
+                    elif root.state() == "withdrawn":
+                        status.configure(text="正在切换场景…")
+                        root.deiconify()
                     root.after(200, update)
 
                 root.after(200, update)

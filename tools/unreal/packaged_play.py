@@ -95,6 +95,7 @@ def stage(name, *, user, display, **opts):
     folder = ue.OUT / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-%fZ")
     folder.mkdir(parents=True)
     ue.RUN, ue.CURRENT = folder, name
+    signal = None
     if not opts.get("check") and os.environ.get("TW_PREVIEW"):
         signal = Path(os.environ["TW_PREVIEW"]) / "stage"
         tmp = signal.with_suffix(".tmp")
@@ -162,6 +163,8 @@ def stage(name, *, user, display, **opts):
             cwd=ROOT / "TrumanWorldUE",
             live=bridge,
         )
+        if signal and ((folder/"choice.txt").exists() or (folder/"return.txt").exists()):
+            signal.unlink(missing_ok=True)
         if shipping:
             demo.check_ready(folder, name)
         if automated and name == "live":

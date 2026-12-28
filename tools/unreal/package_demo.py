@@ -261,6 +261,8 @@ def run_game(opts, root, exe, user, run, password):
     if smoke:
         args.extend(["-RenderOffscreen", "-unattended", "-nosound"])
     seconds = bridge.frame_count * 2 if opts.archive_frames else opts.duration + (opts.story or 0)
+    if opts.story and os.environ.get("TW_PREVIEW"):
+        (Path(os.environ["TW_PREVIEW"]) / "stage").write_text(str(run), encoding="utf8")
     result = ue.execute(
         "packaged",
         args,

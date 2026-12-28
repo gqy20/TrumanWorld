@@ -236,7 +236,7 @@ if __name__ == "__main__":
     else:
         if "--check" in sys.argv:
             verify(ROOT)
-            if not (ROOT / "TrumanWorldUE/Binaries/Win64/TrumanWorldUE.exe").is_file():
+            if not demo.game_executable(ROOT).is_file():
                 raise FileNotFoundError("Missing game binary")
             demo.read(ROOT / "scene.json")
             demo.read(ROOT / "bridge.json")
