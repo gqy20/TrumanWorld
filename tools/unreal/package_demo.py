@@ -1,4 +1,4 @@
-"""Build a Win64 Development demo or run its packaged snapshot / HTTP Live bridge."""
+"""Build a Win64 demo or preview or run its packaged snapshot / HTTP Live bridge."""
 
 import argparse
 import json
@@ -32,7 +32,12 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def build():
+def archive_dir(config):
+    return ARCHIVE.parent / "UE-Preview" if config == "Shipping" else ARCHIVE
+
+
+def build(config="Development"):
+    archive = archive_dir(config)
     models = read(ue.OUT / "models.json")
     cast = read(ue.OUT / "StudioCast/imported.json")
     snapshot.add_resident_cast(cast, ue.OUT)
@@ -40,7 +45,6 @@ def build():
     if "reef" not in scene.get("street_props", {}):
         raise ValueError("Run the street LOD import before packaging")
     uat = ue.engine_root() / "Engine/Build/BatchFiles/RunUAT.bat"
-    # Shipping excludes the snapshot and live entry points in StartPlay.
     subprocess.run(
         [
             uat,
@@ -49,7 +53,7 @@ def build():
             "-noP4",
             "-unattended",
             "-platform=Win64",
-            "-clientconfig=Development",
+            f"-clientconfig={config}",
             "-build",
             "-cook",
             f"-map={ENTRY}",
@@ -58,13 +62,13 @@ def build():
             "-package",
             "-prereqs",
             "-archive",
-            f"-archivedirectory={ARCHIVE}",
+            f"-archivedirectory={archive}",
             "-utf8output",
         ],
         check=True,
         env=ue.process_env(),
     )
-    root = ARCHIVE / "Windows"
+    root = archive / "Windows"
     if not (root / "TrumanWorldUE.exe").is_file():
         raise FileNotFoundError(root / "TrumanWorldUE.exe")
     (root / "scene.json").write_text(
@@ -251,7 +255,7 @@ def run_game(opts, root, exe, user, run, password):
 def parse_args(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("build")
+    commands.add_parser("build").add_argument("--config", choices=("Development", "Shipping"), default="Development")
     commands.add_parser("release")
     game = commands.add_parser("launch")
     game.add_argument("--package", type=Path, default=ARCHIVE / "Windows")
@@ -336,7 +340,7 @@ def parse_args(args=None):
 def main():
     opts = parse_args()
     if opts.action == "build":
-        build()
+        build(opts.config)
     elif opts.action == "release":
         from stage_client import portable
 
