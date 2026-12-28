@@ -18,6 +18,7 @@ from uuid import uuid4
 from sqlalchemy import func, or_, select
 
 from app.agent.runtime import RuntimeContext
+from app.cognition import town_ai
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
 from app.infra.logging import get_logger
 from app.infra.settings import get_settings
@@ -369,6 +370,8 @@ async def run_morning_planning(
             **world_ctx,
             "personality": agent.personality or {},
         }
+        if town_ai.get() is not None:
+            extended_ctx["daily_schedule"] = agent.current_plan or {}
         if personal := focus(growth.get(agent.id, [])):
             extended_ctx["growth"] = personal
         mental_state_summary = derive_mental_state_summary(agent.status)

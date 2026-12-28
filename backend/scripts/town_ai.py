@@ -113,19 +113,34 @@ class TownBackend(HeuristicAgentBackend):
         return 4
 
     async def plan_day(self, invocation, runtime_ctx=None):
-        fields = ("morning", "daytime", "evening", "intention")
+        from app.sim.investigation import valid_reply
+
+        schedule = invocation.context.get("daily_schedule", {})
+        options = {}
+        for period in ("morning", "daytime", "evening"):
+            goal = schedule.get(period)
+            if goal in ("work", "commute"):
+                options[period] = [goal]
+            else:
+                options[period] = ["rest", "socialize", "wander"]
+                if goal in ("prepare_day", "home"):
+                    options[period].append(goal)
         prompt = (
             f"你是小镇居民{invocation.agent_name}，今天{invocation.context.get('weekday', '')}。"
-            "结合日常生活、工作和社交安排一天。只返回 JSON 对象，所有值用中文短句，"
-            "键为 morning, daytime, evening, intention。每项限三十字。不要编造具体人名或承诺。"
+            f"各时段从对应列表选一个英文动作码：{json.dumps(options)}。"
+            "只返回 JSON 对象，键为 morning, daytime, evening, intention。"
+            "intention 用一句中文描述今天的打算，限三十字，不编造人名或承诺。"
         )
 
         def parse(answer):
             plan = json.loads(answer)
-            if isinstance(plan, dict) and all(
-                isinstance(plan.get(k), str) and 0 < len(plan[k].strip()) <= 30 for k in fields
+            if not isinstance(plan, dict) or not all(
+                plan.get(k) in allowed for k, allowed in options.items()
             ):
-                return {k: plan[k] for k in fields}
+                return None
+            intention = plan.get("intention")
+            if valid_reply(intention, "<plan>") and len(intention) <= 30:
+                return {k: plan[k] for k in (*options, "intention")}
 
         return await self.brain.calls.complete(
             getattr(runtime_ctx, "tick_no", None), "planner", invocation.agent_id, prompt, parse

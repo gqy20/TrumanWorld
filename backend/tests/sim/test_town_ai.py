@@ -129,6 +129,21 @@ async def test_invalid_json_still_counts_usage_and_fences_are_unwrapped(tmp_path
         assert report(ledger)["missing_usage"] == 0
 
 
+@pytest.mark.asyncio
+async def test_planner_keeps_shift_and_rejects_prose_as_goal():
+    plan = dict(morning="commute", daytime="work", evening="rest", intention="下班后想休息一下。")
+
+    async def complete(tick, topic, role, prompt, parse):
+        for invalid in ("去办公室", "rest", None):
+            assert parse(json.dumps(plan | {"morning": invalid})) is None
+        return parse(json.dumps(plan))
+
+    engine = TownAI("hybrid", SimpleNamespace(complete=complete)).backend()
+    ctx = {"daily_schedule": {"morning": "commute", "daytime": "work"}}
+    invocation = SimpleNamespace(agent_name="A", agent_id="a", context=ctx)
+    assert await engine.plan_day(invocation) == plan
+
+
 def test_no_trial_traversal_or_other_provider(tmp_path):
     with pytest.raises(ValueError):
         trial_dir(tmp_path, "../test")
