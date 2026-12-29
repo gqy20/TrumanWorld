@@ -368,6 +368,7 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
     visit = await choose(12)
     assert visit.action_type == "move" and visit.target_location_id == "private-id"
     assert brain.action_changes[12][0].peer == "peer-id"
+    assert brain.offers["visit"] == brain.offers["walk"] == 1
     assert (await choose(13)).action_type == "rest" and "walk0" not in prompts[-1]
     world.update(
         nearby_agent_id="stranger",
@@ -415,9 +416,26 @@ def test_visit_waits_briefly_on_site_and_can_only_greet_the_intended_person():
     assert arrive(55) is None
 
 
+def test_visits_can_choose_a_person_at_a_venue_already_on_the_itinerary():
+    from scripts.town_choices import options
+
+    world = dict(
+        current_goal="talk",
+        current_location_id="home",
+        hour=10,
+        public_destinations={"station": "plaza"},
+        shared_topics={str(i): dict(venue="station", topic="散步") for i in range(5)},
+    )
+    base = AgentDecisionResult("move", target_location_id="station")
+    menu, _, visits = options(world, ["move"], base, can_walk=True, can_act=False)
+    assert "walk0" not in menu
+    assert visits == {"visit0": "0", "visit1": "1", "visit2": "2"}
+
+
 def test_public_options_require_connected_capacity_and_own_facilities():
-    from app.sim.runtime_context_utils import _public_destinations
-    from app.sim.world import WorldState, LocationState
+    from app.sim.activity import ActivityInstance
+    from app.sim.runtime_context_utils import _public_destinations, build_agent_world_context
+    from app.sim.world import WorldState, LocationState, AgentState
     from app.sim.world_map import WorldMapTopology, WorldMapNode, WorldMapEdge
     from datetime import datetime
 
@@ -433,6 +451,25 @@ def test_public_options_require_connected_capacity_and_own_facilities():
     )
     world = WorldState(datetime(2026, 3, 3), locations=sites, topology=topology)
     assert _public_destinations(world, "home", []) == {"cafe": "cafe", "plaza": "plaza"}
+    actor = AgentState("a", "Alice", "home")
+    world.agents[actor.id] = actor
+    actor.activity = ActivityInstance(
+        "act", "a", "prepare_meal", "performing", 0, world.current_time, None, 300
+    )
+
+    def destinations():
+        return build_agent_world_context(
+            world=world,
+            agent_id="a",
+            current_goal="wander",
+            current_location_id="home",
+            home_location_id="home",
+            nearby_agent_id=None,
+        ).get("public_destinations")
+
+    assert not destinations()
+    actor.activity.status = "completed"
+    assert destinations() == {"cafe": "cafe", "plaza": "plaza"}
     sites["plaza"].capacity = 1
     sites["plaza"].occupants.add("guest")
     assert not _public_destinations(world, "home", ["cafe"])
@@ -486,7 +523,14 @@ def test_final_receipts_require_exact_public_actor_target_and_link(tmp_path):
             town_society=dict(businesses=[], residents=[]),
         )
         (tmp_path / f"{tick:04}.json").write_text(json.dumps(frame))
-    r = summarize(tmp_path, changes)["receipts"]
+    result = summarize(tmp_path, changes)
+    assert result["public_matches"] == {
+        0: ["visit", False],
+        4: ["start_activity", False],
+        5: ["wording", True],
+        8: ["talk", False],
+    }
+    r = result["receipts"]
     assert r["visit"] == {
         "chosen": 1,
         "observed": 1,

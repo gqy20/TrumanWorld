@@ -103,6 +103,7 @@ class TownAI:
         self.last_walk = {}
         self.last_activity = {}
         self.action_changes = {}
+        self.offers = Counter()
         self.last_dialogue = None
 
     def backend(self):
@@ -239,6 +240,17 @@ class TownBackend(HeuristicAgentBackend):
         )
         if len(choices) == 1:
             return base
+        self.brain.offers.update(
+            {
+                "visit"
+                if code in visits
+                else "walk"
+                if code.startswith("walk")
+                else result.action_type
+                for code, result in results.items()
+                if code != "keep"
+            }
+        )
         if tick is not None:
             self.brain.last_decision[key] = tick
         offer = world.get("cafe_offer") or {}

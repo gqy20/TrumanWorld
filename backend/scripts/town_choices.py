@@ -144,20 +144,23 @@ def options(world, allowed, base, *, can_walk, can_act):
     if free and can_walk and "move" in allowed:
         blocked = world.get("unavailable_location_ids", [])
         for i, (target, kind) in enumerate(world.get("public_destinations", {}).items()):
-            if kind not in VENUES or target in (here, base.target_location_id) or target in blocked:
+            if kind not in VENUES or target == here or target in blocked:
                 continue
-            code = f"walk{i}"
-            choices[code] = f"自己去{VENUES[kind]}散步"
-            results[code] = AgentDecisionResult(
-                "move", target_location_id=target, payload={"intent_source": "self_walk"}
-            )
+            if target != base.target_location_id:
+                code = f"walk{i}"
+                choices[code] = f"自己去{VENUES[kind]}散步"
+                results[code] = AgentDecisionResult(
+                    "move", target_location_id=target, payload={"intent_source": "self_walk"}
+                )
+            if len(visits) >= 3:
+                continue
             for other, row in topics.items():
                 if (
                     row.get("venue") == target
                     and other not in people
                     and row.get("topic") in QUESTIONS
                 ):
-                    visit = f"visit{i}"
+                    visit = f"visit{len(visits)}"
                     choices[visit] = (
                         f"回{VENUES[kind]}找昨天聊{row['topic']}的{row.get('name') or '熟人'}，不确定对方在不在"
                     )
@@ -165,7 +168,8 @@ def options(world, allowed, base, *, can_walk, can_act):
                     results[visit] = AgentDecisionResult(
                         "move", target_location_id=target, payload={"intent_source": "social_visit"}
                     )
-                    break
+                    if len(visits) == 3:
+                        break
     if free and can_act and "start_activity" in allowed:
         for row in world.get("available_activities", []):
             kind = row["activity_type"]

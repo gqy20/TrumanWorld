@@ -1,0 +1,189 @@
+"""Regression checks for the published cross-day comparisons."""
+
+import csv
+from datetime import UTC, datetime, timedelta
+from io import StringIO
+import json
+
+import pytest
+
+from scripts.town_study import (
+    MODEL,
+    CONFIRM,
+    REUNION,
+    TOMORROW,
+    decisions,
+    ledger,
+    link_decision,
+    next_frame,
+    outing_counts,
+    paired,
+    topic_counts,
+    trial_metrics,
+)
+
+
+def test_pairing_uses_each_world_once_and_discloses_missing_opportunities():
+    rows = [
+        (11, dict(y=0, n=1), dict(y=1, n=1)),
+        (23, dict(y=100, n=100), dict(y=100, n=100)),
+        (37, dict(y=0, n=0), dict(y=1, n=1)),
+        (53, None, dict(y=1, n=1)),
+    ]
+    r = paired(rows, "y", "n")
+    assert r["n"] == 2 and r["omitted"] == [37, 53]
+    assert r["higher"] == 1 and r["ties"] == 1 and r["lower"] == 0
+    assert r["mean"] == 50 and r["ci95"] == [0, 100] and r["sign_p"] == 1
+    assert paired([(11, None, None)], "missing") == {"n": 0, "omitted": [11]}
+
+
+def test_only_preceding_day_dialogues_can_support_a_followup():
+    dialogs = {
+        "a": [(0, "p", "q", "想喝咖啡吗？"), (0, "q", "p", "好啊。")],
+        "b": [(1, "q", "p", "昨天说到咖啡，你喜欢哪种？"), (1, "p", "q", "我想喝拿铁。")],
+        "c": [(1, "q", "p", "昨天说到咖啡。")],
+        "d": [(2, "p", "q", "昨天说到咖啡。")],
+        "e": [(0, "p", "r", "一起去广场吧。")],
+        "f": [(1, "r", "p", "昨天说到广场。")],
+        "g": [(1, "r", "p", "昨天聊过咖啡。")],
+        "h": [(0, "x", "z", "海边"), (1, "z", "x", "好")],
+        "i": [(2, "x", "z", "昨天聊过海边。")],
+        "j": [(0, "a", "b", "喷泉"), (0, "b", "a", "好"), (0, "c", "b", "也好")],
+        "k": [(1, "b", "a", "昨天聊过喷泉。")],
+    }
+    assert topic_counts(dialogs) == dict(continued=1, replied=1)
+
+
+def test_clock_allows_delayed_sleep_but_no_gaps_in_waking_hours():
+    end = datetime(2026, 3, 3, 6, tzinfo=UTC)
+    assert next_frame(end - timedelta(minutes=425), end)
+    assert next_frame(end - timedelta(minutes=405), end)
+    assert not next_frame(end - timedelta(minutes=430), end)
+    assert not next_frame(end - timedelta(minutes=425), end + timedelta(minutes=5))
+    assert not next_frame(end, end + timedelta(minutes=10))
+
+
+def test_public_event_can_only_link_once_to_correct_tick_resident_and_accepted_action():
+    event = dict(id="x", event_type="move")
+    approvals = {(5, "a", "move"): 88}
+    with pytest.raises(ValueError, match="Wrong event"):
+        link_decision("wording", event, 5, "a", approvals)
+    with pytest.raises(ValueError, match="No accepted"):
+        link_decision("visit", event, 5, "b", approvals)
+    assert link_decision("visit", event, 5, "a", approvals) == 88
+    with pytest.raises(ValueError, match="No accepted"):
+        link_decision("walk", event, 5, "a", approvals)
+
+
+def test_action_receipts_cannot_claim_extra_completions_or_lost_choices():
+    action = dict(chosen=1, observed=1, completed=1)
+    sample = dict(
+        action_outcomes={"observed": 1},
+        receipts={"visit": action},
+        usage={"changes": {"visit": 1}, "overrides": {"rest->move": 1, "talk->talk": 2}},
+    )
+    assert decisions(sample)["visit_pending"] == 0
+    assert decisions(sample)["action_changed"] == 1
+    action["completed"] = 2
+    with pytest.raises(ValueError, match="Duplicate"):
+        decisions(sample)
+    action["completed"] = 1
+    sample["usage"] = {}
+    with pytest.raises(ValueError, match="differ"):
+        decisions(sample)
+
+
+def test_outing_requires_a_reply_and_both_partners_present_during_the_due_window():
+    def speech(key, tick, a, b, message, onsite=True):
+        return dict(
+            id=key,
+            tick_no=tick,
+            actor_agent_id=a,
+            target_agent_id=b,
+            onsite=onsite,
+            payload=dict(outing_id="root", message=message),
+        )
+
+    start = datetime(2026, 3, 2, 6, tzinfo=UTC)
+    end = start + timedelta(hours=30)
+    rows = [
+        speech("root", 160, "a", "b", TOMORROW),
+        speech("reply", 161, "b", "a", CONFIRM),
+        speech("too_early", 170, "a", "b", REUNION),
+        speech("wrong_pair", 290, "a", "c", REUNION),
+        speech("remote", 291, "a", "b", REUNION, False),
+    ]
+    assert outing_counts(rows, start, end - timedelta(minutes=5)) == dict(confirmed=1, due=0, met=0)
+    assert outing_counts(rows, start, end) == dict(confirmed=1, due=1, met=0)
+    rows.append(speech("met", 292, "b", "a", REUNION))
+    assert outing_counts(rows, start, end) == dict(confirmed=1, due=1, met=1)
+
+
+def test_unfinished_and_contaminated_trials_are_not_used_as_controls(tmp_path):
+    trial = tmp_path / "blind-211"
+    folder = trial / "isolated"
+    folder.mkdir(parents=True)
+    metrics = dict(calls=1, accepted=1, skipped=0, valid_nights=0, reactor_accepted=0)
+    assert not trial_metrics(trial, metrics, {})["included"]
+    sample = dict(
+        mode="hybrid",
+        seed=211,
+        focus_hint=False,
+        tick=312,
+        elapsed_s=1,
+        usage=dict(requests=1, accepted=1),
+        action_outcomes={},
+        memories=[],
+    )
+    result = folder / "hybrid.json"
+    result.write_text(json.dumps(sample))
+    row = trial_metrics(trial, metrics, {})
+    assert row["sample"] == "replication" and not row["included"]
+    sample["focus_hint"] = True
+    result.write_text(json.dumps(sample))
+    with pytest.raises(ValueError, match="focus condition"):
+        trial_metrics(trial, metrics, {})
+    sample.update(focus_hint=False, tick=1440)
+    sample["usage"].update(prior_focus_scheduled=0, prior_reflections_used=1)
+    result.write_text(json.dumps(sample))
+    with pytest.raises(ValueError, match="Schedule mismatch"):
+        trial_metrics(trial, metrics, {})
+
+
+def test_response_receipts_reconcile_every_reservation_and_exclude_private_fields(tmp_path):
+    start = dict(
+        request=1,
+        topic="planner",
+        tick=0,
+        model=MODEL,
+        reserved=12000,
+        utc="2026-12-29T15:30:00+00:00",
+    )
+    answer = dict(
+        request=1,
+        topic="planner",
+        tick=0,
+        status=200,
+        accepted=False,
+        output=2,
+        input=4,
+        cached=0,
+        written=0,
+        peak=3600,
+        estimate=1800,
+        response_hash="a" * 64,
+        choice="must not be exported",
+    )
+    raw = [start, dict(start, request=2), answer, dict(start, request=3)]
+    (tmp_path / "budget.jsonl").write_text("\n".join(json.dumps(x) for x in raw))
+    target = StringIO()
+    entries = {1: (12000, 3600), 2: (12000, None), 3: (12000, None)}
+    bad = dict(entries)
+    bad[1] = (12000, 3500)
+    with pytest.raises(ValueError, match="Unreconciled"):
+        ledger(tmp_path, bad, set(), csv.writer(StringIO()))
+    row = ledger(tmp_path, entries, set(), csv.writer(target))
+    assert not entries
+    assert row["calls"] == 3 and row["metered"] == 1 and row["accepted"] == 0
+    assert row["retained"] == 24000 and row["estimate"] == 1800
+    assert "must not be exported" not in target.getvalue()

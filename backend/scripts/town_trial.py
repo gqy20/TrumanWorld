@@ -26,6 +26,7 @@ def summarize(folder, action_changes=None):
     pending = dict(action_changes or {})
     outcomes = dict(observed=0, listening=0, encounter=0, other=0)
     receipts = defaultdict(Counter)
+    public_matches = {}
     tracking = {}
     visits = {}
     previous_tick = None
@@ -61,8 +62,12 @@ def summarize(folder, action_changes=None):
                 public = next((event for event in actions if change.matches(event)), None)
                 if public:
                     status = "observed"
-                    if change.message and public["payload"].get("message") == change.message:
+                    verbatim = bool(
+                        change.message and public["payload"].get("message") == change.message
+                    )
+                    if verbatim:
                         log["verbatim"] += 1
+                    public_matches[public["id"]] = [change.kind, verbatim]
                     field = {"move": "movement_id", "start_activity": "activity_id"}.get(
                         change.action
                     )
@@ -175,6 +180,7 @@ def summarize(folder, action_changes=None):
     return dict(
         action_outcomes=outcomes,
         receipts=receipts,
+        public_matches=public_matches,
         start=first["world_time"],
         end=frame["world_time"],
         tick=frame["tick"],
@@ -242,6 +248,7 @@ async def run(output, mode, steps, seed, budget_usd, *, shared=False, use_focus=
     result = dict(
         mode=mode,
         focus_hint=use_focus and mode != "offline",
+        offers={} if mode == "offline" else brain.offers,
         seed=seed,
         memories=memories,
         elapsed_s=round(perf_counter() - started, 2),
@@ -249,6 +256,7 @@ async def run(output, mode, steps, seed, budget_usd, *, shared=False, use_focus=
         **summarize(folder, None if mode == "offline" else brain.action_changes),
     )
     (folder.with_suffix(".json")).write_text(json.dumps(result, indent=2), encoding="utf8")
+    result.pop("public_matches")
     print(json.dumps(result))
 
 
