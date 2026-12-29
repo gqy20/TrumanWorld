@@ -1,5 +1,6 @@
 """Explicit paid replay only. Reserve the peak list price before each non-retried request."""
 
+from asyncio import Lock, sleep
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
@@ -71,6 +72,8 @@ class Decisions:
         if not self.secret or not self.secret.isascii() or not self.secret.isprintable():
             raise ValueError("Missing or invalid model key")
         self.failures = 0
+        self.stopped = False
+        self.recovery = Lock()
         self.client = client
         self.ledger = ledger
         self.reserved = (
@@ -93,9 +96,23 @@ class Decisions:
         )
 
     async def complete(self, tick, topic, role, question, parse):
-        if self.failures >= 3:
+        # Pause only batch studies. Probe with the next decision, never resend a paid request.
+        if self.study and self.failures >= 3 and not self.stopped:
+            async with self.recovery:
+                if self.failures >= 3 and not self.stopped:
+                    self.record(tick=tick, topic=topic, status="cooldown")
+                    await sleep(15)
+                    if self.failures >= 3 and not self.stopped:
+                        answer = await self._send(tick, topic, role, question, parse)
+                        if self.failures >= 3:
+                            self.stopped = True
+                        return answer
+        if self.stopped or self.failures >= 3:
             self.record(tick=tick, topic=topic, status="circuit_open")
             return None
+        return await self._send(tick, topic, role, question, parse)
+
+    async def _send(self, tick, topic, role, question, parse):
         body = json.dumps(
             dict(
                 model=MODEL,
@@ -191,13 +208,16 @@ class Decisions:
                 **receipt,
             )
             return choice
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
-            self.failures = 3 if status in (400, 401, 403, 404, 429) else self.failures + 1
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            self.failures += 1
+            if isinstance(status, int) and 400 <= status < 500 and status != 408:
+                self.stopped = True
             self.record(
                 tick=tick,
                 topic=topic,
                 status=status,
                 choice=None,
+                error=type(exc).__name__,
                 accepted=False,
                 latency_ms=round((perf_counter() - started) * 1000),
                 **receipt,

@@ -597,6 +597,76 @@ async def test_study_retains_unreported_hold_and_accounts_for_rejected_answers(t
         assert "do-not-export" not in ledger.read_text() and "private" not in ledger.read_text()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recover", [True, False])
+async def test_study_pauses_and_probes_once_with_a_new_decision(tmp_path, monkeypatch, recover):
+    from contextlib import closing
+
+    sent, pauses = [], []
+
+    async def pause(seconds):
+        pauses.append(seconds)
+        await asyncio.sleep(0)
+
+    async def respond(request):
+        sent.append(json.loads(request.content)["messages"][0]["content"])
+        await asyncio.sleep(0)
+        if len(sent) <= 3 or not recover:
+            raise httpx.ReadTimeout("sensitive timeout details")
+        return httpx.Response(
+            200,
+            json=dict(
+                usage=dict(input_tokens=1, output_tokens=1), content=[dict(type="text", text="ok")]
+            ),
+        )
+
+    monkeypatch.setattr("scripts.town_api.sleep", pause)
+    ledger = tmp_path / "budget.jsonl"
+    with closing(sqlite3.connect(":memory:")) as db:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            calls = Decisions(ledger, client, config=CONFIG, study=StudyBudget(db, LIMIT))
+            for i in range(3):
+                assert await calls.complete(i, "reactor", "a", str(i), str) is None
+            answers = await asyncio.gather(
+                *(calls.complete(i, "reactor", "a", str(i), str) for i in range(3, 6))
+            )
+            assert pauses == [15]
+            assert answers == (["ok"] * 3 if recover else [None] * 3)
+            assert sent == list(map(str, range(6 if recover else 4)))
+            assert report(ledger)["skipped"] == ({} if recover else {"circuit_open": 2})
+            assert "sensitive" not in ledger.read_text()
+            assert report(ledger)["cooldowns"] == 1
+
+
+@pytest.mark.asyncio
+async def test_late_success_cannot_reopen_after_auth_or_rate_failure(tmp_path):
+    from contextlib import closing
+
+    async def respond(request):
+        if b"slow" in request.content:
+            await asyncio.sleep(0)
+            return httpx.Response(
+                200,
+                json=dict(
+                    usage=dict(input_tokens=1, output_tokens=1),
+                    content=[dict(type="text", text="ok")],
+                ),
+            )
+        return httpx.Response(429)
+
+    ledger = tmp_path / "budget.jsonl"
+    with closing(sqlite3.connect(":memory:")) as db:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            calls = Decisions(ledger, client, config=CONFIG, study=StudyBudget(db, LIMIT))
+            assert await asyncio.gather(
+                calls.complete(1, "reactor", "a", "slow", str),
+                calls.complete(1, "reactor", "b", "fast", str),
+            ) == ["ok", None]
+            assert not await calls.complete(2, "reactor", "a", "fast", str)
+    assert report(ledger)["requests"] == 2
+    assert report(ledger)["skipped"] == {"circuit_open": 1}
+
+
 def test_no_trial_traversal_or_other_provider(tmp_path):
     with pytest.raises(ValueError):
         trial_dir(tmp_path, "trial", "../study")

@@ -42,6 +42,7 @@ def report(ledger, offset=0):
         prior_focus_scheduled=sum(r.get("scheduled", False) for r in rows),
         topics=dict(Counter(r["topic"] for r in accepted)),
         failures=len(calls) - len(accepted),
+        cooldowns=sum(r.get("status") == "cooldown" for r in rows),
         skipped=dict(
             Counter(r["status"] for r in rows if r.get("status") in ("budget", "circuit_open"))
         ),
@@ -64,7 +65,10 @@ async def session(mode, output, *, limit=LIMIT, study=None, use_focus=True):
     with lock.open("x"):
         pass
     try:
-        async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
+        timeout = httpx.Timeout(10, read=25) if study else 8
+        async with httpx.AsyncClient(
+            timeout=timeout, trust_env=False, follow_redirects=False
+        ) as client:
             calls = Decisions(
                 ledger,
                 client,
