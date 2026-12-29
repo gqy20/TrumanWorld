@@ -29,6 +29,10 @@ def summarize(folder):
     work = 0
     lines = Counter()
     speakers = defaultdict(set)
+    dialogues = defaultdict(Counter)
+    last_opening = {}
+    all_lines = set()
+    repeat_opportunities = repeat_starts = 0
     for path in frames:
         frame = json.loads(path.read_bytes())
         shops = frame["town_society"]["businesses"]
@@ -46,8 +50,21 @@ def summarize(folder):
                 work += 1
             elif kind == "speech":
                 payload = item["payload"]
-                lines[payload["message"]] += 1
-                speakers[payload["conversation_id"]].add(item["actor_agent_id"])
+                message = payload["message"]
+                actor = item["actor_agent_id"]
+                conversation = payload["conversation_id"]
+                lines[message] += 1
+                all_lines.add(message)
+                speakers[conversation].add(actor)
+                # A conversation may cross the 06:00 daily cut.
+                turns = dialogues[conversation]
+                if not turns and item.get("target_agent_id") and item.get("location_id"):
+                    key = (actor, item["target_agent_id"], item["location_id"])
+                    if key in last_opening:
+                        repeat_opportunities += 1
+                        repeat_starts += last_opening[key] == message
+                    last_opening[key] = message
+                turns[actor] += 1
         if frame["tick"] and (frame["tick"] % 288 == 0 or path == frames[-1]):
             previous = {s["id"]: s["sales"] for s in start["town_society"]["businesses"]}
             days.append(
@@ -72,6 +89,14 @@ def summarize(folder):
         tick=frame["tick"],
         frames=len(frames),
         days=days,
+        dialogue=dict(
+            unique_lines=len(all_lines),
+            conversations=len(dialogues),
+            two_way=sum(len(turns) > 1 for turns in dialogues.values()),
+            three_plus=sum(len(turns) > 1 and turns.total() >= 3 for turns in dialogues.values()),
+            repeat_opportunities=repeat_opportunities,
+            repeat_starts=repeat_starts,
+        ),
         residents=dict(Counter(a["tier"] for a in first["town_society"]["residents"])),
         events=dict(events),
         shops=[

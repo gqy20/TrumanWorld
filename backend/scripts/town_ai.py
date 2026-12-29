@@ -31,6 +31,9 @@ def report(ledger, offset=0):
         missing_usage=len(calls) - sum("input" in r for r in rows),
         actions=dict(Counter(r["action"] for r in accepted if r.get("action"))),
         accepted=len(accepted),
+        overrides=dict(
+            Counter(f"{r['before']}->{r['after']}" for r in rows if r["topic"] == "override")
+        ),
         prior_reflections_used=sum(r["topic"] == "prior_focus" for r in rows),
         prior_focus_scheduled=sum(r.get("scheduled", False) for r in rows),
         topics=dict(Counter(r["topic"] for r in accepted)),

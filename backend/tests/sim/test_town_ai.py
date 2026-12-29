@@ -124,6 +124,7 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             assert (await engine.decide_action(action, ctx)).action_type == "work"
             assert len(sent) == 4 and report(ledger)["accepted"] == 2
             assert '"库存": 7' in sent[-1]["messages"][0]["content"]
+            assert report(ledger)["overrides"] == {"work->rest": 1}
             assert "咖啡" not in ledger.read_text(encoding="utf8")
         finally:
             town_ai.reset(token)
@@ -267,6 +268,8 @@ def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
             dict(
                 id=i,
                 actor_agent_id=actor,
+                target_agent_id="b" if actor == "a" else "a",
+                location_id="home",
                 event_type="speech",
                 payload=dict(conversation_id="c", message="private"),
             )
@@ -275,10 +278,28 @@ def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
     shop.update(sales=30, balance=130)
     save(288)
     shop.update(sales=45, balance=145)
+    # Continuing an old conversation, opening elsewhere, then greeting at home again.
+    for i, (conversation, site) in enumerate([("c", "home"), ("d", "shop"), ("e", "home")], 3):
+        frame["recent_events"].append(
+            dict(
+                frame["recent_events"][0],
+                id=i,
+                location_id=site,
+                payload=dict(conversation_id=conversation, message="private"),
+            )
+        )
     save(312)
     summary = summarize(tmp_path)
     assert "private" not in str(summary)
     first, next_day = summary["days"]
+    assert summary["dialogue"] == dict(
+        unique_lines=1,
+        conversations=3,
+        two_way=1,
+        three_plus=1,
+        repeat_opportunities=1,
+        repeat_starts=1,
+    )
     assert first["speech"] == 3 and first["unique_lines"] == 1
     assert first["two_way"] == 1 and next_day["two_way"] == 0
     assert [d["sales"]["cafe"] for d in summary["days"]] == [30, 15]
