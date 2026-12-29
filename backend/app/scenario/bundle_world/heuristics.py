@@ -33,6 +33,19 @@ _COFFEE = "刚才在喷泉边吹了风，去喝杯咖啡暖暖手吧？"
 _AFTER_COFFEE = "我得去上班了。回头见。"
 
 
+def _in_shift(world: RuntimeWorldContext, *, commuting=False) -> bool:
+    schedule = world.get("work_schedule") or {}
+    if "start_hour" not in schedule:
+        return True
+    days = schedule.get("work_days")
+    if days and world.get("weekday_name", "").lower() not in days:
+        return False
+    now = world["hour"] * 60 + world.get("minute", 0)
+    # Allow a quarter hour for travel, or one step on coarser clocks.
+    lead = max(15, world.get("tick_minutes", 5)) if commuting else 0
+    return schedule["start_hour"] * 60 - lead <= now < schedule.get("end_hour", 24) * 60
+
+
 def _continue_day(world: RuntimeWorldContext, nearby: str | None) -> RuntimeDecision | None:
     """Continue a shared outing or resume the resident's own goal."""
     where = world.get("current_location_id")
@@ -108,7 +121,18 @@ def _continue_day(world: RuntimeWorldContext, nearby: str | None) -> RuntimeDeci
                 action_type="talk", target_agent_id=nearby, message=_AFTER_COFFEE
             )
         return RuntimeDecision(action_type="move", target_location_id=workplace)
-    if goal == "commute" and memories and where != workplace and not conversation:
+    if (
+        where != workplace
+        and not conversation
+        and not world.get("pending_reply")
+        and (not nearby or (goal == "commute" and memories))
+    ):
+        if (
+            not nearby
+            and where == world.get("home_location_id")
+            and not _in_shift(world, commuting=True)
+        ):
+            return RuntimeDecision(action_type="rest")
         return RuntimeDecision(action_type="move", target_location_id=workplace)
     return None
 
@@ -187,6 +211,12 @@ def build_bundle_world_decision(
     plaza = plaza_id(world.get("social_location_ids", []))
     available = plaza and plaza not in world.get("unavailable_location_ids", [])
     invitation = TOMORROW if world.get("hour", 0) >= 18 else INVITE
+    on_duty = (
+        bool(current_location_id)
+        and current_location_id == world.get("workplace_location_id")
+        and world.get("current_goal") in ("work", "commute")
+        and _in_shift(world)
+    )
     plan = outing(world.get("growth", []))
     today = world.get("current_time", "")[:10]
     pending = plan and plan["state"] == "open" and today <= plan["due"]
@@ -208,6 +238,8 @@ def build_bundle_world_decision(
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         peers = eligible_peers(world, nearby_agent_id)
         if not peers:
+            if on_duty and not conversation:
+                return RuntimeDecision(action_type="work")
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         if not conversation and not pending and not world.get("pending_reply"):
             for peer in peers:
@@ -270,7 +302,10 @@ def build_bundle_world_decision(
                 peers,
                 nearby_agent_id,
                 invite_ready=bool(
-                    (direct or greeted) and available and plaza != current_location_id
+                    (direct or greeted)
+                    and available
+                    and plaza != current_location_id
+                    and (invitation == TOMORROW or not on_duty)
                 ),
             )
             if selected.name == "move":
@@ -295,7 +330,9 @@ def build_bundle_world_decision(
             if speaker and speaker != nearby_agent_id:
                 return RuntimeDecision(action_type="rest")
             if plaza and current_location_id != plaza:
-                if last in (INVITE, TOMORROW):
+                if last == INVITE and on_duty:
+                    message_hint = GOODBYE
+                elif last in (INVITE, TOMORROW):
                     message_hint = (
                         (CONFIRM if last == TOMORROW else ACCEPT)
                         if available and pair and trust >= 0.4 and not pending

@@ -75,13 +75,12 @@ async def accounts(session, run_id, memories):
     shared = {}
     for sent in memories:
         if (sent.metadata_json or {}).get("work_sent"):
-            shared.setdefault((sent.agent_id, sent.metadata_json["origin_event_id"]), []).append(
-                sent.related_agent_id
-            )
+            # A new shift does not make the same tip at the same venue new to this listener.
+            shared.setdefault((sent.agent_id, sent.location_id), []).append(sent.related_agent_id)
     result = {}
     for m in memories:
         if proof := validate_account(m, events):
-            proof["shared_with"] = shared.get((m.agent_id, proof["path"][0]), [])
+            proof["shared_with"] = shared.get((m.agent_id, m.location_id), [])
             result.setdefault(m.agent_id, []).append(proof)
     return result
 

@@ -9,13 +9,14 @@ def visit(world: RuntimeWorldContext, nearby_agent_id: str | None) -> RuntimeDec
     owner = world.get("self_id")
     hour = world.get("hour", 0)
     goal = world.get("current_goal")
+    destinations = world.get("public_destinations", {})
+    free = goal in ("talk", "wander") and 7 <= hour < 21 and bool(destinations)
     mental = world.get("self_mental_state") or {}
     need = mental.get("dominant_need") if mental.get("need_pressure") else None
     if (
         not here
         or not owner
-        or not 17 <= hour < 21
-        or goal not in ("talk", "rest")
+        or not (free or (17 <= hour < 21 and goal in ("talk", "rest")))
         or need == "physiological"
         or nearby_agent_id
         or any(p.get("id") != owner for p in world.get("location_occupants", []))
@@ -63,9 +64,19 @@ def visit(world: RuntimeWorldContext, nearby_agent_id: str | None) -> RuntimeDec
         and place in venues
         and (goal == "talk" or need == "belonging" or peer in follow_up)
     ]
-    if not choices:
+    if choices and 17 <= hour < 21 and goal != "wander":
+        target = min(choices)[2]
+    elif free and here == world.get("home_location_id"):
+        # A resident living alone can meet someone before having any social memories.
+        preferred = "plaza" if goal == "wander" else "cafe"
+        available = [p for p in destinations if p in venues and p != here]
+        if not available:
+            return None
+        target = min(available, key=lambda p: (destinations[p] != preferred, p))
+    elif free and here in venues:
+        target = here
+    else:
         return None
-    target = min(choices)[2]
     if here == target:
         if last_move is not None and last_move < 20 and "rest" in allowed:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
@@ -73,4 +84,8 @@ def visit(world: RuntimeWorldContext, nearby_agent_id: str | None) -> RuntimeDec
     # Never bounce between venues or repeatedly leave home on the same evening.
     if "move" not in allowed or (last_move is not None and last_move < 4 * 60):
         return None
-    return RuntimeDecision(action_type="move", target_location_id=target)
+    return RuntimeDecision(
+        action_type="move",
+        target_location_id=target,
+        payload={"intent_source": "self_walk"} if goal == "wander" else {},
+    )

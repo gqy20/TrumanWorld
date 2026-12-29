@@ -63,6 +63,9 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     tick_minutes: int
     world_time: str
     daily_schedule: dict[str, str]
+    work_schedule: dict[str, Any]
+    weekday_name: str
+    minute: int
     conversation_state: dict[str, Any]
     conversation_diagnostics: dict[str, Any]
     interaction_edge: dict[str, Any]

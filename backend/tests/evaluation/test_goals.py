@@ -6,7 +6,7 @@ from app.agent.goals import rank_goals
 from app.agent.memory_cache import MemoryCache
 from app.scenario.bundle_world.heuristics import build_bundle_world_decision
 from app.sim.agent_snapshot_builder import build_agent_memory_cache
-from app.sim.social import CONFIRM, INVITE_TOPIC, TOMORROW
+from app.sim.social import CONFIRM, GOODBYE, INVITE, INVITE_TOPIC, TOMORROW
 from app.store.models import AgentGrowth
 from tests.factories import make_event, make_run_with_location_agents
 
@@ -41,6 +41,51 @@ def decide(world, peer="neighbor"):
         current_location_id=world["current_location_id"],
         home_location_id="home",
     )
+
+
+@pytest.mark.parametrize("goal", ["work", "commute"])
+def test_alone_at_home_does_not_require_a_greeting_or_memory_to_commute(goal):
+    world = evening(
+        hour=8,
+        current_goal=goal,
+        current_location_id="home",
+        workplace_location_id="office",
+        recent_memories=[],
+    )
+    move = decide(world, peer=None)
+    assert (move.action_type, move.target_location_id) == ("move", "office")
+    assert decide(dict(world, unavailable_location_ids=["office"]), peer=None).action_type == "rest"
+
+
+def test_solo_commute_checks_the_residents_own_shift():
+    world = evening(
+        current_goal="work",
+        current_location_id="home",
+        home_location_id="home",
+        workplace_location_id="office",
+        weekday_name="Monday",
+        tick_minutes=5,
+        work_schedule=dict(start_hour=9, end_hour=17, work_days=["monday"]),
+    )
+    assert decide(dict(world, hour=6), None).action_type == "rest"
+    assert decide(dict(world, hour=8, minute=45), None).target_location_id == "office"
+    assert decide(dict(world, hour=9, weekday_name="Sunday"), None).action_type == "rest"
+    assert decide(dict(world, hour=17), None).action_type == "rest"
+
+
+def test_working_resident_keeps_shift_but_can_make_plans_for_tomorrow():
+    work = evening(current_goal="work", workplace_location_id="cafe", hour=10)
+    assert decide(work).message != INVITE
+    question = dict(
+        active_speaker_id="neighbor",
+        participant_ids=["alice", "neighbor"],
+        last_message_summary=INVITE,
+    )
+    assert decide(dict(work, conversation_state=question)).message == GOODBYE
+    early = dict(work, hour=6, work_schedule=dict(start_hour=7, end_hour=15))
+    assert decide(dict(early, conversation_state=question)).message != GOODBYE
+    question["last_message_summary"] = TOMORROW
+    assert decide(dict(work, conversation_state=question)).message == CONFIRM
 
 
 def test_home_greeting_pause_does_not_block_replies_or_plans():

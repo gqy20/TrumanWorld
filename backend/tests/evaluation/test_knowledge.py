@@ -97,6 +97,16 @@ async def test_three_hops_no_echoes_and_no_hidden_path_in_model_memory(db_sessio
 
 
 @pytest.mark.asyncio
+async def test_later_work_does_not_repeat_the_same_tip_to_the_same_listener(db_session, people):
+    await record(db_session, 1, "a", event_type="work")
+    await record(db_session, 2, "a", "b", WORK_ACCOUNT)
+    await record(db_session, 3, "a", event_type="work")
+    cache = (await caches(db_session, people))["a"]
+    assert not cache.work_tip("shop", "b")
+    assert cache.work_tip("shop", "c") == WORK_ACCOUNT
+
+
+@pytest.mark.asyncio
 async def test_low_trust_private_and_revoked_sources_cannot_grant_proof(db_session, people):
     await record(db_session, 1, "a", event_type="work")
     account = await record(db_session, 2, "a", "b", WORK_ACCOUNT)

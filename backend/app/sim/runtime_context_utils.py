@@ -174,7 +174,7 @@ def build_agent_world_context(
             "location_id": business["location_id"],
         }
     if current_goal in ("wander", "talk", "rest") and not (
-        actor and (actor.movement or actor.activity)
+        actor and (actor.movement or (actor.activity and actor.activity.is_active))
     ):
         context["public_destinations"] = _public_destinations(
             world, current_location_id, unavailable
@@ -562,16 +562,10 @@ def inject_profile_fields_into_context(
     context: dict,
     profile: dict | None,
 ) -> None:
-    """Inject selected agent profile fields into the world context dict.
-
-    Currently injects: schedule_type (for heuristics shift detection).
-    Called by service after build_agent_world_context.
-    """
-    if not profile:
-        return
-    schedule_type = profile.get("schedule_type")
-    if schedule_type:
-        context["schedule_type"] = schedule_type
+    """Provide the resident's own shift information to local decisions."""
+    for field in ("schedule_type", "work_schedule"):
+        if profile and profile.get(field):
+            context[field] = profile[field]
 
 
 def extract_subject_alert_from_agent_data(

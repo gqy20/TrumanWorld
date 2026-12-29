@@ -165,6 +165,8 @@ class BundleWorldSeedBuilder:
 
             if config.home_room:
                 profile["home_room"] = config.home_room
+            if config.work_schedule and config.work_schedule.start_hour is not None:
+                profile["work_schedule"] = config.work_schedule.model_dump(exclude_none=True)
 
             status_extras = initial.status.model_extra or {}
             alert_value = status_extras.get(semantics.alert_metric)

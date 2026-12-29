@@ -28,6 +28,7 @@ class AgentProfile(TypedDict, total=False):
     bio: str
     agent_config_id: str
     home_room: str
+    work_schedule: dict[str, Any]
     world_role: str  # scenario-defined role name
     workplace: str
     workplace_location_id: str

@@ -23,6 +23,27 @@ def evening(**changes):
     )
 
 
+def test_new_resident_can_carry_out_a_plan_without_knowing_anyone():
+    world = evening(
+        home_location_id="home",
+        hour=9,
+        recent_memories=[],
+        public_destinations={"cafe": "cafe", "plaza": "plaza"},
+    )
+    assert visit(world, None).target_location_id == "cafe"
+    world["current_goal"] = "wander"
+    walk = visit(world, None)
+    assert walk.target_location_id == "plaza" and walk.payload["intent_source"] == "self_walk"
+    assert not visit(dict(world, unavailable_location_ids=["cafe", "plaza"]), None)
+    assert not visit(dict(world, growth=[dict(kind="outing", state="open")]), None)
+    assert not visit(dict(world, hour=22), None)
+    world.update(recent_memories=[dict(event_type="move", tick_no=79)])
+    assert not visit(world, None)
+    world.update(current_location_id="plaza", public_destinations={"cafe": "cafe"})
+    assert visit(world, None).action_type == "rest"
+    assert visit(world, "friend") is None
+
+
 def test_seeks_remembered_place_and_prioritizes_unfinished_business():
     world = evening()
     decision = visit(world, None)
