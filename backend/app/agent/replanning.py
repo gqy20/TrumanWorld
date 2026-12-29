@@ -65,4 +65,9 @@ def replan(world: RuntimeWorldContext, nearby_agent_id: str | None) -> RuntimeDe
             message = ANSWERS[last] if last == proposal and trust >= 0.4 else KEEP
         else:
             message = proposal
-    return RuntimeDecision(action_type="talk", target_agent_id=partner, message=message)
+    return RuntimeDecision(
+        action_type="talk",
+        target_agent_id=partner,
+        message=message,
+        payload={"intent_source": "outing"},
+    )

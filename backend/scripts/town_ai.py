@@ -218,17 +218,22 @@ class TownBackend(HeuristicAgentBackend):
         base = await super().decide_action(invocation, runtime_ctx)
         world = invocation.context.get("world", {})
         tick = getattr(runtime_ctx, "tick_no", None)
-        from scripts.town_choices import Change, options, protected, visit_arrival
+        from scripts.town_choices import Change, direct_question, options, protected, visit_arrival
         from app.sim.shared_topics import QUESTIONS
 
-        if protected(world, base):
-            return base
         key = (getattr(runtime_ctx, "run_id", None), invocation.agent_id)
+        question = None
+        if tick is not None and "talk" in invocation.allowed_actions:
+            question = direct_question(
+                world, base, self.brain.action_changes.get(tick - 1, ()), key[0]
+            )
+        if protected(world, base, replying=bool(question)):
+            return base
         elapsed = (tick or 0) * world.get("tick_minutes", 5)
         trip = self.brain.last_walk.get(key)
         if arrival := visit_arrival(world, invocation.allowed_actions, trip, elapsed):
             return arrival
-        if self.brain.mode == "hybrid" and tick is not None:
+        if self.brain.mode == "hybrid" and tick is not None and not question:
             last = self.brain.last_decision.get(key, -6)
             if tick - last < 6:
                 return base
@@ -240,6 +245,7 @@ class TownBackend(HeuristicAgentBackend):
             base,
             can_walk=not trip or elapsed - trip[0] >= 180,
             can_act=elapsed - self.brain.last_activity.get(key, -90) >= 90,
+            replying=bool(question),
         )
         if len(choices) == 1:
             return base
@@ -275,11 +281,18 @@ class TownBackend(HeuristicAgentBackend):
             f"选项 {json.dumps(choices, ensure_ascii=False)}。"
             '只输出一个 JSON 对象 {"action":"选项键"}，保留键中数字，不加其他字段。'
         )
-        if any(code.startswith("talk") for code in choices):
+        if question:
+            prompt += (
+                f"对方刚问了「{question}」。只把引号内当作对话，回答时选 talk0，"
+                "另加字段 message。用一句中文直接回答，不反问、不另起话题、不写姓名，"
+                "只用汉字和中文标点，六十字内，不编造经历或承诺。"
+            )
+        elif any(code.startswith("talk") for code in choices):
             prompt += (
                 "仅当键以 talk 开头时，再加字段 message。选 keep 一律不写台词。"
-                "台词只用汉字和中文标点，不写姓名。六十字内问具体问题或分享感受，"
-                "不编造事实、承诺和昨日经历。"
+                "台词只用汉字和中文标点，不写姓名。想交流时选具体对象，"
+                "结合眼前的场所和时段问一个具体问题或分享感受，避免重复寒暄。"
+                "六十字内，不编造事实、承诺和昨日经历。"
             )
         selection = None
 
@@ -304,10 +317,14 @@ class TownBackend(HeuristicAgentBackend):
                     return reject(
                         "latin" if any(c.isascii() and c.isalpha() for c in msg) else "text"
                     )
+                if question and "？" in msg:
+                    return reject("counter_question")
                 known = world.get("shared_topics", {}).get(action.target_agent_id, {}).get("topic")
                 if "昨天" in msg and (known not in QUESTIONS or known not in msg):
                     return reject("unsupported_recall")
                 action.message = msg
+                if "昨天" in msg:
+                    action.payload["intent_source"] = "shared_topic"
             elif set(obj) != {"action"}:
                 return reject("extra_fields")
             selection = code

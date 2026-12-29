@@ -40,6 +40,36 @@ def test_conversation_scheduler_creates_session_for_valid_talk_intent():
     assert assignments["bob"].conversation_id == sessions[0].id
 
 
+def test_appointment_reserves_only_the_addressed_pair_even_if_a_bystander_speaks_first():
+    from app.sim.runner import SimulationRunner
+    from app.sim.social import REUNION
+
+    for peer in ("alice", "bob"):
+        runner = SimulationRunner(_build_collocated_world())
+        result = runner.tick(
+            [
+                ActionIntent("carol", "talk", target_agent_id=peer, payload={"message": "嗨"}),
+                ActionIntent(
+                    "alice",
+                    "talk",
+                    target_agent_id="bob",
+                    payload={"message": REUNION, "intent_source": "outing"},
+                ),
+                ActionIntent(
+                    "bob",
+                    "talk",
+                    target_agent_id="alice",
+                    payload={"message": REUNION, "intent_source": "outing"},
+                ),
+            ]
+        )
+        spoken = [r.event_payload for r in result.accepted if r.action_type == "talk"]
+        assert len(spoken) == 1 and spoken[0]["message"] == REUNION
+        assert set(spoken[0]["participant_ids"]) == {"alice", "bob"}
+        assert runner.resolutions["carol"].reason == "target_busy"
+        assert not any(r.action_type == "conversation_joined" for r in result.accepted)
+
+
 def test_conversation_scheduler_converts_second_talk_into_join_for_busy_target():
     world = _build_collocated_world()
     scheduler = ConversationScheduler()

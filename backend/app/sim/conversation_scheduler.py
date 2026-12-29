@@ -45,6 +45,7 @@ class ConversationScheduler:
         sessions: list[ConversationSession] = []
         assignments: dict[str, ConversationAssignment] = {}
         occupied_agents: set[str] = set()
+        paired: set[str] = set()
         session_by_id: dict[str, ConversationSession] = {}
         session_by_participant: dict[str, str] = {}
 
@@ -105,6 +106,8 @@ class ConversationScheduler:
                 continue
             target_session_id = session_by_participant.get(target.id)
             actor_session_id = session_by_participant.get(actor.id)
+            if target.id in paired and actor_session_id != target_session_id:
+                continue
             if actor.id in occupied_agents:
                 existing_assignment = assignments.get(actor.id)
                 if (
@@ -128,6 +131,15 @@ class ConversationScheduler:
                         reason="participant_busy",
                     )
                 continue
+
+            if intent.payload.get("intent_source") in ("outing", "direct_reply", "shared_topic"):
+                if target_session_id and (
+                    target_session_id != actor_session_id
+                    or len(session_by_id[target_session_id].participant_ids) != 2
+                ):
+                    continue
+                # The addressed pair must finish this turn before another person can join.
+                paired.update((actor.id, target.id))
 
             if (
                 actor_session_id is not None
@@ -234,9 +246,7 @@ class ConversationScheduler:
     @staticmethod
     def _ordered_talk_intents(intents: list[ActionIntent]) -> list[ActionIntent]:
         talk_intents = [intent for intent in intents if intent.action_type == "talk"]
+        priority = {"outing": 0, "direct_reply": 1, "pending_reply_bias": 2, "shared_topic": 3}
         return sorted(
-            talk_intents,
-            key=lambda intent: (
-                0 if intent.payload.get("intent_source") == "pending_reply_bias" else 1
-            ),
+            talk_intents, key=lambda i: priority.get(str(i.payload.get("intent_source")), 4)
         )

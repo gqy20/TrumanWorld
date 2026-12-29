@@ -404,6 +404,64 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
     )
 
 
+@pytest.mark.asyncio
+async def test_only_direct_public_questions_can_bypass_the_decision_interval(monkeypatch):
+    from app.sim.shared_topics import QUESTIONS
+
+    prompts = []
+    logs = []
+    peer, me = "run-bob", "run-alice"
+    base = AgentDecisionResult("talk", target_agent_id=peer, message="你好。")
+    last = "你喜欢哪种口味？"
+    chat = dict(participant_ids=[peer, me], active_speaker_id=peer, last_message_summary=last)
+    world = dict(
+        self_id=me,
+        nearby_agent_id=peer,
+        conversation_state=chat,
+        pending_reply=dict(from_agent_id=peer),
+        recent_memories=[{"content": "私人记录"}],
+    )
+    invocation = AgentActionInvocation("alice", "", {"world": world}, 1, 1, ["talk", "rest"])
+
+    async def complete(tick, topic, role, prompt, parse):
+        prompts.append(prompt)
+        assert not parse('{"action":"talk1","message":"你好。"}')
+        assert not parse('{"action":"talk0","message":"你呢？"}')
+        return parse('{"action":"talk0","message":"我喜欢果香浓一点的。"}')
+
+    async def greet(*args, **kwargs):
+        return base
+
+    brain = TownAI(
+        "hybrid", SimpleNamespace(complete=complete, record=lambda **row: logs.append(row))
+    )
+    engine = brain.backend()
+    monkeypatch.setattr(engine._provider, "decide", greet)
+    brain.last_decision["run", "alice"] = 9
+    ctx = SimpleNamespace(tick_no=10, run_id="run")
+    assert (await engine.decide_action(invocation, ctx)).message == base.message
+    brain.action_changes[9] = [Change("bob", "talk", "wording", peer=me, message=last)]
+    chat["participant_ids"].append("run-carol")
+    await engine.decide_action(invocation, ctx)
+    chat["participant_ids"].pop()
+    chat["last_message_summary"] = "换一个未核实的问题？"
+    await engine.decide_action(invocation, ctx)
+    assert not prompts
+    chat["last_message_summary"] = last
+    answer = await engine.decide_action(invocation, ctx)
+    assert answer.message == "我喜欢果香浓一点的。" and answer.target_agent_id == peer
+    assert answer.payload["intent_source"] == "direct_reply"
+    assert last in prompts[0] and "私人记录" not in prompts[0] and "果香" not in str(logs)
+    base.payload["intent_source"] = "direct_reply"
+    chat["last_message_summary"] = QUESTIONS["咖啡"]
+    ctx.tick_no = 11
+    await engine.decide_action(invocation, ctx)
+    assert QUESTIONS["咖啡"] in prompts[-1]
+    world["director_directives"] = [{"id": "d"}]
+    await engine.decide_action(invocation, ctx)
+    assert len(prompts) == 2
+
+
 def test_visit_waits_briefly_on_site_and_can_only_greet_the_intended_person():
     from scripts.town_choices import visit_arrival
 

@@ -21,6 +21,18 @@ QUESTIONS = {
 }
 
 
+ANSWERS = {
+    QUESTIONS["咖啡"]: "我喜欢烘得浅一点的，带点果香就好。",
+    QUESTIONS["喷泉"]: "我喜欢傍晚去，光落在水面上特别好看。",
+    QUESTIONS["散步"]: "我喜欢沿着有树荫的那条路慢慢走。",
+    QUESTIONS["海边"]: "喜欢，听着浪声就想多坐一会儿。",
+    QUESTIONS["晚饭"]: "我拿手的是煎蛋，喜欢把边煎得脆脆的。",
+    QUESTIONS["工作"]: "最开心的是把一件棘手的事理顺。",
+    QUESTIONS["天气"]: "我最喜欢有点风的晴天。",
+    QUESTIONS["广场"]: "我觉得要是多几张长椅就好了。",
+}
+
+
 def shared_pair(event):
     actor, peer = event.actor_agent_id, event.target_agent_id
     data = event.payload or {}
@@ -48,7 +60,7 @@ def exchanges(events):
         speakers, mentions = chats.setdefault((pair, event.payload["conversation_id"]), (set(), []))
         speakers.add(event.actor_agent_id)
         message = event.payload["message"]
-        if "昨天" not in message:
+        if "昨天" not in message and event.payload.get("intent_source") != "direct_reply":
             topic = next((word for word in QUESTIONS if word in message), None)
             if topic:
                 mentions.append((event, topic))

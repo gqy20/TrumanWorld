@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from app.agent.goals import eligible_peers
 from app.cognition.types import AgentDecisionResult
-from app.sim.shared_topics import QUESTIONS
+from app.sim.shared_topics import ANSWERS, QUESTIONS
 from app.sim.social import ACCEPT, CONFIRM, INVITE, TOMORROW, outing
 
 VENUES = {"cafe": "咖啡馆", "plaza": "广场", "shop": "商店"}
@@ -44,7 +44,39 @@ class Change:
         return True
 
 
-def protected(world, base):
+def direct_question(world, base, previous, run_id):
+    """Only an addressed, live question. Never forward unverified transcript or player text."""
+    chat = world.get("conversation_state") or {}
+    peer, me = base.target_agent_id, world.get("self_id")
+    last = chat.get("last_message_summary") or ""
+    if (
+        base.action_type != "talk"
+        or not me
+        or not peer
+        or peer == me
+        or peer != chat.get("active_speaker_id")
+        or peer != world.get("nearby_agent_id")
+        or set(chat.get("participant_ids", [])) != {me, peer}
+        or chat.get("phase") == "closing"
+        or chat.get("turn_count", 0) >= 4
+        or (world.get("pending_reply") or {}).get("from_agent_id", peer) != peer
+    ):
+        return None
+    if base.payload.get("intent_source") == "direct_reply" and last in ANSWERS:
+        return last
+    if (
+        run_id
+        and "？" in last
+        and any(
+            change.message == last and change.peer == me and f"{run_id}-{change.role}" == peer
+            for change in previous
+        )
+    ):
+        return last
+    return None
+
+
+def protected(world, base, *, replying=False):
     plan = outing(world.get("growth", []))
     return (
         base.directive_id
@@ -53,7 +85,7 @@ def protected(world, base):
         or base.payload.get("intent_source") == "social_pause"
         or base.action_type == "start_activity"
         or (world.get("conversation_state") and base.action_type != "talk")
-        or world.get("pending_reply")
+        or (world.get("pending_reply") and not replying)
         or str(world.get("current_goal")).startswith("move:")
         or (world.get("hour", 0) >= 21 and base.action_type == "move")
         or (
@@ -89,13 +121,31 @@ def visit_arrival(world, allowed, trip, elapsed):
         and "talk" in allowed
         and peer in eligible_peers(world, peer)
     ):
-        return AgentDecisionResult("talk", target_agent_id=peer, message=QUESTIONS[topic])
+        return AgentDecisionResult(
+            "talk",
+            target_agent_id=peer,
+            message=QUESTIONS[topic],
+            payload={"intent_source": "shared_topic"},
+        )
     if peer not in present and not (present - {world.get("self_id")}) and "rest" in allowed:
         return AgentDecisionResult("rest")
     return None
 
 
-def options(world, allowed, base, *, can_walk, can_act):
+def options(world, allowed, base, *, can_walk, can_act, replying=False):
+    if replying:
+        return (
+            {"keep": "沿用原回应", "talk0": "直接回答对方的问题"},
+            {
+                "keep": base,
+                "talk0": AgentDecisionResult(
+                    "talk",
+                    target_agent_id=base.target_agent_id,
+                    payload={"intent_source": "direct_reply"},
+                ),
+            },
+            {},
+        )
     here = world.get("current_location_id")
     goal = world.get("current_goal")
     active = world.get("conversation_state")

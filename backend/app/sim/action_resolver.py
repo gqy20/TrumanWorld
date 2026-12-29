@@ -986,7 +986,10 @@ class ActionResolver:
                 governance_execution=governance_execution,
             )
 
-        if self._conversation_roles.get(target.id) == "acting":
+        reserved = self._conversation_ids.get(target.id)
+        if self._conversation_roles.get(target.id) == "acting" or (
+            reserved and self._conversation_ids.get(intent.agent_id) != reserved
+        ):
             return self._build_result(
                 False,
                 "talk",

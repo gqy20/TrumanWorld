@@ -382,6 +382,14 @@ async def test_only_public_reciprocal_topics_carry_once_to_the_next_day(db_sessi
         home_location_id="home",
     )
     assert choice.message.startswith("昨天") and "咖啡" in choice.message
+    assert choice.payload["intent_source"] == "shared_topic"
+    from app.sim.shared_topics import ANSWERS, QUESTIONS
+
+    assert set(QUESTIONS.values()) == set(ANSWERS)
+    for question, answer in ANSWERS.items():
+        reply = choose("neighbor", last=question)
+        assert reply.message == answer and reply.target_agent_id == "neighbor"
+        assert reply.payload["intent_source"] == "direct_reply"
     await speak(db_session, 289, a, b, choice.message, time=now.isoformat(), cid="new")
     cache = await build_agent_memory_cache(session=db_session, run_id=RUN, agents=agents)
     for agent in (a, b):

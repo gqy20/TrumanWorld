@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from app.sim.action_resolver import ActionIntent
+from app.sim.shared_topics import ANSWERS
 from app.sim.social import GOODBYE
 from app.sim.town_civic import cafe_closed
 from app.store.models import Agent
@@ -142,6 +143,13 @@ def routine(world, agent_id, profile, home):
             and chat.repeat_count <= 1
         ):
             topic = chat.last_message_summary or ""
+            if topic in ANSWERS and len(chat.participant_ids) == 2:
+                return ActionIntent(
+                    agent_id,
+                    "talk",
+                    target_agent_id=speaker.id,
+                    payload={"message": ANSWERS[topic], "intent_source": "direct_reply"},
+                )
             if "咖啡" in topic:
                 reply = (
                     "我想先看看价格。"
