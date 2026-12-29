@@ -12,6 +12,7 @@ from app.sim.social import (
     ACCEPT,
     CONFIRM,
     DECLINE,
+    GOODBYE,
     INVITE,
     TEACH,
     TOMORROW,
@@ -193,7 +194,7 @@ def build_bundle_world_decision(
     if autonomous and (choice := replan(world, nearby_agent_id)):
         return choice
     if autonomous and nearby_agent_id:
-        if conversation.get("last_message_summary") == DECLINE:
+        if conversation.get("last_message_summary") in (DECLINE, GOODBYE):
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         peers = eligible_peers(world, nearby_agent_id)
         if not peers:

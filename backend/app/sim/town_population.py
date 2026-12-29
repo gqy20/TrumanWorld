@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from app.sim.action_resolver import ActionIntent
+from app.sim.social import GOODBYE
 from app.sim.town_civic import cafe_closed
 from app.store.models import Agent
 
@@ -149,7 +150,7 @@ def routine(world, agent_id, profile, home):
             elif "买" in topic:
                 reply = "我还在挑，得看预算。"
             else:
-                reply = "我得先忙自己的事，回头聊。"
+                reply = GOODBYE
             return ActionIntent(
                 agent_id, "talk", target_agent_id=speaker.id, payload={"message": reply}
             )

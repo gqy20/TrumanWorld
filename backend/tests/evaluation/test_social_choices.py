@@ -18,6 +18,7 @@ from app.sim.social import (
     ACCEPT,
     CONFIRM,
     DECLINE,
+    GOODBYE,
     INVITE,
     REUNION,
     TEACH,
@@ -62,6 +63,12 @@ def choose(
             else {},
         },
     )
+
+
+def test_ordinary_farewell_ends_exchange():
+    answer = choose("neighbor", last=GOODBYE)
+    assert answer.action_type == "rest"
+    assert answer.payload["intent_source"] == "social_pause"
 
 
 @pytest.mark.parametrize(

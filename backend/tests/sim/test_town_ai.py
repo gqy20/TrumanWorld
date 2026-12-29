@@ -85,6 +85,19 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             assert (await engine.decide_action(action, ctx)).action_type == "work"
             assert not sent
             ctx.tick_no = 6
+
+            async def pause(*args, **kwargs):
+                return AgentDecisionResult(
+                    action_type="rest", payload={"intent_source": "social_pause"}
+                )
+
+            monkeypatch.setattr(engine._provider, "decide", pause)
+            action.context["world"]["nearby_agent_id"] = "emma"
+            assert (await engine.decide_action(action, ctx)).payload[
+                "intent_source"
+            ] == "social_pause"
+            assert not sent
+            monkeypatch.setattr(engine._provider, "decide", base)
             assert (await engine.decide_action(action, ctx)).action_type == "rest"
             assert "secret" not in str(sent)
             action.context["world"]["encounter_opportunity"] = True

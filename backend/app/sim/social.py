@@ -4,6 +4,7 @@ from app.sim.types import RuntimeWorldContext
 
 INVITE = "挺好的。要不要去广场散散步？"
 DECLINE = "这次我就不去了，改天再约吧。"
+GOODBYE = "我得先忙自己的事，回头聊。"
 ACCEPT = "好啊，咱们在喷泉旁边碰头吧。"
 TEACH = "约熟人散步时，可以直接说去哪儿，也给对方留个拒绝的余地。"
 TOMORROW = "明天早上一起去广场散步，好吗？"

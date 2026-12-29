@@ -190,6 +190,7 @@ class TownBackend(HeuristicAgentBackend):
         tick = getattr(runtime_ctx, "tick_no", None)
         if (
             base.directive_id
+            or base.payload.get("intent_source") == "social_pause"
             or world.get("pending_reply")
             or str(world.get("current_goal")).startswith("move:")
         ):
