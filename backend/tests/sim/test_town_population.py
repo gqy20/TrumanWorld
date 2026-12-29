@@ -74,12 +74,16 @@ def test_short_reply_only_once_to_present_speaker():
         last_tick_no=1,
         last_message_summary="喝杯咖啡吗？",
         turn_count=1,
+        repeat_count=1,
     )
     world = WorldState(
         current_time=datetime(2026, 3, 2, 21), agents=actors, active_conversations={"meeting": chat}
     )
     reply = routine(world, "a", profile, "home")
     assert reply.target_agent_id == "b" and reply.payload["message"] == "今天先不买了。"
+    chat.repeat_count = 2
+    assert routine(world, "a", profile, "home").action_type == "rest"
+    chat.repeat_count = 1
     chat.turn_count = 2
     assert routine(world, "a", profile, "home").action_type == "rest"
     chat.turn_count = 1

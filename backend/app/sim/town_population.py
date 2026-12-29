@@ -135,7 +135,7 @@ def routine(world, agent_id, profile, home):
             and not speaker.movement
             and chat.phase != "closing"
             and chat.turn_count <= 1
-            and not chat.repeat_count
+            and chat.repeat_count <= 1
         ):
             topic = chat.last_message_summary or ""
             if "咖啡" in topic:
