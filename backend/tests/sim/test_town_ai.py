@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 from types import SimpleNamespace
 
 import httpx
@@ -10,7 +11,7 @@ from app.cognition.registry import CognitionRegistry
 from app.cognition.types import AgentDecisionResult, AgentActionInvocation
 from app.infra.settings import Settings
 from scripts.town_ai import TownAI, report
-from scripts.town_api import Decisions, LIMIT, MODEL, BASE
+from scripts.town_api import Decisions, LIMIT, MODEL, BASE, StudyBudget
 from scripts.town_trial import summarize, trial_dir
 
 CONFIG = dict(
@@ -344,7 +345,68 @@ def test_trial_matches_only_the_next_public_action_by_the_same_resident(tmp_path
         summarize(tmp_path, {288: [("bob", "talk")]})
 
 
+def test_study_workers_share_a_fixed_ceiling_and_only_settle_once(tmp_path):
+    from contextlib import closing
+
+    path = tmp_path / "budget.sqlite"
+    with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(path)) as other:
+        a, b = StudyBudget(db, 100), StudyBudget(other, 100)
+        first = a.hold(90)
+        assert not b.hold(11)
+        assert b.hold(10)
+        a.settle(first, 20)
+        with pytest.raises(RuntimeError):
+            a.settle(first, 0)
+        assert b.hold(70)
+        assert not a.hold(1)
+        with pytest.raises(ValueError):
+            StudyBudget(db, 200)
+    with closing(sqlite3.connect(path)) as db:
+        assert not StudyBudget(db, 100).hold(1)
+        assert db.execute("SELECT used FROM budget").fetchone() == (100,)
+        pool = StudyBudget(db, 100)
+        with pytest.raises(RuntimeError):
+            pool.settle(2, 11)
+        pool.settle(3, 1)
+        assert not pool.hold(1)
+
+
+@pytest.mark.asyncio
+async def test_study_retains_unreported_hold_and_accounts_for_rejected_answers(tmp_path):
+    from contextlib import closing
+
+    def respond(request):
+        if b"unavailable" in request.content:
+            raise httpx.ReadTimeout("unavailable")
+        return httpx.Response(
+            200,
+            json=dict(
+                id="do-not-export",
+                usage=dict(input_tokens=10, output_tokens=2),
+                content=[dict(type="text", text="invalid")],
+            ),
+        )
+
+    ledger = tmp_path / "ledger"
+    with closing(sqlite3.connect(":memory:")) as db:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            pool = StudyBudget(db, 3_000_000)
+            calls = Decisions(ledger, client, config=CONFIG, study=pool)
+            assert await calls.complete(1, "planner", "a", "private", json.loads) is None
+            assert await calls.complete(2, "reactor", "a", "unavailable", str) is None
+            assert await calls.complete(3, "reactor", "a", "blocked", str) is None
+        entries = [json.loads(s) for s in ledger.read_text().splitlines()]
+        assert entries[0]["request"] == entries[1]["request"] == 1
+        assert entries[1]["peak"] == 5400 and len(entries[1]["response_hash"]) == 64
+        assert entries[2]["request"] == entries[3]["request"] == 2
+        assert entries[4]["status"] == "budget"
+        assert db.execute("SELECT used FROM budget").fetchone()[0] == entries[2]["reserved"] + 5400
+        assert "do-not-export" not in ledger.read_text() and "private" not in ledger.read_text()
+
+
 def test_no_trial_traversal_or_other_provider(tmp_path):
+    with pytest.raises(ValueError):
+        trial_dir(tmp_path, "trial", "../study")
     with pytest.raises(ValueError):
         trial_dir(tmp_path, "../test")
     with pytest.raises(ValueError):

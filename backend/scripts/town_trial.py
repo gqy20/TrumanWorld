@@ -3,19 +3,23 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict
+from contextlib import closing, nullcontext
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 from time import perf_counter
 
 from scripts.social_week import offline_settings
 
 
-def trial_dir(root, name):
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
-        raise ValueError("Use a simple experiment name")
-    return root / "build" / "town-ai" / name
+def trial_dir(root, name, study=""):
+    for label in (name, study) if study else (name,):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", label):
+            raise ValueError("Use a simple experiment name")
+    base = root / "build" / "town-ai"
+    return base / "studies" / study / name if study else base / name
 
 
 def summarize(folder, action_changes=None):
@@ -134,7 +138,7 @@ def summarize(folder, action_changes=None):
     )
 
 
-async def run(output, mode, steps, seed, budget_usd):
+async def run(output, mode, steps, seed, budget_usd, *, shared=False):
     offline_settings()
     os.environ.update(
         TRUMANWORLD_WORLD_SEED=str(seed),
@@ -158,8 +162,17 @@ async def run(output, mode, steps, seed, budget_usd):
     else:
         from scripts.town_ai import session
 
-        async with session(mode, output, limit=budget_usd * 1_000_000_000) as brain:
-            memories = await capture(folder, steps, 5, ask=brain.calls, **options)
+        from scripts.town_api import LIMIT, StudyBudget
+
+        limit = budget_usd * 1_000_000_000
+        output.parent.mkdir(parents=True, exist_ok=True)
+        path = output.parent / "budget.sqlite"
+        with closing(sqlite3.connect(path, timeout=30)) if shared else nullcontext() as db:
+            study = StudyBudget(db, limit) if shared else None
+            async with session(
+                mode, output, limit=LIMIT if shared else limit, study=study
+            ) as brain:
+                memories = await capture(folder, steps, 5, ask=brain.calls, **options)
     result = dict(
         mode=mode,
         seed=seed,
@@ -177,15 +190,19 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=("offline", "hybrid", "full"), default="offline")
     parser.add_argument("--trial", required=True)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--budget-usd", type=int, choices=range(1, 6), default=5)
+    parser.add_argument("--budget-usd", type=int, choices=range(1, 11), default=5)
+    parser.add_argument("--study", default="")
     parser.add_argument("--steps", type=int, choices=(1, 24, 288, 312, 1440), default=24)
     args = parser.parse_args()
+    if not args.study and args.budget_usd > 5:
+        parser.error("Single trial budgets cannot exceed 5 USD")
     asyncio.run(
         run(
-            trial_dir(Path(__file__).resolve().parents[2], args.trial),
+            trial_dir(Path(__file__).resolve().parents[2], args.trial, args.study),
             args.mode,
             args.steps,
             args.seed,
             args.budget_usd,
+            shared=bool(args.study),
         )
     )

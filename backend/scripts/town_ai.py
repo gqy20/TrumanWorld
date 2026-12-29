@@ -51,7 +51,7 @@ def report(ledger, offset=0):
 
 
 @asynccontextmanager
-async def session(mode, output, *, limit=LIMIT):
+async def session(mode, output, *, limit=LIMIT, study=None):
     if mode not in {"hybrid", "full"} or town_ai.get() is not None:
         raise ValueError("Expected one isolated AI session")
     output.mkdir(parents=True, exist_ok=True)
@@ -62,9 +62,13 @@ async def session(mode, output, *, limit=LIMIT):
     try:
         async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
             calls = Decisions(
-                ledger, client, config=dotenv_values(ROOT / ".env", interpolate=False), limit=limit
+                ledger,
+                client,
+                config=dotenv_values(ROOT / ".env", interpolate=False),
+                limit=limit,
+                study=study,
             )
-            if calls.reserved >= calls.limit:
+            if not study and calls.reserved >= calls.limit:
                 raise ValueError("Town AI budget exhausted")
             offset = ledger.stat().st_size if ledger.exists() else 0
             brain = TownAI(mode, calls)

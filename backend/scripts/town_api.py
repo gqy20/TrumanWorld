@@ -1,5 +1,7 @@
 """Explicit paid replay only. Reserve the peak list price before each non-retried request."""
 
+from datetime import UTC, datetime
+from hashlib import sha256
 import json
 from time import perf_counter
 import os
@@ -11,11 +13,54 @@ LIMIT = 5_000_000_000  # nanodollars
 MAX_OUTPUT = 768
 
 
+class StudyBudget:
+    """One durable account across seed processes. Unreported requests keep their full hold."""
+
+    def __init__(self, db, ceiling):
+        if type(ceiling) is not int or not 0 < ceiling <= 10_000_000_000:
+            raise ValueError("Invalid study ceiling")
+        self.db = db
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY, ceiling, used)")
+            db.execute("CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, held, peak)")
+            db.execute("INSERT OR IGNORE INTO budget VALUES (1, ?, 0)", (ceiling,))
+            if db.execute("SELECT ceiling FROM budget WHERE id=1").fetchone()[0] != ceiling:
+                raise ValueError("Study ceiling differs from the initial run")
+
+    def hold(self, amount):
+        if type(amount) is not int or amount <= 0:
+            raise ValueError("Expected a positive reserve")
+        with self.db as db:
+            if not db.execute(
+                "UPDATE budget SET used=used+? WHERE id=1 AND used+?<=ceiling", (amount, amount)
+            ).rowcount:
+                return None
+            return db.execute("INSERT INTO requests(held) VALUES (?)", (amount,)).lastrowid
+
+    def settle(self, request, peak):
+        if type(peak) is not int or peak < 0:
+            raise ValueError("Invalid usage charge")
+        with self.db as db:
+            row = db.execute(
+                "UPDATE requests SET peak=? WHERE id=? AND peak IS NULL RETURNING held",
+                (peak, request),
+            ).fetchone()
+            if row is None:
+                raise RuntimeError("Unknown or already settled request")
+            if peak > row[0]:
+                db.execute("UPDATE budget SET used=used+ceiling WHERE id=1")
+            else:
+                db.execute("UPDATE budget SET used=used+? WHERE id=1", (peak - row[0],))
+        if peak > row[0]:
+            raise RuntimeError("Provider usage exceeded the reserved bound")
+
+
 class Decisions:
-    def __init__(self, ledger, client, *, config=None, limit=LIMIT):
+    def __init__(self, ledger, client, *, config=None, limit=LIMIT, study=None):
         if type(limit) is not int or not 0 < limit <= LIMIT:
             raise ValueError("Trial budget must be positive and cannot exceed the shared ceiling")
         self.limit = limit
+        self.study = study
         config = os.environ if config is None else config
         if (
             config.get("TRUMANWORLD_LLM_MODEL") != MODEL
@@ -63,10 +108,19 @@ class Decisions:
         ).encode()
         # https://commandcode.ai/models/deepseek-v4-1-flash, peak $0.30/$1.20 per million.
         reserve = (len(body) + 4096) * 300 + MAX_OUTPUT * 1200
-        if self.reserved + reserve > self.limit:
+        if self.study:
+            request = self.study.hold(reserve)
+            blocked = request is None
+        else:
+            blocked = self.reserved + reserve > self.limit
+        if blocked:
             self.record(tick=tick, topic=topic, status="budget")
             return None
-        self.record(tick=tick, topic=topic, reserved=reserve, model=MODEL)
+        now = datetime.now(UTC)
+        receipt = {"request": request} if self.study else {}
+        self.record(
+            tick=tick, topic=topic, reserved=reserve, model=MODEL, utc=now.isoformat(), **receipt
+        )
         self.reserved += reserve
         started = perf_counter()
         status = "transport"
@@ -98,6 +152,13 @@ class Decisions:
             if any(type(n) is not int or n < 0 for n in counts):
                 raise ValueError
             fresh, out, cached, written = counts
+            peak = (fresh + written) * 300 + out * 1200 + cached * 6
+            if self.study:
+                self.study.settle(request, peak)
+                provider_id = data.get("id") or response.headers.get("request-id")
+                if isinstance(provider_id, str) and provider_id:
+                    receipt["response_hash"] = sha256(provider_id.encode()).hexdigest()
+            in_peak = now.weekday() < 5 and (1 <= now.hour < 4 or 6 <= now.hour < 10)
             try:
                 answer = (
                     "".join(i["text"] for i in data["content"] if i["type"] == "text")
@@ -125,7 +186,9 @@ class Decisions:
                 output=out,
                 cached=cached,
                 written=written,
-                estimate=(fresh + written) * 150 + out * 600 + cached * 3,
+                estimate=peak if in_peak else peak // 2,
+                peak=peak,
+                **receipt,
             )
             return choice
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
@@ -137,5 +200,6 @@ class Decisions:
                 choice=None,
                 accepted=False,
                 latency_ms=round((perf_counter() - started) * 1000),
+                **receipt,
             )
             return None
