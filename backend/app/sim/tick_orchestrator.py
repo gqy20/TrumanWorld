@@ -766,7 +766,7 @@ class TickOrchestrator:
             extract_encounter_opportunity(
                 recent_events=recent_events,
                 self_agent_id=agent_id,
-                current_tick=world.current_tick,
+                world=world,
             )
             is not None
         )
@@ -799,16 +799,20 @@ class TickOrchestrator:
                 },
                 plan_update=intent.plan_update,
             )
+        receipt = {
+            "encounter_id": encounter_id,
+            "outcome": "ignore",
+            "original_action_type": intent.action_type,
+            "intent_source": "encounter_low_frequency_judgment",
+        }
+        if intent.action_type in ("work", "move", "start_activity"):
+            intent.ignored_encounter = {**receipt, "target_agent_id": other_agent_id}
+            return intent
         return ActionIntent(
             agent_id=intent.agent_id,
             action_type="encounter_resolved",
             target_agent_id=other_agent_id,
-            payload={
-                "encounter_id": encounter_id,
-                "outcome": "ignore",
-                "original_action_type": intent.action_type,
-                "intent_source": "encounter_low_frequency_judgment",
-            },
+            payload=receipt,
         )
 
     @staticmethod

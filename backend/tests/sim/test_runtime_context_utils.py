@@ -8,6 +8,7 @@ from app.sim.runtime_context_utils import (
     extract_subject_alert_from_agent_data,
 )
 from app.sim.action_resolver import ActionIntent
+from app.sim.runner import SimulationRunner
 from app.sim.tick_orchestrator import TickOrchestrator
 from app.sim.types import AgentDecisionSnapshot
 from app.sim.world import (
@@ -762,8 +763,10 @@ def test_encounter_opportunity_wakes_only_deterministic_initiator() -> None:
         "zone_id": "quad.center",
     }
 
+    world = _build_world()
+    world.current_tick = 5
     opportunity = extract_encounter_opportunity(
-        recent_events=[event], self_agent_id="alice", current_tick=5
+        recent_events=[event], self_agent_id="alice", world=world
     )
 
     assert opportunity == {
@@ -775,9 +778,31 @@ def test_encounter_opportunity_wakes_only_deterministic_initiator() -> None:
         "response_options": ["ignore", "greet", "stop_and_talk"],
     }
     assert (
-        extract_encounter_opportunity(recent_events=[event], self_agent_id="bob", current_tick=5)
+        extract_encounter_opportunity(recent_events=[event], self_agent_id="bob", world=world)
         is None
     )
+
+
+def test_only_unresolved_encounters_that_are_still_live_wake_the_resident():
+    world = _build_world()
+    world.current_time = datetime.fromisoformat("2026-01-05T09:30:00+00:00")
+    event = dict(
+        event_type="encounter_candidate_created",
+        tick_no=world.current_tick,
+        actor_agent_id="alice",
+        target_agent_id="bob",
+        encounter_id="one",
+        expires_at_world_time="2026-01-05T09:30:15+00:00",
+    )
+    resolved = dict(event_type="encounter_resolved", encounter_id="one")
+    wake = TickOrchestrator._has_encounter_opportunity
+    assert wake("alice", world, [event])
+    assert not wake("alice", world, [event, resolved])
+    assert not wake("alice", world, [dict(event, expires_at_world_time="invalid")])
+    assert not wake("alice", world, [dict(event, tick_no=world.current_tick + 1)])
+    assert wake("alice", world, [resolved, event, dict(event, encounter_id="two")])
+    world.advance_tick()
+    assert not wake("alice", world, [event])
 
 
 def test_encounter_judgment_maps_talk_to_resolved_social_intent() -> None:
@@ -799,6 +824,41 @@ def test_encounter_judgment_maps_talk_to_resolved_social_intent() -> None:
     assert intent.action_type == "talk"
     assert intent.payload["encounter_id"] == "encounter-1"
     assert intent.payload["encounter_outcome"] == "stop_and_talk"
+
+
+def test_ignoring_an_encounter_keeps_the_task_and_still_validates_it():
+    world = _build_world()
+    runner = SimulationRunner(world)
+    opportunity = {"encounter_id": "one", "other_agent_id": "bob"}
+
+    def choose(action, target=None):
+        return TickOrchestrator._apply_encounter_judgment(
+            ActionIntent("alice", action, target_location_id=target),
+            {"encounter_opportunity": opportunity},
+        )
+
+    result = runner.tick([choose("work")])
+    assert [act.action_type for act in result.accepted] == ["encounter_resolved", "work"]
+    receipt, work = result.accepted
+    assert receipt.event_payload["target_agent_id"] == "bob"
+    assert receipt.event_payload["outcome"] == "ignore"
+    assert "encounter_id" not in work.event_payload
+    assert runner.resolutions["alice"] is work
+
+    opportunity["encounter_id"] = "two"
+    result = runner.tick([choose("move", "unknown")])
+    assert [act.action_type for act in result.accepted] == ["encounter_resolved"]
+    assert result.rejected[0].reason == "location_not_found"
+    assert runner.resolutions["alice"] is result.rejected[0]
+
+    opportunity["encounter_id"] = "three"
+    result = runner.tick([choose("move", "home")])
+    assert world.agents["alice"].movement is not None
+    opportunity["encounter_id"] = "four"
+    result = runner.tick([choose("work")])
+    assert not result.rejected
+    assert not any(act.action_type == "work" for act in result.accepted)
+    assert sum(act.action_type == "encounter_resolved" for act in result.accepted) == 1
 
 
 def test_encounter_judgment_preserves_busy_task_as_ignore_outcome() -> None:

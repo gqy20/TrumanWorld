@@ -62,6 +62,7 @@ class ActionIntent:
     target_agent_id: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
     plan_update: PlanUpdate | None = None  # Optional plan update request
+    ignored_encounter: dict[str, str] | None = None
 
 
 @dataclass

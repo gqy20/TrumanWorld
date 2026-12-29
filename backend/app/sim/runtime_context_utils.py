@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import re
 from typing import TYPE_CHECKING
 
@@ -47,7 +48,7 @@ def extract_encounter_opportunity(
     *,
     recent_events: list[dict],
     self_agent_id: str | None,
-    current_tick: int,
+    world: WorldState,
 ) -> dict[str, object] | None:
     if not self_agent_id:
         return None
@@ -55,7 +56,10 @@ def extract_encounter_opportunity(
         if event.get("event_type") != "encounter_candidate_created":
             continue
         event_tick = event.get("tick_no")
-        if not isinstance(event_tick, int) or current_tick - event_tick > _ENCOUNTER_MAX_TICK_AGE:
+        if (
+            not isinstance(event_tick, int)
+            or not 0 <= world.current_tick - event_tick <= _ENCOUNTER_MAX_TICK_AGE
+        ):
             continue
         actor_id = event.get("actor_agent_id")
         target_id = event.get("target_agent_id")
@@ -65,12 +69,26 @@ def extract_encounter_opportunity(
         encounter_id = event.get("encounter_id")
         if not isinstance(other_agent_id, str) or not isinstance(encounter_id, str):
             continue
+        if any(
+            row.get("event_type") == "encounter_resolved"
+            and row.get("encounter_id") == encounter_id
+            for row in recent_events
+        ):
+            continue
+        expires = event.get("expires_at_world_time")
+        if expires is not None:
+            # An encounter can expire in seconds even when its tick is still recent.
+            try:
+                if datetime.fromisoformat(expires).timestamp() <= world.current_time.timestamp():
+                    continue
+            except (TypeError, ValueError, OSError, OverflowError):
+                continue
         return {
             "encounter_id": encounter_id,
             "other_agent_id": other_agent_id,
             "distance_meters": event.get("distance_meters"),
             "zone_id": event.get("zone_id"),
-            "expires_at_world_time": event.get("expires_at_world_time"),
+            "expires_at_world_time": expires,
             "response_options": ["ignore", "greet", "stop_and_talk"],
         }
     return None
@@ -134,7 +152,7 @@ def build_agent_world_context(
     encounter_opportunity = extract_encounter_opportunity(
         recent_events=recent_events or [],
         self_agent_id=agent_id,
-        current_tick=getattr(world, "current_tick", 0),
+        world=world,
     )
     if encounter_opportunity is not None:
         context["encounter_opportunity"] = encounter_opportunity

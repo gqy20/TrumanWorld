@@ -64,7 +64,22 @@ class SimulationRunner:
         previous_day_index = self.world.current_time.toordinal()
         policy_values = self._policy_values()
 
-        intent_list = list(intents)
+        intent_list = []
+        for intent in intents:
+            if receipt := intent.ignored_encounter:
+                # Resolve the encounter first so ignoring it cannot displace the actual task.
+                intent_list.append(
+                    ActionIntent(
+                        agent_id=intent.agent_id,
+                        action_type="encounter_resolved",
+                        target_agent_id=receipt["target_agent_id"],
+                        payload=receipt,
+                    )
+                )
+                agent = self.world.get_agent(intent.agent_id)
+                if agent and (agent.movement or (agent.activity and agent.activity.is_active)):
+                    continue
+            intent_list.append(intent)
         self.resolver.reset_tick()
         sessions, assignments = self.conversation_scheduler.schedule(intent_list, self.world)
         participants_by_conversation_id = {
