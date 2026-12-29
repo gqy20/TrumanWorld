@@ -55,7 +55,11 @@ class MemoryCache:
         from app.sim.shared_topics import QUESTIONS
 
         return {
-            row["related_agent_id"]: {"topic": row["content"], "venue": row["location_id"]}
+            row["related_agent_id"]: {
+                "topic": row["content"],
+                "venue": row["location_id"],
+                "name": row["name"],
+            }
             for row in self._cache.get("shared_topics", [])
             if row["day"] == day and row["content"] in QUESTIONS
         }

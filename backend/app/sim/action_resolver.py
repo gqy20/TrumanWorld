@@ -812,6 +812,13 @@ class ActionResolver:
             agent.location_id,
         ):
             reason = target_error
+        elif (
+            (place := world.locations.get(intent.target_location_id or agent.location_id))
+            and place.location_type == "home"
+            and place.id != agent.home_location_id
+            and any(p.home_room and p.home_location_id == place.id for p in world.agents.values())
+        ):
+            reason = "not_own_residence"
         elif activity_type in world.recent_completions(agent.id):
             reason = "activity_recently_completed"
         elif world.get_activity_definition(activity_type) is None and duration_seconds is None:

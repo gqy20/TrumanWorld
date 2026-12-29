@@ -98,6 +98,28 @@ def extract_encounter_opportunity(
     return None
 
 
+def _public_destinations(world: WorldState, origin: str | None, unavailable: list[str]):
+    topology = world.topology
+    if not topology or origin not in topology.location_entrances:
+        return {}
+    choices = {}
+    for key, place in sorted(world.locations.items()):
+        if (
+            key == origin
+            or key in unavailable
+            or place.location_type not in ("plaza", "cafe", "shop")
+            or key not in topology.location_entrances
+            or world.destination_occupancy(key) >= place.capacity
+        ):
+            continue
+        try:
+            topology.route_between_locations(origin, key)
+        except ValueError:
+            continue
+        choices[key] = place.location_type
+    return choices
+
+
 def build_agent_world_context(
     *,
     agent_id: str | None = None,
@@ -151,6 +173,12 @@ def build_agent_world_context(
             "cash": world.economic_balances.get(agent_id, 0),
             "location_id": business["location_id"],
         }
+    if current_goal in ("wander", "talk", "rest") and not (
+        actor and (actor.movement or actor.activity)
+    ):
+        context["public_destinations"] = _public_destinations(
+            world, current_location_id, unavailable
+        )
     mental_state_summary = derive_mental_state_summary(current_status)
     if mental_state_summary is not None:
         context["self_mental_state"] = mental_state_summary
@@ -175,6 +203,10 @@ def build_agent_world_context(
                     location_id
                     for location_id in world.locations
                     if location_id not in unavailable
+                    and (
+                        world.locations[location_id].location_type != "home"
+                        or location_id == home_location_id
+                    )
                     and world.validate_activity_target(activity_type, location_id, location_id)
                     is None
                     and not purchase_error(world, agent_id, activity_type, location_id)

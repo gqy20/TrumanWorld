@@ -25,6 +25,9 @@ def trial_dir(root, name, study=""):
 def summarize(folder, action_changes=None):
     pending = dict(action_changes or {})
     outcomes = dict(observed=0, listening=0, encounter=0, other=0)
+    receipts = defaultdict(Counter)
+    tracking = {}
+    visits = {}
     previous_tick = None
     frames = sorted(folder.glob("[0-9]*.json"))
     first = json.loads(frames[0].read_bytes())
@@ -45,21 +48,43 @@ def summarize(folder, action_changes=None):
         # The next public frame may be many clock steps later after sleep.
         if previous_tick is not None and previous_tick in pending:
             actors = {a["config_id"]: a["id"] for a in frame["agents"]}
-            for role, action in pending.pop(previous_tick):
-                actor = actors[role]
-                kinds = {
-                    e["event_type"]
+            for change in pending.pop(previous_tick):
+                actor = actors[change.role]
+                actions = [
+                    e
                     for e in frame["recent_events"]
                     if e["tick_no"] == frame["tick"] and e["actor_agent_id"] == actor
-                }
-                if ("speech" if action == "talk" else action) in kinds:
-                    outcomes["observed"] += 1
+                ]
+                kinds = {e["event_type"] for e in actions}
+                log = receipts[change.kind]
+                log["chosen"] += 1
+                public = next((event for event in actions if change.matches(event)), None)
+                if public:
+                    status = "observed"
+                    if change.message and public["payload"].get("message") == change.message:
+                        log["verbatim"] += 1
+                    field = {"move": "movement_id", "start_activity": "activity_id"}.get(
+                        change.action
+                    )
+                    if field and (link := public["payload"].get(field)):
+                        tracking[actor, field, link] = change
                 elif "listen" in kinds:
-                    outcomes["listening"] += 1
+                    status = "listening"
                 elif "encounter_resolved" in kinds:
-                    outcomes["encounter"] += 1
+                    status = "encounter"
                 else:
-                    outcomes["other"] += 1
+                    status = "other"
+                log[status] += 1
+                if change.action == "talk" and status in ("other", "encounter"):
+                    peer_events = {
+                        e["event_type"]
+                        for e in frame["recent_events"]
+                        if e["tick_no"] == frame["tick"] and e["actor_agent_id"] == change.peer
+                    }
+                    if peer_events.intersection({"move", "work", "activity_started"}):
+                        log["peer_acted"] += 1
+                if change.type_changed:
+                    outcomes[status] += 1
         previous_tick = frame["tick"]
         shops = frame["town_society"]["businesses"]
         for shop in shops:
@@ -72,12 +97,48 @@ def summarize(folder, action_changes=None):
             seen.add(item["id"])
             kind = item["event_type"]
             events[kind] += 1
+            if kind in ("movement_paused", "activity_interrupted"):
+                field = "movement_id" if kind == "movement_paused" else "activity_id"
+                link = (item["actor_agent_id"], field, item["payload"].get(field))
+                if interrupted := tracking.get(link):
+                    receipts[interrupted.kind][kind] += 1
+                    if kind == "activity_interrupted":
+                        tracking.pop(link)
+            if kind in ("move_arrived", "activity_completed"):
+                field = "movement_id" if kind == "move_arrived" else "activity_id"
+                actor = item["actor_agent_id"]
+                change = tracking.get((actor, field, item["payload"].get(field)))
+                if change and (
+                    change.target == item["payload"].get("to_location_id")
+                    if kind == "move_arrived"
+                    else change.activity == item["payload"].get("activity_type")
+                ):
+                    tracking.pop((actor, field, item["payload"][field]))
+                    receipts[change.kind]["completed"] += 1
+                    if change.kind == "visit":
+                        visits[actor] = (change.peer, change.target, item["tick_no"], {})
             if kind == "work":
                 work += 1
             elif kind == "speech":
                 payload = item["payload"]
                 message = payload["message"]
                 actor = item["actor_agent_id"]
+                peer = item.get("target_agent_id")
+                for visitor, other in ((actor, peer), (peer, actor)):
+                    if visitor in visits:
+                        wanted, place, arrival, chats = visits[visitor]
+                        if (
+                            other == wanted
+                            and item.get("location_id") == place
+                            and 0 <= item["tick_no"] - arrival <= 12
+                        ):
+                            if not chats:
+                                receipts["visit"]["met_within_hour"] += 1
+                            speakers_here = chats.setdefault(payload["conversation_id"], set())
+                            speakers_here.add(actor)
+                            if len(speakers_here) == 2:
+                                receipts["visit"]["two_way_within_hour"] += 1
+                                visits.pop(visitor)
                 conversation = payload["conversation_id"]
                 lines[message] += 1
                 all_lines.add(message)
@@ -113,6 +174,7 @@ def summarize(folder, action_changes=None):
         raise ValueError("Missing public frames for changed actions")
     return dict(
         action_outcomes=outcomes,
+        receipts=receipts,
         start=first["world_time"],
         end=frame["world_time"],
         tick=frame["tick"],
@@ -138,7 +200,7 @@ def summarize(folder, action_changes=None):
     )
 
 
-async def run(output, mode, steps, seed, budget_usd, *, shared=False):
+async def run(output, mode, steps, seed, budget_usd, *, shared=False, use_focus=True):
     offline_settings()
     os.environ.update(
         TRUMANWORLD_WORLD_SEED=str(seed),
@@ -148,6 +210,10 @@ async def run(output, mode, steps, seed, budget_usd, *, shared=False):
     from app.infra.settings import Settings
 
     Settings.model_config["env_file"] = None
+    from app.infra.settings import get_settings
+
+    if get_settings().world_seed != seed:
+        raise ValueError("Configured world seed does not match the study")
     from scripts.town_replay import capture
 
     suffix = "" if seed == 42 else f"-seed{seed}"
@@ -170,11 +236,12 @@ async def run(output, mode, steps, seed, budget_usd, *, shared=False):
         with closing(sqlite3.connect(path, timeout=30)) if shared else nullcontext() as db:
             study = StudyBudget(db, limit) if shared else None
             async with session(
-                mode, output, limit=LIMIT if shared else limit, study=study
+                mode, output, limit=LIMIT if shared else limit, study=study, use_focus=use_focus
             ) as brain:
                 memories = await capture(folder, steps, 5, ask=brain.calls, **options)
     result = dict(
         mode=mode,
+        focus_hint=use_focus and mode != "offline",
         seed=seed,
         memories=memories,
         elapsed_s=round(perf_counter() - started, 2),
@@ -192,6 +259,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--budget-usd", type=int, choices=range(1, 11), default=5)
     parser.add_argument("--study", default="")
+    parser.add_argument("--focus", choices=("on", "blind"), default="on")
     parser.add_argument("--steps", type=int, choices=(1, 24, 288, 312, 1440), default=24)
     args = parser.parse_args()
     if not args.study and args.budget_usd > 5:
@@ -204,5 +272,6 @@ if __name__ == "__main__":
             args.seed,
             args.budget_usd,
             shared=bool(args.study),
+            use_focus=args.focus == "on",
         )
     )

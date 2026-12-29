@@ -119,7 +119,13 @@ async def build_agent_memory_cache(
         for row in growth.get(agent_id, []):
             if row["kind"] == "shared_topic" and row["state"] == "remembered":
                 cache[agent_id].setdefault("shared_topics", []).append(
-                    {key: row[key] for key in ("day", "related_agent_id", "location_id", "content")}
+                    dict(
+                        day=row["day"],
+                        related_agent_id=row["related_agent_id"],
+                        name=agent_names.get(row["related_agent_id"]),
+                        location_id=row["location_id"],
+                        content=row["content"],
+                    )
                 )
             if row["kind"] == "outing" and row["state"] == "fulfilled":
                 cache[agent_id]["last_outing"] = [

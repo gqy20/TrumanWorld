@@ -10,7 +10,6 @@ from dotenv import dotenv_values
 
 from app.cognition import town_ai
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
-from app.cognition.types import AgentDecisionResult
 from scripts.town_api import Decisions, LIMIT
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,10 +30,15 @@ def report(ledger, offset=0):
         missing_usage=len(calls) - sum("input" in r for r in rows),
         actions=dict(Counter(r["action"] for r in accepted if r.get("action"))),
         accepted=len(accepted),
+        changes=dict(
+            Counter(r["kind"] for r in rows if r.get("kind") and r["topic"] == "override")
+        ),
         overrides=dict(
             Counter(f"{r['before']}->{r['after']}" for r in rows if r["topic"] == "override")
         ),
-        prior_reflections_used=sum(r["topic"] == "prior_focus" for r in rows),
+        prior_reflections_used=sum(
+            r["topic"] == "prior_focus" and r.get("shown", True) for r in rows
+        ),
         prior_focus_scheduled=sum(r.get("scheduled", False) for r in rows),
         topics=dict(Counter(r["topic"] for r in accepted)),
         failures=len(calls) - len(accepted),
@@ -51,7 +55,7 @@ def report(ledger, offset=0):
 
 
 @asynccontextmanager
-async def session(mode, output, *, limit=LIMIT, study=None):
+async def session(mode, output, *, limit=LIMIT, study=None, use_focus=True):
     if mode not in {"hybrid", "full"} or town_ai.get() is not None:
         raise ValueError("Expected one isolated AI session")
     output.mkdir(parents=True, exist_ok=True)
@@ -71,7 +75,7 @@ async def session(mode, output, *, limit=LIMIT, study=None):
             if not study and calls.reserved >= calls.limit:
                 raise ValueError("Town AI budget exhausted")
             offset = ledger.stat().st_size if ledger.exists() else 0
-            brain = TownAI(mode, calls)
+            brain = TownAI(mode, calls, use_focus=use_focus)
             token = town_ai.set(brain)
             try:
                 yield brain
@@ -86,11 +90,14 @@ async def session(mode, output, *, limit=LIMIT, study=None):
 
 
 class TownAI:
-    def __init__(self, mode, calls):
+    def __init__(self, mode, calls, *, use_focus=True):
         self.mode = mode
         self.calls = calls
         self.usage = {}
+        self.use_focus = use_focus
         self.last_decision = {}
+        self.last_walk = {}
+        self.last_activity = {}
         self.action_changes = {}
         self.last_dialogue = None
 
@@ -138,7 +145,11 @@ class TownBackend(HeuristicAgentBackend):
                     options[period].append(goal)
         focus = invocation.context.get("yesterday_focus")
         preferred = FOCUS.get(focus) if isinstance(focus, str) else None
-        hint = f"昨晚希望今天多{focus}，空闲时可优先考虑{preferred}。" if preferred else ""
+        hint = (
+            f"昨晚希望今天多{focus}，空闲时可优先考虑{preferred}。"
+            if preferred and self.brain.use_focus
+            else ""
+        )
         prompt = (
             f"你是小镇居民{invocation.agent_name}，{hint}今天{invocation.context.get('weekday', '')}。"
             f"各时段从对应列表选一个英文动作码：{json.dumps(options)}。"
@@ -160,7 +171,10 @@ class TownBackend(HeuristicAgentBackend):
         plan = await self.brain.calls.complete(tick, "planner", invocation.agent_id, prompt, parse)
         if preferred and plan:
             self.brain.calls.record(
-                tick=tick, topic="prior_focus", scheduled=any(plan[k] == preferred for k in options)
+                tick=tick,
+                topic="prior_focus",
+                shown=self.brain.use_focus,
+                scheduled=any(plan[k] == preferred for k in options),
             )
         return plan
 
@@ -196,26 +210,29 @@ class TownBackend(HeuristicAgentBackend):
         base = await super().decide_action(invocation, runtime_ctx)
         world = invocation.context.get("world", {})
         tick = getattr(runtime_ctx, "tick_no", None)
-        if (
-            base.directive_id
-            or base.payload.get("intent_source") == "social_pause"
-            or world.get("pending_reply")
-            or str(world.get("current_goal")).startswith("move:")
-        ):
+        from scripts.town_choices import Change, options, protected, visit_arrival
+        from app.sim.shared_topics import QUESTIONS
+
+        if protected(world, base):
             return base
-        peer = world.get("nearby_agent_id")
         key = (getattr(runtime_ctx, "run_id", None), invocation.agent_id)
+        elapsed = (tick or 0) * world.get("tick_minutes", 5)
+        trip = self.brain.last_walk.get(key)
+        if arrival := visit_arrival(world, invocation.allowed_actions, trip, elapsed):
+            return arrival
         if self.brain.mode == "hybrid" and tick is not None:
             last = self.brain.last_decision.get(key, -6)
             if tick - last < 6:
                 return base
             if tick % 6 and not (world.get("encounter_opportunity") or base.action_type == "talk"):
                 return base
-        choices = {"keep": f"沿用原定动作 {base.action_type}"}
-        if "rest" in invocation.allowed_actions and base.action_type != "rest":
-            choices["rest"] = "短暂休息"
-        if peer and "talk" in invocation.allowed_actions:
-            choices["talk"] = "与身边的人攀谈"
+        choices, results, visits = options(
+            world,
+            invocation.allowed_actions,
+            base,
+            can_walk=not trip or elapsed - trip[0] >= 180,
+            can_act=elapsed - self.brain.last_activity.get(key, -90) >= 90,
+        )
         if len(choices) == 1:
             return base
         if tick is not None:
@@ -225,40 +242,70 @@ class TownBackend(HeuristicAgentBackend):
             "地点": world.get("current_location_type"),
             "时段": world.get("time_period"),
             "小时": world.get("hour"),
+            "当前目标": world.get("current_goal"),
             "日程": world.get("daily_schedule"),
-            "有人在身边": bool(peer),
         }
         if offer.get("location_id") and offer["location_id"] == world.get("current_location_id"):
             facts.update({"咖啡价格分": offer.get("price"), "库存": offer.get("stock")})
+        last = (world.get("conversation_state") or {}).get("last_message_summary") or ""
+        if topic := next((t for t in QUESTIONS if t in last), None):
+            facts["正在聊"] = topic
         prompt = (
             f"你是小镇居民 {invocation.agent_id}。{json.dumps(facts, ensure_ascii=False)}。"
-            f"根据计划和需要选择 {choices}，优先保持日常安排。只返回 JSON 对象，键 action 是选项英文键，"
-            "仅 talk 另带 message 中文一句限六十字，不编造事实或承诺。"
+            f"选择一个符合当下目标的具体行动。工作时尽量守岗，空闲时可以主动出门或和熟人续谈。选项 {choices}。"
+            "只返回 JSON，action 为选项英文键。仅 talk开头的选项另带 message，中文一句限六十字，"
+            "问具体问题或分享感受，不编造事实、承诺和昨日经历。"
         )
+        selection = None
 
         def parse(answer):
+            nonlocal selection
             obj = json.loads(answer)
             if not isinstance(obj, dict) or obj.get("action") not in choices:
                 return None
-            action = obj["action"]
-            if action == "keep":
-                return base
-            if action == "rest":
-                return AgentDecisionResult(action_type="rest")
-            if valid_reply(obj.get("message"), "<talk>"):
-                return AgentDecisionResult(
-                    action_type="talk", target_agent_id=peer, message=obj["message"]
-                )
+            code = obj["action"]
+            action = results[code]
+            if code.startswith("talk"):
+                msg = obj.get("message")
+                if set(obj) != {"action", "message"} or not valid_reply(msg, "<talk>"):
+                    return None
+                known = world.get("shared_topics", {}).get(action.target_agent_id, {}).get("topic")
+                if "昨天" in msg and (known not in QUESTIONS or known not in msg):
+                    return None
+                action.message = msg
+            elif set(obj) != {"action"}:
+                return None
+            selection = code
+            return action
 
         decision = await self.brain.calls.complete(
             tick, "reactor", invocation.agent_id, prompt, parse
         )
         if decision is not None and decision != base:
-            if decision.action_type != base.action_type:
-                self.brain.action_changes.setdefault(tick, []).append(
-                    (invocation.agent_id, decision.action_type)
+            action = decision.action_type
+            kind = action
+            peer = decision.target_agent_id
+            if action == "move":
+                peer = visits.get(selection)
+                kind = "visit" if peer else "walk"
+                self.brain.last_walk[key] = (elapsed, decision.target_location_id, peer)
+            elif action == "start_activity":
+                self.brain.last_activity[key] = elapsed
+            elif action == "talk" and base.action_type == "talk":
+                kind = "wording" if peer == base.target_agent_id else "partner"
+            self.brain.action_changes.setdefault(tick, []).append(
+                Change(
+                    invocation.agent_id,
+                    action,
+                    kind,
+                    decision.target_location_id,
+                    peer,
+                    decision.payload.get("activity_type"),
+                    base.action_type != action,
+                    decision.message if action == "talk" else None,
                 )
+            )
             self.brain.calls.record(
-                tick=tick, topic="override", before=base.action_type, after=decision.action_type
+                tick=tick, topic="override", before=base.action_type, after=action, kind=kind
             )
         return decision or base

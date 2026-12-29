@@ -212,6 +212,26 @@ async def daily_counts(db, key):
     walks = Event.payload["outing_id"].as_string().is_not(None) & (
         Event.payload["message"].as_string() == REUNION
     )
+    # A voluntary walk needs both an accepted departure and a matching public arrival.
+    from sqlalchemy.orm import aliased
+
+    departure = aliased(Event)
+    arrived = (
+        select(departure.id)
+        .where(
+            departure.run_id == key,
+            departure.visibility == "public",
+            departure.event_type == "move",
+            departure.actor_agent_id == Event.actor_agent_id,
+            departure.tick_no < Event.tick_no,
+            departure.payload["intent_source"].as_string() == "self_walk",
+            departure.payload["movement_id"].as_string()
+            == Event.payload["movement_id"].as_string(),
+            departure.payload["to_location_id"].as_string()
+            == Event.payload["to_location_id"].as_string(),
+        )
+        .exists()
+    )
     actions = await db.execute(
         select(
             Event.world_time,
@@ -224,7 +244,8 @@ async def daily_counts(db, key):
             Event.run_id == key,
             Event.visibility == "public",
             Event.world_time.is_not(None),
-            Event.event_type.in_(("rest", "speech")),
+            Event.event_type.in_(("rest", "speech"))
+            | ((Event.event_type == "move_arrived") & arrived),
         )
     )
     evidence = focus_evidence(memories, actions)
@@ -257,7 +278,7 @@ def focus_evidence(memories, actions):
     for when, actor, peer, kind, reunion, tick in actions:
         period = _TIME_PERIOD_TO_PLAN_KEY.get(WorldState(when)._time_period())
         day = when.date().isoformat()
-        matches = [(actor, "rest" if kind == "rest" else "socialize")]
+        matches = [(actor, {"rest": "rest", "speech": "socialize", "move_arrived": "wander"}[kind])]
         if reunion:
             matches.extend([(actor, "wander"), (peer, "wander")])
         for person, action in matches:

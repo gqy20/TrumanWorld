@@ -42,6 +42,7 @@ class RuntimeWorldContext(ScenarioGuidance, total=False):
     current_location_name: str
     current_location_type: str
     known_location_ids: list[str]
+    public_destinations: dict[str, str]
     social_location_ids: list[str]
     unavailable_location_ids: list[str]
     growth: list[dict[str, Any]]

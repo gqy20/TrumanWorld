@@ -370,7 +370,9 @@ async def test_only_public_reciprocal_topics_carry_once_to_the_next_day(db_sessi
     assert not MemoryCache(cache[c]).shared_topics("2026-03-03")
     assert not MemoryCache(cache[a]).shared_topics("2026-03-04")
     topics = MemoryCache(cache[a]).shared_topics("2026-03-03")
-    assert topics == {b: {"topic": "咖啡", "venue": cafe}}
+    assert topics == {
+        b: {"topic": "咖啡", "venue": cafe, "name": next(p.name for p in agents if p.id == b)}
+    }
     assert not focus((await latest_growth(db_session, RUN, [a]))[a])
     choice = build_bundle_world_decision(
         scenario_id="narrative_world",

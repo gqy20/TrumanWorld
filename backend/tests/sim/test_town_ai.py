@@ -11,6 +11,7 @@ from app.cognition.registry import CognitionRegistry
 from app.cognition.types import AgentDecisionResult, AgentActionInvocation
 from app.infra.settings import Settings
 from scripts.town_ai import TownAI, report
+from scripts.town_choices import Change
 from scripts.town_api import Decisions, LIMIT, MODEL, BASE, StudyBudget
 from scripts.town_trial import summarize, trial_dir
 
@@ -126,7 +127,7 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             assert len(sent) == 4 and report(ledger)["accepted"] == 2
             assert '"库存": 7' in sent[-1]["messages"][0]["content"]
             assert report(ledger)["overrides"] == {"work->rest": 1}
-            assert brain.action_changes == {6: [("alice", "rest")]}
+            assert brain.action_changes == {6: [Change("alice", "rest", "rest")]}
             assert "咖啡" not in ledger.read_text(encoding="utf8")
         finally:
             town_ai.reset(token)
@@ -202,7 +203,10 @@ async def test_only_validated_focus_reaches_tomorrows_plan():
     await engine.plan_day(invocation, SimpleNamespace(tick_no=288))
     invocation.context["yesterday_focus"] = "私人"
     await engine.plan_day(invocation)
-    assert records == [dict(topic="prior_focus", tick=288, scheduled=True)]
+    assert records == [dict(topic="prior_focus", tick=288, shown=True, scheduled=True)]
+    invocation.context["yesterday_focus"] = "散步"
+    await TownAI("hybrid", calls, use_focus=False).backend().plan_day(invocation)
+    assert records[-1] == dict(topic="prior_focus", tick=None, shown=False, scheduled=True)
 
 
 def test_focus_matches_only_the_next_day_same_person_and_slot():
@@ -234,12 +238,13 @@ def test_focus_matches_only_the_next_day_same_person_and_slot():
         (morning.replace(hour=12), "b", None, "speech", False, 360),
         (morning, "x", "c", "speech", True, 300),
         (morning, "d", "a", "speech", False, 300),
+        (morning, "d", None, "move_arrived", False, 302),
     ]
     assert focus_evidence(records, events) == {
         today: {
             "rest": dict(plans=1, scheduled=1, observed=1),
             "socialize": dict(plans=2, scheduled=1, observed=0),
-            "wander": dict(plans=2, scheduled=2, observed=1),
+            "wander": dict(plans=2, scheduled=2, observed=2),
         }
     }
 
@@ -311,9 +316,197 @@ def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
         summarize(tmp_path)
 
 
+@pytest.mark.asyncio
+async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commitments(monkeypatch):
+    prompts = []
+    answers = iter(
+        [
+            {"action": "visit0"},
+            {"action": "walk0"},
+            {"action": "talk0", "message": "昨天聊到咖啡，喜欢哪种？"},
+            {"action": "talk0", "message": "昨天说的晚饭怎么样？"},
+            {"action": "prepare_meal"},
+            {"action": "prepare_meal", "target_location_id": "mall"},
+            {"action": "walk0"},
+        ]
+    )
+
+    async def complete(tick, topic, role, prompt, parse):
+        prompts.append(prompt)
+        return parse(json.dumps(next(answers)))
+
+    async def rest(*args, **kwargs):
+        return AgentDecisionResult("rest")
+
+    brain = TownAI("full", SimpleNamespace(complete=complete, record=lambda **row: None))
+    engine = brain.backend()
+    monkeypatch.setattr(engine._provider, "decide", rest)
+    world = dict(
+        current_location_id="private-home-id",
+        home_location_id="private-home-id",
+        current_goal="wander",
+        current_time="2026-03-03T07:00",
+        hour=7,
+        public_destinations={"private-id": "plaza", "closed": "cafe"},
+        unavailable_location_ids=["closed"],
+        recent_memories=[{"content": "秘密"}],
+        shared_topics={"peer-id": {"topic": "咖啡", "venue": "private-id"}},
+        available_activities=[
+            {"activity_type": "prepare_meal", "target_location_ids": ["private-home-id"]}
+        ],
+    )
+    invocation = AgentActionInvocation(
+        "bob", "", {"world": world}, 1, 1, ["rest", "move", "talk", "start_activity"]
+    )
+
+    async def choose(tick):
+        return await engine.decide_action(invocation, SimpleNamespace(tick_no=tick))
+
+    world["growth"] = [dict(kind="outing", state="open", due="2026-03-03")]
+    assert (await choose(10)).action_type == "rest" and not prompts
+    world["growth"] = []
+    visit = await choose(12)
+    assert visit.action_type == "move" and visit.target_location_id == "private-id"
+    assert brain.action_changes[12][0].peer == "peer-id"
+    assert (await choose(13)).action_type == "rest" and "walk0" not in prompts[-1]
+    world.update(
+        nearby_agent_id="stranger",
+        self_id="owner",
+        location_occupants=[
+            {"id": "stranger", "name": "David"},
+            {"id": "peer-id", "name": "Lauren"},
+            {"id": "owner", "name": "Bob"},
+        ],
+    )
+    assert (await choose(14)).target_agent_id == "peer-id"
+    assert (await choose(15)).action_type == "rest"
+    assert (await choose(16)).payload == {"activity_type": "prepare_meal"}
+    assert (await choose(35)).action_type == "rest"
+    trip = await choose(48)
+    assert trip.payload["intent_source"] == "self_walk"
+    assert "visit0" not in prompts[-1]
+    assert all(
+        word not in str(prompts)
+        for word in ("秘密", "private-id", "private-home-id", "peer-id", "closed")
+    )
+
+
+def test_visit_waits_briefly_on_site_and_can_only_greet_the_intended_person():
+    from scripts.town_choices import visit_arrival
+
+    world = dict(
+        current_location_id="plaza",
+        current_goal="talk",
+        self_id="a",
+        shared_topics={"b": {"topic": "咖啡"}},
+        location_occupants=[{"id": "a"}],
+    )
+
+    def arrive(now):
+        return visit_arrival(world, ["talk", "rest"], (40, "plaza", "b"), now)
+
+    assert arrive(50).action_type == "rest"
+    assert arrive(65) is None
+    world["location_occupants"].append({"id": "c"})
+    assert arrive(50) is None
+    world["location_occupants"].append({"id": "b"})
+    assert arrive(55).target_agent_id == "b"
+    world["current_location_id"] = "mall"
+    assert arrive(55) is None
+
+
+def test_public_options_require_connected_capacity_and_own_facilities():
+    from app.sim.runtime_context_utils import _public_destinations
+    from app.sim.world import WorldState, LocationState
+    from app.sim.world_map import WorldMapTopology, WorldMapNode, WorldMapEdge
+    from datetime import datetime
+
+    sites = {
+        k: LocationState(id=k, name=k, location_type=k)
+        for k in ("plaza", "shop", "home", "cafe", "office")
+    }
+    nodes = {k: WorldMapNode(k, i, 0) for i, k in enumerate(sites)}
+    topology = WorldMapTopology(
+        nodes,
+        tuple(WorldMapEdge("home", key) for key in ("cafe", "plaza", "office")),
+        {k: k for k in sites},
+    )
+    world = WorldState(datetime(2026, 3, 3), locations=sites, topology=topology)
+    assert _public_destinations(world, "home", []) == {"cafe": "cafe", "plaza": "plaza"}
+    sites["plaza"].capacity = 1
+    sites["plaza"].occupants.add("guest")
+    assert not _public_destinations(world, "home", ["cafe"])
+    assert not _public_destinations(world, "unknown", [])
+
+
+def test_final_receipts_require_exact_public_actor_target_and_link(tmp_path):
+    agents = [dict(config_id=key, id=f"run-{key}") for key in ("a", "b", "c")]
+    recent = []
+
+    def add(tick, actor, event, **payload):
+        recent.append(
+            dict(
+                id=len(recent),
+                tick_no=tick,
+                actor_agent_id=f"run-{actor}",
+                event_type=event,
+                location_id="plaza",
+                target_agent_id=payload.pop("peer", None),
+                payload=payload,
+            )
+        )
+
+    changes = {
+        0: [Change("a", "move", "visit", "plaza", "run-b"), Change("c", "move", "walk", "shop")],
+        2: [
+            Change("a", "start_activity", "start_activity", "plaza", activity="sit_in_plaza"),
+            Change("b", "talk", "wording", peer="run-a", type_changed=False, message="你好"),
+        ],
+        3: [Change("a", "talk", "talk", peer="run-b", message="好久不见")],
+    }
+    for tick in range(5):
+        if tick == 1:
+            add(1, "a", "move", movement_id="m1", to_location_id="plaza")
+            add(1, "c", "move", movement_id="m2", to_location_id="plaza")
+        if tick == 2:
+            add(2, "a", "move_arrived", movement_id="m1", to_location_id="plaza")
+            add(2, "c", "move_arrived", movement_id="m2", to_location_id="plaza")
+        if tick == 3:
+            add(3, "a", "activity_started", activity_id="s", activity_type="sit_in_plaza")
+            add(3, "b", "speech", peer="run-a", conversation_id="c", message="你好")
+        if tick == 4:
+            add(4, "b", "activity_completed", activity_id="s", activity_type="sit_in_plaza")
+            add(4, "a", "activity_interrupted", activity_id="s")
+            add(4, "a", "speech", peer="run-b", conversation_id="c", message="下午好")
+        frame = dict(
+            tick=tick,
+            world_time=str(tick),
+            agents=agents,
+            recent_events=recent,
+            town_society=dict(businesses=[], residents=[]),
+        )
+        (tmp_path / f"{tick:04}.json").write_text(json.dumps(frame))
+    r = summarize(tmp_path, changes)["receipts"]
+    assert r["visit"] == {
+        "chosen": 1,
+        "observed": 1,
+        "completed": 1,
+        "met_within_hour": 1,
+        "two_way_within_hour": 1,
+    }
+    assert r["wording"] == {"chosen": 1, "observed": 1, "verbatim": 1}
+    assert r["talk"] == {"chosen": 1, "observed": 1}
+    assert "好久不见" not in repr(changes)
+    assert r["walk"] == {"chosen": 1, "other": 1}
+    assert r["start_activity"] == {"chosen": 1, "observed": 1, "activity_interrupted": 1}
+
+
 def test_trial_matches_only_the_next_public_action_by_the_same_resident(tmp_path):
     agents = [dict(config_id=key, id=f"run-{key}") for key in ("alice", "bob")]
-    changes = {202: [("alice", "talk"), ("bob", "rest")], 203: [("alice", "rest"), ("bob", "rest")]}
+    changes = {
+        202: [Change("alice", "talk", "talk"), Change("bob", "rest", "rest")],
+        203: [Change("alice", "rest", "rest"), Change("bob", "rest", "rest")],
+    }
     recent = []
     for t, events in [
         (202, [("alice", "rest")]),
@@ -342,7 +535,7 @@ def test_trial_matches_only_the_next_public_action_by_the_same_resident(tmp_path
     assert summary["action_outcomes"] == dict(observed=2, listening=1, encounter=1, other=0)
     assert "private" not in str(summary) and "alice" not in str(summary)
     with pytest.raises(ValueError, match="Missing public frames"):
-        summarize(tmp_path, {288: [("bob", "talk")]})
+        summarize(tmp_path, {288: [Change("bob", "talk", "talk")]})
 
 
 def test_study_workers_share_a_fixed_ceiling_and_only_settle_once(tmp_path):

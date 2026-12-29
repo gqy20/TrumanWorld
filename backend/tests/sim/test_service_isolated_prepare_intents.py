@@ -77,9 +77,7 @@ async def test_prepare_intents_collects_llm_records_when_on_llm_call_set(db_sess
     orchestrator = build_orchestrator(tmp_path, provider=provider, scenario=FakeScenario())
 
     world = WorldState(current_time=datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc))
-    world.agents["agent-tt-1"] = type(
-        "S", (), {"id": "agent-tt-1", "status": {}, "location_id": "loc-1"}
-    )()
+    world.agents["agent-tt-1"] = AgentState("agent-tt-1", "agent-tt-1", "loc-1")
     snapshot = AgentDecisionSnapshot(
         id="agent-tt-1",
         current_goal="rest",
@@ -559,9 +557,7 @@ async def test_prepare_intents_from_data_raises_on_upstream_api_unavailable(db_s
             tmp_path, backend=UnavailableApiBackend(), scenario=FakeScenario()
         )
         world = WorldState(current_time=datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc))
-        world.agents["agent-stop-fast"] = type(
-            "S", (), {"id": "agent-stop-fast", "status": {}, "location_id": "loc-1"}
-        )()
+        world.agents["agent-stop-fast"] = AgentState("agent-stop-fast", "agent-stop-fast", "loc-1")
         snapshot = AgentDecisionSnapshot(
             id="agent-stop-fast",
             current_goal="rest",
@@ -616,9 +612,9 @@ async def test_prepare_intents_from_data_does_not_fallback_for_llm_backend(db_se
         scenario = CountingFallbackScenario()
         orchestrator = build_orchestrator(tmp_path, backend=FailingLlmBackend(), scenario=scenario)
         world = WorldState(current_time=datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc))
-        world.agents["agent-no-fallback"] = type(
-            "S", (), {"id": "agent-no-fallback", "status": {}, "location_id": "loc-1"}
-        )()
+        world.agents["agent-no-fallback"] = AgentState(
+            "agent-no-fallback", "agent-no-fallback", "loc-1"
+        )
         snapshot = AgentDecisionSnapshot(
             id="agent-no-fallback",
             current_goal="rest",
@@ -682,9 +678,9 @@ async def test_tick_orchestrator_uses_default_bundle_semantics_when_scenario_id_
         )
 
         world = WorldState(current_time=datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc))
-        world.agents["hero-1"] = type(
-            "S", (), {"id": "hero-1", "status": {"anomaly_score": 0.55}, "location_id": "home"}
-        )()
+        world.agents["hero-1"] = AgentState(
+            "hero-1", "hero-1", "home", status={"anomaly_score": 0.55}
+        )
         snapshot = AgentDecisionSnapshot(
             id="hero-1",
             current_goal="rest",
@@ -760,9 +756,7 @@ async def test_prepare_intents_from_data_respects_runtime_concurrency_limit(db_s
         world = WorldState(current_time=datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc))
         snapshots: list[AgentDecisionSnapshot] = []
         for agent in agents:
-            world.agents[agent.id] = type(
-                "S", (), {"id": agent.id, "status": {}, "location_id": "loc-1"}
-            )()
+            world.agents[agent.id] = AgentState(agent.id, agent.name, "loc-1")
             snapshots.append(
                 AgentDecisionSnapshot(
                     id=agent.id,
@@ -839,9 +833,7 @@ async def test_prepare_intents_from_data_uses_scenario_fallback_for_failed_agent
         world = WorldState(current_time=datetime(2026, 1, 1, 8, 0, tzinfo=timezone.utc))
         snapshots: list[AgentDecisionSnapshot] = []
         for agent in agents:
-            world.agents[agent.id] = type(
-                "S", (), {"id": agent.id, "status": {}, "location_id": "loc-1"}
-            )()
+            world.agents[agent.id] = AgentState(agent.id, agent.name, "loc-1")
             snapshots.append(
                 AgentDecisionSnapshot(
                     id=agent.id,
