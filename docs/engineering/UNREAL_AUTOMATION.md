@@ -38,16 +38,22 @@ make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
 - 对照时用同一 `AI_TRIAL`、`AI_SEED` 和 `AI_STEPS` 分别跑 `offline`、`hybrid`。例如 `make town-trial AI_TRIAL=example AI_SEED=73 AI_STEPS=312`，再加 `AI_MODE=hybrid` 复跑。22:00 反思可选休息、社交或散步作为次日偏好。次晨仅传递这项偏好，保留上班和通勤时段。
 - 结果位于 `build/town-ai/<实验名>/isolated/<模式>-<步数>.json`。非默认种子在文件名末尾加 `-seed<种子>`，默认 42。已有结果不会覆盖。`memories` 统计实际写入的计划和反思，`days` 按每日 06:00 分段统计工作、发言、对话与销售。至少两人发言才计入 `two_way`。每帧核对营业余额，金额单位为分。
 - `dialogue` 按全程对话编号去重。`three_plus` 是至少三句的双向交谈。相同发言者对同一对象在同一地点再次开场计入 `repeat_opportunities`，与上次开场完全相同的次数见 `repeat_starts`。`usage.overrides` 统计模型对本地提议的改动，如 `talk->talk` 表示仍是交谈。
-- `action_outcomes` 只看改变动作类型的建议。按居民比对下一帧当步的公开事件，依次归入同类动作 `observed`、倾听 `listening`、处理偶遇 `encounter` 或其他 `other`。交谈匹配发言类型，不核对原文。
+- `action_outcomes` 只统计改变动作类型的建议。`receipts` 另区分换人、改词、散步、访友、具体活动。按居民核对下一帧的当步公开事件，交谈匹配对象，移动匹配目的地，活动匹配类型和地点。另计原句相同的 `verbatim`、倾听、偶遇、其他动作。移动或活动开始后按同一编号核对完成。访友到达后一小时内分别核对与目标人物说上话、同一会话双方发言。
 - `ue-ai-play` 从楚门视角开始，存档按实验名和模式隔离。`ue-ai-check` 使用临时世界，付费模式在恢复供电后发出饮品问题，核对模型原文与返回给玩家的回复，事件 `play.model_reply` 仅记录请求标识与步数。事件追问和行动承诺走本地规则。
 - 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。`town-trial` 可用 `AI_BUDGET_USD=3` 将本次运行适用的累计预留上限调低（1–5 的整数，含同一账本已有预留）。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
-- `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 只计计划写入后本人在对应时段的公开休息、发言或散步赴约记录，每人每天至多计一次。散步仅认带约定编号的重逢，通勤不计。匹配不能证明因果或全程完成。
+- `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 只计计划写入后本人在对应时段的公开休息、发言或散步赴约记录，每人每天至多计一次。散步计带约定编号的重逢，或同一人主动散步后有同一移动编号和目的地的到达。通勤和拜访不计。匹配不能证明因果或全程完成。
 
 ### 多种子共用预算
 
 `make town-trial AI_STUDY=paired AI_TRIAL=before-11 AI_SEED=11 AI_STEPS=1440 AI_BUDGET_USD=10` 默认离线。增加 `AI_MODE=hybrid` 才会付费。每组每个种子使用独立的 `AI_TRIAL`，全组固定同一个 `AI_STUDY`。结果在 `build/town-ai/studies/<研究名>/<实验名>/`。
 
 只有指定研究名的定步实验共用 `budget.sqlite`，首次付费运行固定上限（1–10 美元的整数）。每次发送前按输入字节、额外余量和最大输出预留。收到可校验的用量后，按[高峰标价](https://commandcode.ai/models/deepseek-v4-1-flash)计入 `budget.used`，单位为十亿分之一美元。无用量、进程中断均保留整笔预留。禁止删除、替换或并发复制活动账本。`reserved_usd` 为逐次预留总额，可能超过上限。`estimated_usd` 按请求开始时段的标价估算，未扣会员折扣。实际费用以平台为准。
+
+共享预算的批量实验对响应最多等 25 秒。连续三次临时失败后暂停 15 秒，用下一次新决策探测恢复，不重发已计费的请求。探测仍失败、鉴权失败或 HTTP 429 会停止该场后续咨询。查看 `cooldowns` 和 `skipped`，已回退的世界单列。
+
+[跨日对照](../experiments/AGENT_TRIALS.md#跨日对照方案)使用 `before-11`、`after-11`、`blind-11`、`offline-11` 和 `full-11` 这类组名。编号与 `AI_SEED` 一致。`AI_FOCUS=blind` 仅关闭传给次晨规划模型的隔夜提示，保留反思和事后核对。默认 `AI_FOCUS=on`。
+
+全部停止后用 `make town-report AI_STUDY=研究名` 在本地核账。输出 `requests.csv`（脱敏用量）、`actions.csv`（新版采用的行动对应的请求和公开事件编号）、`seeds.csv`（分子、分母、文件摘要）和 `report.json`（汇总、缺失与配对差）。CSV 金额为十亿分之一美元。请求摘要来自服务端响应标识，只用于查重，不能代替供应商账单。不要分享原始数据库、记忆、快照或账本。
 
 ## 人物生成前置条件
 

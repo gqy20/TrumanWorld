@@ -34,6 +34,7 @@ class MakeTests(unittest.TestCase):
             "ue-test-retry",
             "ue-test-guide",
             "town-trial",
+            "town-report",
             "ue-ai-play",
             "ue-ai-check",
             "ue-device-check",
@@ -67,10 +68,16 @@ class MakeTests(unittest.TestCase):
         self.assertEqual(next_day.returncode, 0, next_day.stderr)
         self.assertIn('--steps "312" --seed "73" --budget-usd "3"', next_day.stdout)
         self.assertEqual(plan.stdout.count('--ai-mode "offline"'), 2)
-        self.assertIn('--study ""', plan.stdout)
-        pooled = self.run_make("-n", "town-trial", "AI_STUDY=paired", "AI_BUDGET_USD=10")
+        self.assertIn('--study "" --focus "on"', plan.stdout)
+        pooled = self.run_make(
+            "-n", "town-trial", "AI_STUDY=paired", "AI_BUDGET_USD=10", "AI_FOCUS=blind"
+        )
         self.assertEqual(pooled.returncode, 0, pooled.stderr)
-        self.assertIn('--budget-usd "10" --study "paired"', pooled.stdout)
+        self.assertIn('--budget-usd "10" --study "paired" --focus "blind"', pooled.stdout)
+        report = self.run_make("-n", "town-report", "AI_STUDY=paired")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn('scripts.town_study --study "paired"', report.stdout)
+        self.assertNotIn("town_trial", report.stdout)
 
     def test_guarded_clean(self):
         # Dry runs still expand Make's required argument checks.

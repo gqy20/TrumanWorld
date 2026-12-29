@@ -38,9 +38,13 @@ AI_STEPS ?= 24
 AI_SEED ?= 42
 AI_BUDGET_USD ?= 5
 AI_STUDY ?=
-.PHONY: town-trial ue-ai-play ue-ai-check
+AI_FOCUS ?= on
+.PHONY: town-trial town-report ue-ai-play ue-ai-check
 town-trial: ## 30 人定步实验，AI_STEPS=312 跨日，AI_SEED=42，AI_MODE=hybrid/full 付费，AI_STUDY 共用预算
-	uv run --directory backend --frozen python -m scripts.town_trial --mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --steps "$(AI_STEPS)" --seed "$(AI_SEED)" --budget-usd "$(AI_BUDGET_USD)" --study "$(AI_STUDY)"
+	uv run --directory backend --frozen python -m scripts.town_trial --mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --steps "$(AI_STEPS)" --seed "$(AI_SEED)" --budget-usd "$(AI_BUDGET_USD)" --study "$(AI_STUDY)" --focus "$(AI_FOCUS)"
+
+town-report: ## 本地复核跨日对照请求、费用、公开事件和配对差值，指定 AI_STUDY
+	uv run --directory backend --frozen python -m scripts.town_study --study "$(AI_STUDY)"
 
 ue-ai-play: ue-build ## 30 人独立实验存档，AI_MODE=hybrid/full 时对话和决策付费
 	$(PLAY) --ai-mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --population 30 --role truman
