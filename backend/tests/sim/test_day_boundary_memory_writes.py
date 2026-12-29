@@ -178,6 +178,13 @@ async def test_day_boundary_memories_populate_subjective_fields():
             .order_by(Memory.tick_no.asc())
         )
         memories = result.scalars().all()
+        from scripts.town_replay import daily_counts
+
+        counts = await daily_counts(session, run.id)
+        assert counts == [
+            dict(day="2026-03-02", tier="core", type=task, records=1, residents=1)
+            for task in ("daily_plan", "daily_reflection")
+        ]
 
     await engine.dispose()
 

@@ -155,10 +155,37 @@ async def capture(
                     break
             if through is not None and data["tick"] != through:
                 raise RuntimeError("Insufficient steps")
-            if not isolated:
-                print(json.dumps(data["town_society"], ensure_ascii=False))
+            if isolated:
+                return await daily_counts(db, key)
+            print(json.dumps(data["town_society"], ensure_ascii=False))
     finally:
         await engine.dispose()
+
+
+async def daily_counts(db, key):
+    """Check committed day boundaries without exporting personal memory."""
+    from sqlalchemy import func, select
+
+    from app.sim.day_boundary import MEMORY_TYPE_DAILY_PLAN, MEMORY_TYPE_DAILY_REFLECTION
+    from app.store.models import Agent, Memory
+
+    day = Memory.metadata_json["day"].as_string()
+    tier = func.coalesce(Agent.profile["tier"].as_string(), "core")
+    rows = await db.execute(
+        select(day, tier, Memory.memory_type, func.count(), func.count(Memory.agent_id.distinct()))
+        .join(Agent, Agent.id == Memory.agent_id)
+        .where(
+            Memory.run_id == key,
+            Agent.run_id == key,
+            Memory.memory_type.in_((MEMORY_TYPE_DAILY_PLAN, MEMORY_TYPE_DAILY_REFLECTION)),
+        )
+        .group_by(day, tier, Memory.memory_type)
+        .order_by(day, tier, Memory.memory_type)
+    )
+    return [
+        dict(day=date, tier=kind, type=task, records=count, residents=distinct)
+        for date, kind, task, count, distinct in rows
+    ]
 
 
 async def replay_choices(args):

@@ -14,6 +14,7 @@ from app.cognition.types import AgentDecisionResult
 from scripts.town_api import Decisions, LIMIT
 
 ROOT = Path(__file__).resolve().parents[2]
+FOCUS = {"休息": "rest", "社交": "socialize", "散步": "wander"}
 
 
 def report(ledger, offset=0):
@@ -30,6 +31,8 @@ def report(ledger, offset=0):
         missing_usage=len(calls) - sum("input" in r for r in rows),
         actions=dict(Counter(r["action"] for r in accepted if r.get("action"))),
         accepted=len(accepted),
+        prior_reflections_used=sum(r["topic"] == "prior_focus" for r in rows),
+        prior_focus_scheduled=sum(r.get("scheduled", False) for r in rows),
         topics=dict(Counter(r["topic"] for r in accepted)),
         failures=len(calls) - len(accepted),
         skipped=dict(
@@ -125,8 +128,11 @@ class TownBackend(HeuristicAgentBackend):
                 options[period] = ["rest", "socialize", "wander"]
                 if goal in ("prepare_day", "home"):
                     options[period].append(goal)
+        focus = invocation.context.get("yesterday_focus")
+        preferred = FOCUS.get(focus) if isinstance(focus, str) else None
+        hint = f"昨晚希望今天多{focus}，空闲时可优先考虑{preferred}。" if preferred else ""
         prompt = (
-            f"你是小镇居民{invocation.agent_name}，今天{invocation.context.get('weekday', '')}。"
+            f"你是小镇居民{invocation.agent_name}，{hint}今天{invocation.context.get('weekday', '')}。"
             f"各时段从对应列表选一个英文动作码：{json.dumps(options)}。"
             "只返回 JSON 对象，键为 morning, daytime, evening, intention。"
             "intention 用一句中文描述今天的打算，限三十字，不编造人名或承诺。"
@@ -142,21 +148,38 @@ class TownBackend(HeuristicAgentBackend):
             if valid_reply(intention, "<plan>") and len(intention) <= 30:
                 return {k: plan[k] for k in (*options, "intention")}
 
-        return await self.brain.calls.complete(
-            getattr(runtime_ctx, "tick_no", None), "planner", invocation.agent_id, prompt, parse
-        )
+        tick = getattr(runtime_ctx, "tick_no", None)
+        plan = await self.brain.calls.complete(tick, "planner", invocation.agent_id, prompt, parse)
+        if preferred and plan:
+            self.brain.calls.record(
+                tick=tick, topic="prior_focus", scheduled=any(plan[k] == preferred for k in options)
+            )
+        return plan
 
     async def reflect_day(self, invocation, runtime_ctx=None):
         from app.sim.investigation import valid_reply
 
         counts = invocation.event_counts
-        prompt = f"你是{invocation.agent_name}。今日事件数量{dict(counts)}。写一句中文感想，限六十字，不编造事实与人名。"
+        prompt = (
+            f"你是{invocation.agent_name}。今日事件数量{dict(counts)}。只返回 JSON 对象，"
+            "reflection 写一句中文感想，限六十字，不编造事实与人名。"
+            f"tomorrow_intention 从{list(FOCUS)}选一项明日偏好。"
+        )
+
+        def parse(answer):
+            obj = json.loads(answer)
+            if not isinstance(obj, dict) or not valid_reply(obj.get("reflection"), "<reflection>"):
+                return None
+            focus = obj.get("tomorrow_intention")
+            if isinstance(focus, str) and focus in FOCUS:
+                return dict(reflection=obj["reflection"], tomorrow_intention=focus)
+
         return await self.brain.calls.complete(
             getattr(runtime_ctx, "tick_no", None),
             "reflector",
             invocation.agent_id,
             prompt,
-            lambda text: {"reflection": text} if valid_reply(text, "<reflection>") else None,
+            parse,
         )
 
     async def decide_action(self, invocation, runtime_ctx=None):

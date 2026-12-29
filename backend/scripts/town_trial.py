@@ -39,10 +39,10 @@ def summarize(folder):
     )
 
 
-async def run(output, mode, steps):
+async def run(output, mode, steps, seed):
     offline_settings()
     os.environ.update(
-        TRUMANWORLD_WORLD_SEED="42",
+        TRUMANWORLD_WORLD_SEED=str(seed),
         TRUMANWORLD_DAY_BOUNDARY_PLANNER_ENABLED="true",
         TRUMANWORLD_DAY_BOUNDARY_PLANNER_FIRST_TICK_ENABLED="true",
     )
@@ -51,22 +51,24 @@ async def run(output, mode, steps):
     Settings.model_config["env_file"] = None
     from scripts.town_replay import capture
 
-    folder = output / "isolated" / f"{mode}-{steps}"
+    suffix = "" if seed == 42 else f"-seed{seed}"
+    folder = output / "isolated" / f"{mode}-{steps}{suffix}"
     started = perf_counter()
-    if folder.exists():
+    if folder.exists() or folder.with_suffix(".json").exists():
         raise FileExistsError(f"Trial already exists: {folder}")
+    # Sleeping can advance many ticks in one call. Stop at the requested world time.
+    options = dict(controlled=False, ordinary=24, isolated=True, through=steps)
     if mode == "offline":
-        await capture(folder, steps, 5, controlled=False, ordinary=24, isolated=True)
+        memories = await capture(folder, steps, 5, **options)
     else:
         from scripts.town_ai import session
 
         async with session(mode, output) as brain:
-            await capture(
-                folder, steps, 5, controlled=False, ordinary=24, ask=brain.calls, isolated=True
-            )
+            memories = await capture(folder, steps, 5, ask=brain.calls, **options)
     result = dict(
         mode=mode,
-        seed=42,
+        seed=seed,
+        memories=memories,
         elapsed_s=round(perf_counter() - started, 2),
         usage={"requests": 0} if mode == "offline" else brain.usage,
         **summarize(folder),
@@ -79,8 +81,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("offline", "hybrid", "full"), default="offline")
     parser.add_argument("--trial", required=True)
-    parser.add_argument("--steps", type=int, choices=(1, 24, 288, 1440), default=24)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--steps", type=int, choices=(1, 24, 288, 312, 1440), default=24)
     args = parser.parse_args()
     asyncio.run(
-        run(trial_dir(Path(__file__).resolve().parents[2], args.trial), args.mode, args.steps)
+        run(
+            trial_dir(Path(__file__).resolve().parents[2], args.trial),
+            args.mode,
+            args.steps,
+            args.seed,
+        )
     )

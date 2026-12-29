@@ -349,6 +349,16 @@ async def run_morning_planning(
         )
         growth = await latest_growth(read_session, run_id, [a.id for a in pending])
 
+        yesterday = (today - timedelta(days=1)).isoformat()
+        if town_ai.get() is not None:
+            reflections = await _load_daily_memory_index(
+                read_session,
+                run_id=run_id,
+                agent_ids=[a.id for a in pending if (a.profile or {}).get("tier") != "ordinary"],
+                memory_type=MEMORY_TYPE_DAILY_REFLECTION,
+                day_keys={yesterday},
+            )
+
     if not pending:
         return {}
 
@@ -372,6 +382,9 @@ async def run_morning_planning(
         }
         if town_ai.get() is not None:
             extended_ctx["daily_schedule"] = agent.current_plan or {}
+            previous = reflections[agent.id].get(yesterday)
+            if previous:
+                extended_ctx["yesterday_focus"] = previous.metadata_json.get("tomorrow_intention")
         if personal := focus(growth.get(agent.id, [])):
             extended_ctx["growth"] = personal
         mental_state_summary = derive_mental_state_summary(agent.status)
@@ -462,7 +475,9 @@ async def run_morning_planning(
                     },
                 )
             )
-            logger.info(f"[day_boundary] Plan for {agent_name}: {new_plan} | {intention}")
+            logger.info(
+                "daily_plan_prepared run_id=%s agent_id=%s tick=%s", run_id, agent_id, tick_no
+            )
 
         if memories_to_create:
             await memory_repo.add_many(memories_to_create)

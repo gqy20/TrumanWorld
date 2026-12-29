@@ -289,6 +289,7 @@ class AgentRuntime:
         Returns a dict with keys {reflection, mood, key_person, tomorrow_intention} or None on failure.
         """
         context = self._daily_context(agent_id, world_context)
+        event_counts = Counter(e["event_type"] for e in daily_events or [] if e.get("event_type"))
         # Preserve dialogue and recent evidence when a long day exceeds the budget.
         context["daily_events"] = sorted(
             daily_events or [],
@@ -303,9 +304,7 @@ class AgentRuntime:
         )
         result = await self.backend.reflect_day(
             ReflectionInvocation(
-                event_counts=dict(
-                    Counter(e["event_type"] for e in daily_events if e.get("event_type"))
-                ),
+                event_counts=dict(event_counts),
                 agent_id=agent_id,
                 agent_name=agent_name,
                 prompt=prompt,

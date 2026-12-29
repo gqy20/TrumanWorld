@@ -144,6 +144,38 @@ async def test_planner_keeps_shift_and_rejects_prose_as_goal():
     assert await engine.plan_day(invocation) == plan
 
 
+@pytest.mark.asyncio
+async def test_only_validated_focus_reaches_tomorrows_plan():
+    records = []
+
+    async def complete(tick, topic, role, prompt, parse):
+        assert "私人" not in prompt
+        if topic == "reflector":
+            assert not parse(json.dumps(dict(reflection="今天很好。", tomorrow_intention="私人")))
+            return parse(json.dumps(dict(reflection="今天很好。", tomorrow_intention="散步")))
+        if tick == 288:
+            assert "散步" in prompt
+        else:
+            assert "昨晚" not in prompt
+        return parse(
+            json.dumps(dict(morning="work", daytime="work", evening="wander", intention="晒太阳。"))
+        )
+
+    calls = SimpleNamespace(complete=complete, record=lambda **row: records.append(row))
+    engine = TownAI("hybrid", calls).backend()
+    invocation = SimpleNamespace(agent_name="A", agent_id="a", event_counts={"work": 2})
+    reply = await engine.reflect_day(invocation)
+    invocation.context = dict(
+        daily_schedule={"morning": "work", "daytime": "work"},
+        yesterday_focus=reply["tomorrow_intention"],
+        recent_memories=["私人"],
+    )
+    await engine.plan_day(invocation, SimpleNamespace(tick_no=288))
+    invocation.context["yesterday_focus"] = "私人"
+    await engine.plan_day(invocation)
+    assert records == [dict(topic="prior_focus", tick=288, scheduled=True)]
+
+
 def test_no_trial_traversal_or_other_provider(tmp_path):
     with pytest.raises(ValueError):
         trial_dir(tmp_path, "../test")

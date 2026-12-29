@@ -35,6 +35,7 @@ class Resident:
     async def reflect_day(self, invocation, runtime_ctx):
         if invocation.agent_id == "alice":
             self.prompt = invocation.prompt
+            self.counts = invocation.event_counts
         return {"reflection": "today", "growth": self.proposals}
 
     async def plan_day(self, invocation, runtime_ctx):
@@ -283,5 +284,6 @@ async def test_reflection_rejects_evidence_removed_by_context_budget():
     )
     events.append(dict(event_id="speech", tick_no=320, event_type="speech", message="kept"))
     result = await runtime.run_reflector("alice", "Alice", {"learning": True}, events)
+    assert backend.counts == {"work": 1, "rest": 318, "speech": 1}
     assert "event_id=old" not in backend.prompt and "event_id=speech" in backend.prompt
     assert [p["source_event_id"] for p in result["growth"]] == ["speech"]
