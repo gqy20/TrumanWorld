@@ -311,6 +311,14 @@ def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
     assert first["speech"] == 3 and first["unique_lines"] == 1
     assert first["two_way"] == 1 and next_day["two_way"] == 0
     assert [d["sales"]["cafe"] for d in summary["days"]] == [30, 15]
+    for i, who in enumerate(("a", "b"), 10):
+        frame["recent_events"].append(
+            dict(id=i, event_type="speech", actor_agent_id=who, payload={"message": "hi"})
+        )
+    save(313)
+    single = summarize(tmp_path)
+    assert single["unthreaded"] == 2 and single["dialogue"]["conversations"] == 5
+    assert single["dialogue"]["two_way"] == 1
     shop["balance"] -= 1
     save(288)
     with pytest.raises(ValueError, match="balance mismatch at tick 288"):

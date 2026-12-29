@@ -43,7 +43,7 @@ def summarize(folder, action_changes=None):
     dialogues = defaultdict(Counter)
     last_opening = {}
     all_lines = set()
-    repeat_opportunities = repeat_starts = 0
+    repeat_opportunities = repeat_starts = unthreaded = 0
     for path in frames:
         frame = json.loads(path.read_bytes())
         # The next public frame may be many clock steps later after sleep.
@@ -129,6 +129,11 @@ def summarize(folder, action_changes=None):
                 message = payload["message"]
                 actor = item["actor_agent_id"]
                 peer = item.get("target_agent_id")
+                # Older archives can contain a line without a session. Never pair such lines.
+                conversation = payload.get("conversation_id")
+                if not conversation:
+                    conversation = ("speech", item["id"])
+                    unthreaded += 1
                 for visitor, other in ((actor, peer), (peer, actor)):
                     if visitor in visits:
                         wanted, place, arrival, chats = visits[visitor]
@@ -139,12 +144,11 @@ def summarize(folder, action_changes=None):
                         ):
                             if not chats:
                                 receipts["visit"]["met_within_hour"] += 1
-                            speakers_here = chats.setdefault(payload["conversation_id"], set())
+                            speakers_here = chats.setdefault(conversation, set())
                             speakers_here.add(actor)
                             if len(speakers_here) == 2:
                                 receipts["visit"]["two_way_within_hour"] += 1
                                 visits.pop(visitor)
-                conversation = payload["conversation_id"]
                 lines[message] += 1
                 all_lines.add(message)
                 speakers[conversation].add(actor)
@@ -178,6 +182,7 @@ def summarize(folder, action_changes=None):
     if pending:
         raise ValueError("Missing public frames for changed actions")
     return dict(
+        unthreaded=unthreaded,
         action_outcomes=outcomes,
         receipts=receipts,
         public_matches=public_matches,

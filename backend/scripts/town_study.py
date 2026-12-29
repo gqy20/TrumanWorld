@@ -471,16 +471,20 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
                 continue
             total["speech"] += 1
             message = payload["message"]
-            turns = dialogs[payload["conversation_id"]]
+            chat_id = payload.get("conversation_id")
+            if not chat_id:
+                total["unthreaded"] += 1
+                chat_id = ("speech", event["id"])
+            turns = dialogs[chat_id]
             if not turns and peer and location:
                 if site not in ("apartment", "bachelor-apt"):
-                    outside.add(payload["conversation_id"])
+                    outside.add(chat_id)
                 key = (actor, peer, location)
                 if key in last_opening:
                     total["opportunities"] += 1
                     repeated = message == last_opening[key]
                     total["repeats"] += repeated
-                    if payload["conversation_id"] in outside:
+                    if chat_id in outside:
                         total["outside_opportunities"] += 1
                         total["outside_repeats"] += repeated
                 last_opening[key] = message
@@ -511,6 +515,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
             total["two_way"] += 1
             total["three_plus"] += len(turns) >= 3
             total["outside_three_plus"] += chat in outside and len(turns) >= 3
+    require(total["unthreaded"] == result.get("unthreaded", 0), "Unthreaded speech mismatch")
     verify = result["dialogue"]
     require(
         (total["three_plus"], total["two_way"], total["repeats"], total["opportunities"])
@@ -538,6 +543,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
             k: total[k]
             for k in (
                 "speech",
+                "unthreaded",
                 "home_speech",
                 "cross_room",
                 "opportunities",

@@ -987,8 +987,10 @@ class ActionResolver:
             )
 
         reserved = self._conversation_ids.get(target.id)
-        if self._conversation_roles.get(target.id) == "acting" or (
-            reserved and self._conversation_ids.get(intent.agent_id) != reserved
+        if (
+            self._conversation_roles.get(target.id) == "acting"
+            or self._conversation_roles.get(intent.agent_id) == "blocked"
+            or (reserved and self._conversation_ids.get(intent.agent_id) != reserved)
         ):
             return self._build_result(
                 False,

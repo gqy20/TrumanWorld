@@ -70,6 +70,29 @@ def test_appointment_reserves_only_the_addressed_pair_even_if_a_bystander_speaks
         assert not any(r.action_type == "conversation_joined" for r in result.accepted)
 
 
+def test_addressed_turn_cannot_bypass_a_previous_pair_as_they_close():
+    from app.sim.runner import SimulationRunner
+
+    runner = SimulationRunner(_build_collocated_world())
+    runner.tick(
+        [ActionIntent("alice", "talk", target_agent_id="bob", payload={"message": "再见。"})]
+    )
+    result = runner.tick(
+        [
+            ActionIntent("alice", "rest"),
+            ActionIntent("bob", "rest"),
+            ActionIntent(
+                "carol",
+                "talk",
+                target_agent_id="alice",
+                payload={"message": "昨天说到工作。", "intent_source": "shared_topic"},
+            ),
+        ]
+    )
+    assert not any(r.action_type == "talk" for r in result.accepted)
+    assert runner.resolutions["carol"].reason == "target_busy"
+
+
 def test_conversation_scheduler_converts_second_talk_into_join_for_busy_target():
     world = _build_collocated_world()
     scheduler = ConversationScheduler()

@@ -137,6 +137,9 @@ class ConversationScheduler:
                     target_session_id != actor_session_id
                     or len(session_by_id[target_session_id].participant_ids) != 2
                 ):
+                    assignments[actor.id] = ConversationAssignment(
+                        actor.id, None, "blocked", "target_busy"
+                    )
                     continue
                 # The addressed pair must finish this turn before another person can join.
                 paired.update((actor.id, target.id))
