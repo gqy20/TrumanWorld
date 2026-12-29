@@ -105,11 +105,14 @@ async def build_agent_memory_cache(
         if isinstance(preference, (int, float)):
             cache[agent_id]["preferences"] = [{"agreeableness": preference}]
         for row in growth.get(agent_id, []):
+            if row["kind"] == "shared_topic" and row["state"] == "remembered":
+                cache[agent_id].setdefault("shared_topics", []).append(
+                    {key: row[key] for key in ("day", "related_agent_id", "location_id", "content")}
+                )
             if row["kind"] == "outing" and row["state"] == "fulfilled":
                 cache[agent_id]["last_outing"] = [
                     {key: row[key] for key in ("tick_no", "related_agent_id", "location_id", "due")}
                 ]
-                break
         if agent_id in work:
             cache[agent_id]["work_evidence"] = work[agent_id]
         if active := focus(growth.get(agent_id, [])):

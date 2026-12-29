@@ -484,6 +484,10 @@ class TickOrchestrator:
                     if p["id"] != agent_id
                     and (tip := runtime_ctx.memory_cache.work_tip(current_location_id, p["id"]))
                 }
+            if topics := runtime_ctx.memory_cache.shared_topics(
+                world.current_time.date().isoformat()
+            ):
+                world_ctx["shared_topics"] = topics
             if last_outing := runtime_ctx.memory_cache.last_outing:
                 world_ctx["last_outing"] = last_outing
             if runtime_ctx.memory_cache.growth:

@@ -346,6 +346,47 @@ async def speak(
 
 
 @pytest.mark.asyncio
+async def test_only_public_reciprocal_topics_carry_once_to_the_next_day(db_session, residents):
+    from app.agent.memory_cache import MemoryCache
+    from app.sim.shared_topics import remember_topics
+
+    _, pair, cafe = residents
+    a, b = sorted(pair)
+    c = f"{RUN}-bob"
+    evening = "2026-03-02T20:00"
+    now = datetime.fromisoformat("2026-03-03T06:00")
+    await speak(db_session, 168, a, b, "那家咖啡口味如何？", place=cafe, time=evening)
+    await speak(db_session, 169, b, a, "有点苦。", time=evening)
+    await speak(db_session, 170, a, b, "说说工作。", visibility="private", time=evening)
+    await speak(db_session, 171, a, c, "喷泉好看吗？", cid="oneway", time=evening)
+    await speak(db_session, 172, c, a, "天气怎么样？", cid="different", time=evening)
+    group = await speak(db_session, 173, b, a, "晚饭呢？", time=evening)
+    group.payload = {**group.payload, "participant_ids": [a, b, c]}
+    await db_session.flush()
+    await remember_topics(db_session, RUN, now, 288)
+    await db_session.flush()
+    agents = list(await db_session.scalars(select(Agent)))
+    cache = await build_agent_memory_cache(session=db_session, run_id=RUN, agents=agents)
+    assert not MemoryCache(cache[c]).shared_topics("2026-03-03")
+    assert not MemoryCache(cache[a]).shared_topics("2026-03-04")
+    topics = MemoryCache(cache[a]).shared_topics("2026-03-03")
+    assert topics == {b: {"topic": "咖啡", "venue": cafe}}
+    assert not focus((await latest_growth(db_session, RUN, [a]))[a])
+    choice = build_bundle_world_decision(
+        scenario_id="narrative_world",
+        world=dict(self_id=a, shared_topics=topics, current_location_id=cafe),
+        nearby_agent_id=b,
+        current_location_id=cafe,
+        home_location_id="home",
+    )
+    assert choice.message.startswith("昨天") and "咖啡" in choice.message
+    await speak(db_session, 289, a, b, choice.message, time=now.isoformat(), cid="new")
+    cache = await build_agent_memory_cache(session=db_session, run_id=RUN, agents=agents)
+    for agent in (a, b):
+        assert not MemoryCache(cache[agent]).shared_topics("2026-03-03")
+
+
+@pytest.mark.asyncio
 async def test_strategy_trial_transfer_and_disabling(db_session, residents, monkeypatch):
     a, b, c = [f"{RUN}-{name}" for name in ("alice", "neighbor", "bob")]
 

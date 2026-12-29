@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.agent.replanning import AGREE_CHANGE, AGREE_LATER, ANSWERS, CAFE_MEETING, KEEP, alternative
 from app.infra.settings import get_settings
 from app.sim.growth import latest_growth
+from app.sim.shared_topics import consume_topic
 from app.sim.social import (
     ACCEPT,
     CONFIRM,
@@ -131,6 +132,7 @@ async def record_social_growth(session, run_id, events, locations, *, blocked=fr
     for e in events:
         if e.run_id != run_id or e.event_type != "speech" or e.visibility != "public":
             continue
+        await consume_topic(session, e)
         msg = e.payload.get("message")
         actor, peer = e.actor_agent_id, e.target_agent_id
         cid = e.payload.get("conversation_id")

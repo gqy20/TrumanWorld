@@ -51,6 +51,15 @@ class MemoryCache:
     def last_outing(self):
         return next(iter(self._cache.get("last_outing", [])), None)
 
+    def shared_topics(self, day: str) -> dict[str, dict]:
+        from app.sim.shared_topics import QUESTIONS
+
+        return {
+            row["related_agent_id"]: {"topic": row["content"], "venue": row["location_id"]}
+            for row in self._cache.get("shared_topics", [])
+            if row["day"] == day and row["content"] in QUESTIONS
+        }
+
     def work_tip(self, location_id: str | None, peer: str) -> str | None:
         from app.sim.knowledge import choose_account, public_tip
 

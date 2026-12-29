@@ -1,0 +1,136 @@
+"""A follow-up needs yesterday's public two-person exchange and the same two people."""
+
+from datetime import timedelta
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from app.sim.growth import latest_growth
+from app.store.models import AgentGrowth, Event
+
+# Only this vocabulary may cross from an old utterance into a new model request.
+QUESTIONS = {
+    "咖啡": "昨天聊起咖啡，你更喜欢什么口味？",
+    "喷泉": "昨天提到喷泉，你喜欢什么时候去看？",
+    "散步": "昨天说起散步，你平时爱走哪条路？",
+    "海边": "昨天聊起海边，你喜欢听浪声吗？",
+    "晚饭": "昨天说到晚饭，你拿手的菜是什么？",
+    "工作": "昨天聊到工作，哪部分让你最有成就感？",
+    "天气": "昨天说到天气，你最喜欢哪种天气？",
+    "广场": "昨天提到广场，你觉得那里还缺什么？",
+}
+
+
+def shared_pair(event):
+    actor, peer = event.actor_agent_id, event.target_agent_id
+    data = event.payload or {}
+    if (
+        event.event_type == "speech"
+        and event.visibility == "public"
+        and actor
+        and peer
+        and actor != peer
+        and isinstance(data.get("conversation_id"), str)
+        and data["conversation_id"]
+        and data.get("participant_ids") in ([actor, peer], [peer, actor])
+        and isinstance(data.get("message"), str)
+    ):
+        return tuple(sorted((actor, peer)))
+
+
+def exchanges(events):
+    """Keep one topical source per pair, never chain yesterday's recap into tomorrow."""
+    chats = {}
+    for event in events:
+        pair = shared_pair(event)
+        if not pair:
+            continue
+        speakers, mentions = chats.setdefault((pair, event.payload["conversation_id"]), (set(), []))
+        speakers.add(event.actor_agent_id)
+        message = event.payload["message"]
+        if "昨天" not in message:
+            topic = next((word for word in QUESTIONS if word in message), None)
+            if topic:
+                mentions.append((event, topic))
+    selected = {}
+    for (pair, _), (speakers, mentions) in chats.items():
+        if len(speakers) != 2 or not mentions:
+            continue
+        source, topic = mentions[-1]
+        if pair not in selected or selected[pair][0].tick_no < source.tick_no:
+            selected[pair] = source, topic
+    return selected
+
+
+async def remember_topics(session, run_id, now, tick):
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday = midnight - timedelta(days=1)
+    rows = await session.scalars(
+        select(Event)
+        .where(
+            Event.run_id == run_id,
+            Event.event_type == "speech",
+            Event.visibility == "public",
+            Event.world_time >= yesterday,
+            Event.world_time < midnight,
+        )
+        .order_by(Event.tick_no, Event.id)
+    )
+    for pair, (event, topic) in exchanges(rows).items():
+        for owner, peer in zip(pair, reversed(pair), strict=True):
+            session.add(
+                AgentGrowth(
+                    id=str(uuid4()),
+                    run_id=run_id,
+                    agent_id=owner,
+                    tick_no=tick,
+                    kind="shared_topic",
+                    topic=peer,
+                    source_event_id=event.id,
+                    details=dict(
+                        state="remembered",
+                        day=now.date().isoformat(),
+                        content=topic,
+                        location_id=event.location_id,
+                        related_agent_id=peer,
+                    ),
+                )
+            )
+
+
+async def consume_topic(session, event):
+    pair = shared_pair(event)
+    if not pair or not event.world_time:
+        return
+    message = event.payload["message"]
+    if "昨天" not in message:
+        return
+    history = await latest_growth(session, event.run_id, list(pair))
+    for owner, peer in zip(pair, reversed(pair), strict=True):
+        for row in history.get(owner, []):
+            if (
+                row["kind"] == "shared_topic"
+                and row["topic"] == peer
+                and row["day"] == event.world_time.date().isoformat()
+                and row["state"] == "remembered"
+                and row["content"] in message
+                and row["tick_no"] < event.tick_no
+            ):
+                session.add(
+                    AgentGrowth(
+                        id=str(uuid4()),
+                        run_id=event.run_id,
+                        agent_id=owner,
+                        tick_no=event.tick_no,
+                        kind=row["kind"],
+                        topic=peer,
+                        previous_id=row["id"],
+                        source_event_id=event.id,
+                        details=dict(
+                            state="resolved",
+                            day=row["day"],
+                            content=row["content"],
+                            related_agent_id=peer,
+                        ),
+                    )
+                )

@@ -66,7 +66,7 @@ async def latest_growth(session, run_id, agent_ids):
 
 def focus(rows):
     # Stable order retains newest revisions for equal priority.
-    active = [r for r in rows if r["state"] not in CLOSED]
+    active = [r for r in rows if r["state"] not in CLOSED and r.get("kind") != "shared_topic"]
     return sorted(active, key=lambda r: (r["state"] != "open", r.get("due") or "9999-12-31"))[:8]
 
 

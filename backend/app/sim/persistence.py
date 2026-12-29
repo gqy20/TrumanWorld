@@ -7,6 +7,7 @@ after each simulation tick.
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import timedelta
 from typing import TYPE_CHECKING
 from app.sim import town_business, town_civic, town_org, town_space, town_deliberation
 from app.sim.town import TownTick, review_jobs
@@ -26,6 +27,8 @@ from app.sim.memory_persistence import MemoryPersistence
 from app.sim.relationship_persistence import RelationshipPersistence
 from app.sim.runner import TickResult
 from app.sim.social_growth import record_social_growth
+from app.sim.shared_topics import remember_topics
+from app.infra.settings import get_settings
 from app.sim.world import WorldState
 from app.store.models import Event, Memory
 from app.store.repositories import (
@@ -169,6 +172,14 @@ class PersistenceManager:
                 self.session, run_id, persisted, world.locations, blocked=blocked
             )
             if ctx:
+                previous = world.current_time - timedelta(
+                    minutes=result.tick_delta * world.tick_minutes
+                )
+                if (
+                    previous.date() < world.current_time.date()
+                    and get_settings().agent_learning_enabled
+                ):
+                    await remember_topics(self.session, run_id, world.current_time, new_tick)
                 paid = await ctx.refresh_residents()
                 await town_business.settle_meals(ctx, paid)
                 town_deliberation.apply(ctx, new_tick - result.tick_delta)

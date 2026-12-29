@@ -22,6 +22,7 @@ from app.sim.social import (
     work_message,
 )
 from app.sim.types import RuntimeWorldContext
+from app.sim.shared_topics import QUESTIONS
 
 _HELLO = "嗨，刚好碰到你，聊两句吧。"
 _QUESTION = "嗨，今天怎么样？"
@@ -208,6 +209,13 @@ def build_bundle_world_decision(
         peers = eligible_peers(world, nearby_agent_id)
         if not peers:
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+        if not conversation and not pending and not world.get("pending_reply"):
+            for peer in peers:
+                topic = (world.get("shared_topics", {}).get(peer) or {}).get("topic")
+                if topic in QUESTIONS:
+                    return RuntimeDecision(
+                        action_type="talk", target_agent_id=peer, message=QUESTIONS[topic]
+                    )
         skill = invite_skill(world.get("growth", []))
         if (
             not conversation
