@@ -2156,6 +2156,18 @@
           "title": "Resource Id",
           "type": "string"
         },
+        "room_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Room Id"
+        },
         "object_id": {
           "title": "Object Id",
           "type": "string"

@@ -795,19 +795,23 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
                 and resource_id in activity.current_step.candidate_resource_ids
             )
         )
-        object_states.append(
-            WorldObjectStateResponse(
-                resource_id=resource_id,
-                object_id=slot.object_id,
-                object_type=interactable.type,
-                slot_kind=slot.kind,
-                location_id=interactable.location_id,
-                zone_id=interactable.zone_id,
-                capacity=slot.capacity,
-                occupant_agent_ids=occupants,
-                queue_agent_ids=[agent_id for _started_at, agent_id in queued],
+        waiting = [agent_id for _started_at, agent_id in queued]
+        rooms = {agent_summaries[who].room_id for who in occupants + waiting}
+        for room in sorted(rooms or {None}, key=lambda unit: unit or ""):
+            object_states.append(
+                WorldObjectStateResponse(
+                    resource_id=resource_id,
+                    room_id=room,
+                    object_id=slot.object_id,
+                    object_type=interactable.type,
+                    slot_kind=slot.kind,
+                    location_id=interactable.location_id,
+                    zone_id=interactable.zone_id,
+                    capacity=slot.capacity,
+                    occupant_agent_ids=[a for a in occupants if agent_summaries[a].room_id == room],
+                    queue_agent_ids=[a for a in waiting if agent_summaries[a].room_id == room],
+                )
             )
-        )
     occupants_by_location = build_occupants_by_location(agents)
     effects = (run.metadata_json or {}).get("world_effects") or {}
     outages = active_effect_location_ids(run.current_tick, effects.get("power_outages"))

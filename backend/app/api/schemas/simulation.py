@@ -831,6 +831,7 @@ class WorldMapTopologyResponse(BaseModel):
 
 class WorldObjectStateResponse(BaseModel):
     resource_id: str
+    room_id: str | None = None
     object_id: str
     object_type: str
     slot_kind: str

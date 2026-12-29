@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -849,7 +850,9 @@ class WorldState:
             return
 
         if step.resource_required and step.claimed_resource_id is None:
-            resource_id = self._first_available_resource(step.candidate_resource_ids)
+            resource_id = self._first_available_resource(
+                step.candidate_resource_ids, activity.agent_id
+            )
             if resource_id is None:
                 step.status = "waiting_for_resource"
                 activity.status = "waiting_for_resource"
@@ -998,25 +1001,31 @@ class WorldState:
         )
         for activity in waiting:
             step = activity.current_step
-            if step is not None and self._first_available_resource(step.candidate_resource_ids):
+            if step is not None and self._first_available_resource(
+                step.candidate_resource_ids, activity.agent_id
+            ):
                 step.status = "pending"
                 self._start_current_activity_step(activity, occurred_at, emitted)
         self._update_queue_positions()
 
-    def _first_available_resource(self, resource_ids: tuple[str, ...]) -> str | None:
+    def _first_available_resource(self, resource_ids: tuple[str, ...], agent_id: str) -> str | None:
         for resource_id in resource_ids:
             resource = self._resource_by_id(resource_id)
             if resource is None:
                 continue
-            if self._resource_claim_count(resource_id) < resource.capacity:
+            if (
+                self._resource_claim_count(resource_id, self.agents[agent_id].room_id)
+                < resource.capacity
+            ):
                 return resource_id
         return None
 
-    def _resource_claim_count(self, resource_id: str) -> int:
+    def _resource_claim_count(self, resource_id: str, room_id: str | None) -> int:
         return sum(
             1
             for agent in self.agents.values()
-            if agent.activity is not None
+            if agent.room_id == room_id
+            and agent.activity is not None
             and agent.activity.is_active
             and resource_id in agent.activity.claimed_resource_ids
         )
@@ -1072,6 +1081,7 @@ class WorldState:
                 1
                 for previous in waiting[:index]
                 if previous.current_step is not None
+                and self.agents[previous.agent_id].room_id == self.agents[activity.agent_id].room_id
                 and candidates.intersection(previous.current_step.candidate_resource_ids)
             )
             activity.queue_position = predecessors + 1
@@ -1090,7 +1100,12 @@ class WorldState:
                 ),
                 key=lambda item: (item.started_at_world_time, item.agent_id, item.id),
             )
-            for activity in claimants[resource.capacity :]:
+            counts: Counter[str | None] = Counter()
+            for activity in claimants:
+                unit = self.agents[activity.agent_id].room_id
+                counts[unit] += 1
+                if counts[unit] <= resource.capacity:
+                    continue
                 activity.claimed_resource_ids = tuple(
                     item for item in activity.claimed_resource_ids if item != resource.id
                 )

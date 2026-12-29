@@ -354,6 +354,39 @@ def _configured_world() -> WorldState:
     )
 
 
+def test_home_resources_and_waiting_lines_are_per_unit_even_after_reload():
+    home = "run-apartment"
+    catalog = load_embodiment_catalog_for_scenario("narrative_world")
+    assert catalog
+    actors = {
+        name: AgentState(name, name, home, home_location_id=home, home_room=unit)
+        for name, unit in (("a", "101"), ("b", "201"), ("c", "101"), ("d", "201"))
+    }
+
+    def load():
+        return WorldState(
+            current_time=datetime(2026, 3, 2, 9, 0, tzinfo=UTC),
+            locations={
+                home: LocationState(
+                    id=home, name="Home", location_type="home", occupants=set(actors)
+                )
+            },
+            agents=actors,
+            embodiment_catalog=catalog,
+        )
+
+    world = load()
+    jobs = [world.start_agent_activity(key, "prepare_meal") for key in actors]
+    for _ in range(2):
+        assert jobs[0].claimed_resource_ids == jobs[1].claimed_resource_ids
+        assert jobs[0].claimed_resource_ids
+        assert [job.queue_position for job in jobs[2:]] == [1, 1]
+        world = load()
+    world.interrupt_agent_activity("a", "test")
+    assert jobs[2].claimed_resource_ids
+    assert jobs[3].status == "waiting_for_resource"
+
+
 def test_only_completed_activity_suppresses_same_resident_for_simulated_window():
     world = _world()
     runner = SimulationRunner(world)
