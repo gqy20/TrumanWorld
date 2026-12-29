@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.agent.goals import eligible_peers, joint_goal
-from app.agent.social_policy import policy, trace
+from app.agent.social_policy import cooling_down, policy, trace
 from app.agent.replanning import replan
 from app.agent.social_visit import visit
 from app.cognition.claude.decision_utils import RuntimeDecision
@@ -300,6 +300,16 @@ def build_bundle_world_decision(
                     return RuntimeDecision(action_type="rest")
                 elif last in (_HELLO, _QUESTION, _RENDEZVOUS):
                     message_hint = _FOUNTAIN
+        elif (
+            autonomous
+            and not message_hint
+            and not world.get("pending_reply")
+            and home_location_id
+            and current_location_id == home_location_id
+            and cooling_down(world)
+        ):
+            # Switching neighbors at home should not restart the same small talk.
+            return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
         return RuntimeDecision(
             action_type="talk",
             target_agent_id=nearby_agent_id,

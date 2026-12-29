@@ -38,9 +38,9 @@ def observe():
         _counts.reset(token)
 
 
-def cooling_down(world, peer):
+def cooling_down(world, peer=None):
     return any(
-        m.get("related_agent_id") == peer
+        (peer is None or m.get("related_agent_id") == peer)
         and m.get("location_id") == world.get("current_location_id")
         and 0
         <= (world.get("current_tick", 0) - m.get("tick_no", -10)) * world.get("tick_minutes", 5)

@@ -6,7 +6,7 @@ from app.agent.goals import rank_goals
 from app.agent.memory_cache import MemoryCache
 from app.scenario.bundle_world.heuristics import build_bundle_world_decision
 from app.sim.agent_snapshot_builder import build_agent_memory_cache
-from app.sim.social import INVITE_TOPIC, TOMORROW
+from app.sim.social import CONFIRM, INVITE_TOPIC, TOMORROW
 from app.store.models import AgentGrowth
 from tests.factories import make_event, make_run_with_location_agents
 
@@ -38,9 +38,35 @@ def decide(world, peer="neighbor"):
         world=world,
         scenario_id="narrative_world",
         nearby_agent_id=peer,
-        current_location_id="cafe",
+        current_location_id=world["current_location_id"],
         home_location_id="home",
     )
+
+
+def test_home_greeting_pause_does_not_block_replies_or_plans():
+    speech = dict(tick_no=21, related_agent_id="bob", location_id="home", event_type="speech")
+    home = evening(
+        current_location_id="home",
+        tick_minutes=5,
+        recent_memories=[speech],
+        growth=[],
+        last_outing=None,
+    )
+    assert decide(home).payload["intent_source"] == "social_pause"
+    assert decide(dict(home, current_tick=25)).action_type == "talk"
+    assert decide(dict(home, message_hint="hello")).message == "hello"
+    assert decide(dict(home, pending_reply={"from_agent_id": "neighbor"})).action_type == "talk"
+    active = {
+        "participant_ids": ["alice", "neighbor"],
+        "active_speaker_id": "neighbor",
+        "last_message_summary": TOMORROW,
+    }
+    assert decide(dict(home, conversation_state=active)).message == CONFIRM
+    assert decide(dict(home, growth=evening()["growth"])).message == TOMORROW
+    cafe = dict(
+        home, current_location_id="cafe", recent_memories=[dict(speech, location_id="cafe")]
+    )
+    assert decide(cafe).action_type == "talk"
 
 
 def test_return_home_before_sleep_instead_of_starting_another_chat():
