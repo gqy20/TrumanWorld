@@ -683,6 +683,19 @@
           ],
           "title": "Current Location Id"
         },
+        "room_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "当前住宅房间，公共区域和在途为空",
+          "title": "Room Id"
+        },
         "movement": {
           "anyOf": [
             {

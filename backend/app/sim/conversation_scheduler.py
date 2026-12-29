@@ -99,7 +99,9 @@ class ConversationScheduler:
             is_encounter = isinstance(intent.payload.get("encounter_id"), str)
             if (actor.movement is not None or target.movement is not None) and not is_encounter:
                 continue
-            if actor.location_id != target.location_id and not is_encounter:
+            if actor.room_id != target.room_id or (
+                actor.location_id != target.location_id and not is_encounter
+            ):
                 continue
             target_session_id = session_by_participant.get(target.id)
             actor_session_id = session_by_participant.get(actor.id)

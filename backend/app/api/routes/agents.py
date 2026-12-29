@@ -26,6 +26,7 @@ from app.infra.db import get_db_session
 from app.infra.logging import get_logger
 from app.scenario.types import get_agent_config_id
 from app.sim.mental_state import MENTAL_STATE_KEY
+from app.sim.location_utils import current_room
 from app.sim.movement import AgentMovementState
 from app.sim.context import ContextBuilder as SimulationContextBuilder
 from app.store.repositories import (
@@ -75,6 +76,7 @@ async def list_agents(
                 name=agent.name,
                 occupation=agent.occupation,
                 current_goal=agent.current_goal,
+                room_id=current_room(agent),
                 current_location_id=(
                     None
                     if AgentMovementState.from_dict(agent.movement)
@@ -263,7 +265,7 @@ async def get_agent(
         current_goal=agent.current_goal,
         config_id=get_agent_config_id(agent.profile),
         personality=agent.personality or {},
-        profile=agent.profile or {},
+        profile={k: v for k, v in (agent.profile or {}).items() if k != "home_room"},
         recent_events=[
             AgentEventResponse(
                 id=event.id,

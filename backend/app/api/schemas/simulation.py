@@ -410,6 +410,7 @@ class AgentSummaryResponse(BaseModel):
     occupation: str | None = Field(None, description="职业", examples=["咖啡师"])
     current_goal: str | None = Field(None, description="当前目标", examples=["完成早班工作"])
     current_location_id: str | None = Field(None, description="当前位置 ID", examples=["loc_cafe"])
+    room_id: str | None = Field(None, description="当前住宅房间，公共区域和在途为空")
     movement: AgentMovementResponse | None = Field(None, description="当前在途状态")
     activity: AgentActivityResponse | None = Field(None, description="当前或最近完成的持续活动")
     position_meters: tuple[float, float, float] | None = Field(None, description="权威世界坐标")

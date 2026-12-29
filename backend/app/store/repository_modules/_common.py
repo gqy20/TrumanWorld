@@ -91,6 +91,7 @@ class AgentWorldRow:
     occupation: str | None
     current_goal: str | None
     current_location_id: str | None
+    home_location_id: str | None
     status: dict[str, Any]
     profile: dict[str, Any]
     movement: dict[str, Any]

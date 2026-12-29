@@ -93,6 +93,7 @@ class AgentConfig(BaseModel):
     work_schedule: WorkSchedule | None = None
     work_description: str | None = None  # inline work description (replaces WORK_DESCRIPTIONS dict)
     home: str
+    home_room: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,24}$")
     personality: dict = Field(default_factory=dict)
     motivation: str = Field(default="", max_length=240)
     skills: list[ResourceId] = Field(default_factory=list, max_length=1)

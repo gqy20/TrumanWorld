@@ -41,9 +41,14 @@ def present(person, location):
 async def onsite(session, run_id, actor, peer=None):
     ids = [actor, peer] if peer else [actor]
     rows = await session.execute(
-        select(Agent.id, Agent.current_location_id, Agent.movement, Agent.status).where(
-            Agent.run_id == run_id, Agent.id.in_(ids)
-        )
+        select(
+            Agent.id,
+            Agent.current_location_id,
+            Agent.home_location_id,
+            Agent.profile,
+            Agent.movement,
+            Agent.status,
+        ).where(Agent.run_id == run_id, Agent.id.in_(ids))
     )
     people = {a.id: a for a in rows}
     location = people[actor].current_location_id if actor in people else None

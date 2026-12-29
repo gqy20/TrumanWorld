@@ -99,6 +99,57 @@ def test_encounter_candidates_respect_zone_visibility() -> None:
     assert candidates == []
 
 
+def test_home_rooms_separate_observers_encounters_and_dialogue():
+    from app.sim.action_resolver import ActionIntent, ActionResolver
+    from app.sim.conversation_scheduler import ConversationScheduler
+    from app.sim.runtime_context_utils import build_agent_world_context
+    from app.sim.world_queries import find_recent_conversation_partner, list_other_occupants
+
+    world = _world()
+    alice, bob = world.agents["alice"], world.agents["bob"]
+    home = alice.location_id
+    bob.location_id = home
+    world.locations[home].occupants = {alice.id, bob.id}
+    alice.home_location_id = bob.home_location_id = home
+    alice.home_room, bob.home_room = "101", "102"
+    intent = ActionIntent("alice", "talk", target_agent_id="bob", payload={"encounter_id": "stale"})
+    history = [
+        dict(
+            event_type=kind,
+            tick_no=world.current_tick,
+            actor_agent_id="alice",
+            target_agent_id="bob",
+            encounter_id="stale",
+        )
+        for kind in ("speech", "encounter_candidate_created")
+    ]
+    context = build_agent_world_context(
+        world=world,
+        agent_id="alice",
+        current_location_id=home,
+        home_location_id=home,
+        nearby_agent_id="bob",
+        current_goal="talk",
+        recent_events=history,
+    )
+    assert context["nearby_agent_id"] is None and "encounter_opportunity" not in context
+    assert [a["id"] for a in context["location_occupants"]] == ["alice"]
+    assert find_recent_conversation_partner(world, "alice", home, history) is None
+    assert not nearby_observers(world, "alice", 10)
+    assert not build_encounter_candidates(world, _config())
+    assert not ConversationScheduler().schedule([intent], world)[0]
+    assert ActionResolver().resolve(world, intent).reason == "target_not_nearby"
+    bob.home_room = "101"
+    assert list_other_occupants(world, "alice", home) == ["bob"]
+    assert nearby_observers(world, "alice", 10) == {"bob"}
+    bob.home_room = "102"
+    for person in (alice, bob):
+        world.move_agent(person.id, "run-quad-side")
+        assert person.room_id is None
+    assert list_other_occupants(world, "alice", "run-quad-side") == ["bob"]
+    assert build_encounter_candidates(world, _config())
+
+
 def test_encounter_candidates_use_a_seeded_cooldown_phase() -> None:
     generated_ticks = [
         tick

@@ -20,14 +20,7 @@ def get_agent(world: WorldState, agent_id: str | None) -> AgentState | None:
 
 
 def find_nearby_agent(world: WorldState, agent_id: str, location_id: str) -> str | None:
-    location = get_location(world, location_id)
-    if location is None:
-        return None
-
-    for occupant_id in sorted(location.occupants):
-        if occupant_id != agent_id:
-            return occupant_id
-    return None
+    return next(iter(list_other_occupants(world, agent_id, location_id)), None)
 
 
 def find_recent_conversation_partner(
@@ -36,11 +29,7 @@ def find_recent_conversation_partner(
     location_id: str,
     recent_events: list[dict[str, Any]] | None = None,
 ) -> str | None:
-    location = get_location(world, location_id)
-    if location is None:
-        return None
-
-    candidate_ids = {occupant_id for occupant_id in location.occupants if occupant_id != agent_id}
+    candidate_ids = list_other_occupants(world, agent_id, location_id)
     if not candidate_ids:
         return None
 
@@ -83,42 +72,36 @@ def find_recent_conversation_partner(
         ):
             return speaker_agent_id
 
-    return find_nearby_agent(world, agent_id, location_id)
+    return candidate_ids[0]
 
 
 def list_other_occupants(
     world: WorldState, viewer_agent_id: str, location_id: str | None
 ) -> list[str]:
+    return [
+        a.id
+        for a in _visible_occupants(world, location_id, viewer_agent_id)
+        if a.id != viewer_agent_id
+    ]
+
+
+def _visible_occupants(world: WorldState, location_id: str | None, viewer_id: str | None):
     location = get_location(world, location_id)
     if location is None:
-        return []
-    return [agent_id for agent_id in sorted(location.occupants) if agent_id != viewer_agent_id]
+        return
+    viewer = get_agent(world, viewer_id)
+    room = viewer.room_id if viewer else None
+    for key in sorted(location.occupants):
+        agent = get_agent(world, key)
+        if agent and agent.room_id == room:
+            yield agent
 
 
 def get_location_occupants(
-    world: WorldState, location_id: str | None, exclude_agent_id: str | None = None
+    world: WorldState, location_id: str | None, viewer_agent_id: str | None
 ) -> list[dict[str, Any]]:
-    """Get all agents at a location with their basic info.
-
-    Args:
-        world: World state
-        location_id: Location ID
-        exclude_agent_id: Optional agent ID to exclude from results
-
-    Returns:
-        List of agent info dicts with id, name, occupation, workplace_id, is_at_workplace
-    """
-    location = get_location(world, location_id)
-    if location is None:
-        return []
-
     occupants = []
-    for agent_id in location.occupants:
-        if agent_id == exclude_agent_id:
-            continue
-        agent = get_agent(world, agent_id)
-        if agent is None:
-            continue
+    for agent in _visible_occupants(world, location_id, viewer_agent_id):
         occupants.append(
             {
                 "id": agent.id,

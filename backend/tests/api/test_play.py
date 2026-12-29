@@ -153,7 +153,12 @@ async def test_scoped_view_exclusive_takeover_and_director(client, protected, ex
         where = next(a["location_id"] for a in everyone["agents"] if a["id"] == controlled)
         me = next(a for a in view["agents"] if a["id"] == controlled)
         assert len(me.pop("position_meters")) == 3
-        assert view["agents"] == [a for a in everyone["agents"] if a["location_id"] == where]
+        rooms = {a["id"]: a["room_id"] for a in world["agents"]}
+        assert view["agents"] == [
+            a
+            for a in everyone["agents"]
+            if a["location_id"] == where and rooms[a["id"]] == rooms[controlled]
+        ]
         assert (
             await client.post(
                 play + "/actions", headers=headers, json=dict(tick=0, action="rest", agent_id=peer)
@@ -512,9 +517,38 @@ async def test_closure_feedback_rolls_back_and_never_exposes_director_payload(
     assert "never-return-memory-content" not in str(await view())
 
 
+async def test_apartment_rooms_scope_neighbors_and_reject_cross_unit_speech(client, protected):
+    path = await create(client, 24)
+    world = (await client.get(path + "/world", headers=ADMIN)).raise_for_status().json()
+    people = {a["config_id"]: a for a in world["agents"]}
+    assert all("home_room" not in a["profile"] for a in people.values())
+    assert len({a["room_id"] for a in people.values() if a["room_id"]}) == 16
+    assert people["alice"]["room_id"] is None
+    for actor, other, flatmate in (
+        ("truman", "resident-02", "spouse"),
+        ("resident-01", "bob", "resident-03"),
+    ):
+        me, peer = people[actor], people[other]
+        assert me["current_location_id"] == peer["current_location_id"]
+        assert me["room_id"] != peer["room_id"]
+        if actor == "truman":
+            token, _ = await grant(client, path, "truman")
+        else:
+            token, _ = await grant(client, path, "resident", agent_id=me["id"])
+        view = (await client.get(path + "/play/view", headers=token)).raise_for_status().json()
+        assert view["nearby_ids"] == [people[flatmate]["id"]]
+        for target, status in [(peer, 409), (people[flatmate], 200)]:
+            response = await client.post(
+                path + "/play/actions",
+                headers=token,
+                json=dict(tick=0, action="talk", text="早上好", agent_id=target["id"]),
+            )
+            assert response.status_code == status
+
+
 async def test_walk_talk_and_return(client, protected, db_session, caplog, monkeypatch):
     from app.sim import play as play_sim
-    from app.store.models import Agent, Memory, Relationship
+    from app.store.models import Memory, Relationship
 
     path = await create(client)
     key = path.split("/")[-1]
@@ -527,12 +561,9 @@ async def test_walk_talk_and_return(client, protected, db_session, caplog, monke
 
     host = await view(observer)
     assert host["profile"] is None and host["nearby_ids"] == []
-    peer = next(a["id"] for a in host["agents"] if a["id"] != actor)
-    resident, _ = await grant(client, path, "resident", agent_id=peer)
-    person = await db_session.get(Agent, peer)
-    person.current_location_id = (await db_session.get(Agent, actor)).current_location_id
-    await db_session.commit()
     scene = await view(player)
+    (peer,) = scene["nearby_ids"]
+    resident, _ = await grant(client, path, "resident", agent_id=peer)
     assert peer in scene["nearby_ids"]
     assert scene["profile"]["cash"] == 10000
     x, y, z = next(a["position_meters"] for a in scene["agents"] if a["id"] == actor)

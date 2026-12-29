@@ -62,6 +62,7 @@ from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
 from app.scenario.runtime_config import build_scenario_runtime_config
 from app.scenario.types import get_agent_config_id
 from app.sim.context import get_run_world_time
+from app.sim.location_utils import current_room
 from app.sim.movement import AgentMovementState
 from app.sim.activity import ActivityInstance
 from app.sim.world_map import build_authoritative_world_map, resolve_movement_position
@@ -747,6 +748,7 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
             name=agent.name,
             occupation=agent.occupation,
             current_goal=agent.current_goal,
+            room_id=current_room(agent),
             current_location_id=None if movement else agent.current_location_id,
             movement=movement_payload,
             activity=activity.to_dict(world_time=world_time) if activity else None,
@@ -758,7 +760,7 @@ async def _load_world_snapshot(session: AsyncSession, run_id: UUID) -> WorldSnap
                 else activity_zone_id or semantic_zone_by_location.get(canonical_location_id)
             ),
             status=agent.status or {},
-            profile=agent.profile or {},
+            profile={k: v for k, v in (agent.profile or {}).items() if k != "home_room"},
             config_id=config_id,
             visual_asset_id=resolve_visual_asset_id_for_scenario(
                 run.scenario_type,

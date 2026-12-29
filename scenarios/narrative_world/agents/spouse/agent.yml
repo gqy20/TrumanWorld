@@ -9,6 +9,7 @@ work_schedule:
   type: shift  # 轮班制
   shifts: [morning, evening]
 home: apartment
+home_room: "101"
 personality:
   agreeableness: 0.72
   conscientiousness: 0.7

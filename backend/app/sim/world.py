@@ -12,6 +12,7 @@ from app.scenario.embodiment_config import (
     SocialSpatialConfig,
 )
 from app.sim.activity import ActivityInstance, ActivityStepInstance, create_activity
+from app.sim.location_utils import room_at
 from app.sim.movement import DEFAULT_MOVEMENT_SPEED, AgentMovementState, create_agent_movement
 from app.sim.world_map import WorldMapTopology, build_world_map
 
@@ -67,6 +68,12 @@ class AgentState:
     activity: ActivityInstance | None = None
     scenario_agent_id: str | None = None
     completed_ticks: dict[str, int] = field(default_factory=dict)
+    home_location_id: str | None = None
+    home_room: str | None = None
+
+    @property
+    def room_id(self) -> str | None:
+        return room_at(self.location_id, self.home_location_id, self.home_room, self.movement)
 
     @property
     def seed_key(self) -> str:
@@ -176,7 +183,12 @@ class WorldState:
         self.agents = agents or {}
         self.world_effects = world_effects or {}
         self.relationship_contexts = relationship_contexts or {}
-        self.active_conversations = active_conversations or {}
+        # A saved group may split up before the next turn is scheduled.
+        self.active_conversations = {
+            key: chat
+            for key, chat in (active_conversations or {}).items()
+            if len({self.agents[p].room_id for p in chat.participant_ids if p in self.agents}) <= 1
+        }
         self.interaction_edges = interaction_edges or {}
         self.active_restrictions = active_restrictions or {}
         self.sleep_start_hour = sleep_start_hour

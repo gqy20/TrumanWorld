@@ -159,6 +159,7 @@ def nearby_observers(world: WorldState, actor_id: str, radius: float) -> set[str
         for other in observe_world(world)
         if other.agent_id != actor_id
         and other.zone_id == origin.zone_id
+        and world.agents[other.agent_id].room_id == actor.room_id
         and hypot(other.position[0] - origin.position[0], other.position[2] - origin.position[2])
         <= radius
     }
@@ -173,6 +174,8 @@ def build_encounter_candidates(
     cooldown_ticks = max(1, ceil(config.encounter.cooldown_minutes / max(1, world.tick_minutes)))
     candidates: list[EncounterCandidate] = []
     for left, right in index.nearby_pairs():
+        if world.agents[left.agent_id].room_id != world.agents[right.agent_id].room_id:
+            continue
         distance = hypot(
             left.position[0] - right.position[0],
             left.position[2] - right.position[2],

@@ -163,6 +163,9 @@ class BundleWorldSeedBuilder:
                 extras={"schedule_type": schedule_type} if schedule_type else None,
             )
 
+            if config.home_room:
+                profile["home_room"] = config.home_room
+
             status_extras = initial.status.model_extra or {}
             alert_value = status_extras.get(semantics.alert_metric)
             if alert_value is None:

@@ -108,6 +108,8 @@ class ContextBuilder:
             agent_states[agent.id] = AgentState(
                 id=agent.id,
                 scenario_agent_id=scenario_agent_key(profile, agent.id, run_id),
+                home_location_id=agent.home_location_id,
+                home_room=profile.get("home_room"),
                 name=agent.name,
                 location_id=location_id,
                 status=agent.status or {},

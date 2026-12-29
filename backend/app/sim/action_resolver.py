@@ -960,7 +960,9 @@ class ActionResolver:
                 rule_evaluation=rule_evaluation,
                 governance_execution=governance_execution,
             )
-        if agent.location_id != target.location_id and not intent.payload.get("encounter_id"):
+        if agent.room_id != target.room_id or (
+            agent.location_id != target.location_id and not intent.payload.get("encounter_id")
+        ):
             event_payload: dict[str, Any] = {
                 "agent_id": intent.agent_id,
                 "location_id": agent.location_id,

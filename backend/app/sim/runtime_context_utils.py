@@ -75,6 +75,10 @@ def extract_encounter_opportunity(
             for row in recent_events
         ):
             continue
+        actor = get_agent(world, self_agent_id)
+        other = get_agent(world, other_agent_id)
+        if not actor or not other or actor.room_id != other.room_id:
+            continue
         expires = event.get("expires_at_world_time")
         if expires is not None:
             # An encounter can expire in seconds even when its tick is still recent.
@@ -112,6 +116,10 @@ def build_agent_world_context(
     relationship_context: dict[str, dict[str, object]] | None = None,
     recent_events: list[dict] | None = None,
 ) -> RuntimeWorldContext:
+    actor = get_agent(world, agent_id)
+    nearby = get_agent(world, nearby_agent_id)
+    if actor and nearby and actor.room_id != nearby.room_id:
+        nearby_agent_id = None
     # Identify social locations (plaza / cafe) for talk-goal navigation
     social_location_ids = [
         loc_id for loc_id, loc in world.locations.items() if loc.location_type in {"plaza", "cafe"}
@@ -194,10 +202,9 @@ def build_agent_world_context(
             context["current_location_name"] = location.name
             context["current_location_type"] = location.location_type
 
-    # Add all occupants at current location (for multi-agent awareness)
     if current_location_id:
         context["location_occupants"] = get_location_occupants(
-            world, current_location_id, exclude_agent_id=None
+            world, current_location_id, viewer_agent_id=agent_id
         )
 
         if relationship_context:
@@ -225,7 +232,9 @@ def build_agent_world_context(
         nearby_agent_id=nearby_agent_id,
     )
     if pending_reply is not None:
-        context["pending_reply"] = pending_reply
+        sender = get_agent(world, pending_reply["from_agent_id"])
+        if not actor or not sender or sender.room_id == actor.room_id:
+            context["pending_reply"] = pending_reply
 
     conversation_state = extract_active_conversation_state(
         world=world,

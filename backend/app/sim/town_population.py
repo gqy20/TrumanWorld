@@ -47,6 +47,7 @@ def populate(run, agents, locations):
         profile = dict(
             agent_config_id=key,
             tier="ordinary",
+            home_room=str(201 + i // 4),  # Two flatmates per unit, buildings alternate.
             number=i,
             appearance=LOOKS[i % len(LOOKS)],
             world_role="resident",
@@ -133,6 +134,7 @@ def routine(world, agent_id, profile, home):
             speaker
             and speaker.id != agent_id
             and speaker.location_id == target
+            and speaker.room_id == actor.room_id
             and not speaker.movement
             and chat.phase != "closing"
             and chat.last_message_summary != GOODBYE

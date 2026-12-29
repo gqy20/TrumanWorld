@@ -10,6 +10,7 @@ work_schedule:
   end_hour: 17
   work_days: [monday, tuesday, wednesday, thursday, friday]
 home: apartment
+home_room: "101"
 personality:
   openness: 0.55
   conscientiousness: 0.62

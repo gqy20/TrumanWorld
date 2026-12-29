@@ -27,6 +27,7 @@ WorldRole = str
 class AgentProfile(TypedDict, total=False):
     bio: str
     agent_config_id: str
+    home_room: str
     world_role: str  # scenario-defined role name
     workplace: str
     workplace_location_id: str

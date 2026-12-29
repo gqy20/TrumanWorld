@@ -10,6 +10,7 @@ work_schedule:
   end_hour: 17
   work_days: [monday, tuesday, wednesday, thursday, friday]
 home: bachelor_apt
+home_room: "102"
 personality:
   agreeableness: 0.68
   openness: 0.48

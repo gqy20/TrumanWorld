@@ -4,6 +4,7 @@ from math import dist
 from time import time
 
 from app.scenario.spatial_manifest import load_world_map_manifest_for_scenario
+from app.sim.location_utils import current_room
 from app.sim.mental_state import read_needs
 from app.store.models import AgentEconomicState, Location
 from sqlalchemy import select
@@ -69,6 +70,7 @@ def close_enough(person, coords, peer=None):
         return False
     return peer is None or (
         peer.current_location_id == loc
+        and current_room(person) == current_room(peer)
         and close_enough(peer, coords)
         and dist(point(person, coords), point(peer, coords)) <= RADIUS
     )
