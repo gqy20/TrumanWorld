@@ -36,8 +36,8 @@ make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
 - 对照时用同一 `AI_TRIAL`、`AI_SEED` 和 `AI_STEPS` 分别跑 `offline`、`hybrid`。例如 `make town-trial AI_TRIAL=example AI_SEED=73 AI_STEPS=312`，再加 `AI_MODE=hybrid` 复跑。22:00 反思可选休息、社交或散步作为次日偏好。次晨仅传递这项偏好，保留上班和通勤时段。
 - 结果位于 `build/town-ai/<实验名>/isolated/<模式>-<步数>.json`。非默认种子在文件名末尾加 `-seed<种子>`，默认 42。已有结果不会覆盖。`memories` 统计实际写入的计划和反思，`days` 按每日 06:00 分段统计工作、发言、对话与销售。至少两人发言才计入 `two_way`。每帧核对营业余额，金额单位为分。
 - `ue-ai-play` 从楚门视角开始，存档按实验名和模式隔离。`ue-ai-check` 使用临时世界，付费模式在恢复供电后发出饮品问题，核对模型原文与返回给玩家的回复，事件 `play.model_reply` 仅记录请求标识与步数。事件追问和行动承诺走本地规则。
-- 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
-- `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。两者都不代表居民实际完成了活动。
+- 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。`town-trial` 可用 `AI_BUDGET_USD=3` 将本次运行适用的累计预留上限调低（1–5 的整数，含同一账本已有预留）。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
+- `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 要求本人在计划时段有公开休息、发言或散步赴约记录，每人每天至多计一次。散步仅认带约定编号的重逢，通勤不计。匹配不能证明因果或全程完成。
 
 ## 人物生成前置条件
 

@@ -36,9 +36,10 @@ AI_MODE ?= offline
 AI_TRIAL ?= first
 AI_STEPS ?= 24
 AI_SEED ?= 42
+AI_BUDGET_USD ?= 5
 .PHONY: town-trial ue-ai-play ue-ai-check
 town-trial: ## 30 人定步实验，AI_STEPS=312 跨日，AI_SEED=42，AI_MODE=hybrid/full 付费
-	uv run --directory backend --frozen python -m scripts.town_trial --mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --steps "$(AI_STEPS)" --seed "$(AI_SEED)"
+	uv run --directory backend --frozen python -m scripts.town_trial --mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --steps "$(AI_STEPS)" --seed "$(AI_SEED)" --budget-usd "$(AI_BUDGET_USD)"
 
 ue-ai-play: ue-build ## 30 人独立实验存档，AI_MODE=hybrid/full 时对话和决策付费
 	$(PLAY) --ai-mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --population 30 --role truman

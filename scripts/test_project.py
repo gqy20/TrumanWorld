@@ -62,10 +62,10 @@ class MakeTests(unittest.TestCase):
         plan = self.run_make("-n", "town-trial", "ue-ai-play", "ue-ai-check")
         self.assertEqual(plan.returncode, 0, plan.stderr)
         self.assertIn('--mode "offline"', plan.stdout)
-        self.assertIn('--steps "24" --seed "42"', plan.stdout)
-        next_day = self.run_make("-n", "town-trial", "AI_STEPS=312", "AI_SEED=73")
+        self.assertIn('--steps "24" --seed "42" --budget-usd "5"', plan.stdout)
+        next_day = self.run_make("-n", "town-trial", "AI_STEPS=312", "AI_SEED=73", "AI_BUDGET_USD=3")
         self.assertEqual(next_day.returncode, 0, next_day.stderr)
-        self.assertIn('--steps "312" --seed "73"', next_day.stdout)
+        self.assertIn('--steps "312" --seed "73" --budget-usd "3"', next_day.stdout)
         self.assertEqual(plan.stdout.count('--ai-mode "offline"'), 2)
 
     def test_guarded_clean(self):
