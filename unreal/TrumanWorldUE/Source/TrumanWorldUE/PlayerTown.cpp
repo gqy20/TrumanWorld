@@ -51,6 +51,16 @@ bool FPlayerWaypointTest::RunTest(const FString &Parameters)
         PlayerWaypoint(Start, FVector(20, -19, 0), Clear).Equals(FVector(0, -19, 3)));
     TestTrue(TEXT("Reverse freely"),
         PlayerWaypoint(Start, FVector(-28, 0, 0), Clear).Equals(FVector(-28, 0, 3)));
+
+    FPlayerWalkSync Sync{Start, 1.4, true};
+    const FVector End(135, 0, 3);
+    TestFalse(TEXT("Do not overwrite a delayed walk"), Sync.Ready(3, true, true, End));
+    TestFalse(TEXT("Hold before losing an intermediate step"), Sync.CanAdvance(End));
+    TestFalse(TEXT("Pace from bridge completion"), Sync.Ready(4, false, false, End));
+    TestTrue(TEXT("Flush final step even after release"), Sync.Ready(4.3, false, false, End));
+    Sync = {End, 4.7, true};
+    TestFalse(TEXT("No duplicate at rest"), Sync.Ready(5, false, false, End));
+    TestTrue(TEXT("A later walk can start elsewhere"), Sync.CanAdvance(Start));
     return true;
 }
 #endif
@@ -101,7 +111,7 @@ void UDirectorDesk::ApplyPlayerFrame(ATownDirector& D, const FJsonObject& Scene)
         Question.Reset();
         NearbySite.Reset();
         NoteIndex=Neighbor=0;
-        NextPosition=0;
+        WalkSync={};
         D.Town->ShowInterior(TEXT(""));
         Drag = FKey();
         D.AutoFocus.Reset();
@@ -214,7 +224,8 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
     const int32 Tick = D.Town->LiveTick;
     if (Seconds>310)
     {
-        UE_LOG(LogTemp,Error,TEXT("TW_TOUR_TIMEOUT stage=%d"),CheckStage);
+        UE_LOG(LogTemp,Error,TEXT("TW_TOUR_TIMEOUT stage=%d tick=%d onsite=%d steering=%d pending_walk=%d"),
+            CheckStage,Tick,OnSite,Steering,WalkSync.Pending);
         FGenericPlatformMisc::RequestExitWithStatus(false,1);
         return;
     }
@@ -263,7 +274,8 @@ void UDirectorDesk::ShowStep(ATownDirector& D, double Seconds)
     case 11: if (Tick>ShowTick && Age>2 && Exchanges.Num() && Reply.StartsWith(TEXT("约好了"))) Send(96); break;
     case 12: if (Age>2.2) Send(95); break;
     case 13:
-        // Wait for the server to observe departure before starting the return leg.
+        // Wait for the last sample of each leg before changing direction or roles.
+        if (Steering || WalkSync.Next > 0) break;
         if (ShowTick >= 0 && Age > 4 && Tick > ShowTick && !OnSite)
         {
             ShowTick = -1;
@@ -482,9 +494,8 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
     if (Showcase && CheckStage==13)
     {
         // Walk the apartment approach to the junction, then return on the same pavement.
-        const double Age=Elapsed-ShowAt;
         const FVector Mark = ShowTick >= 0 ? FVector(-550,-750,Start.Z) : FVector(-485,-1200,Start.Z);
-        if (Age < 4 && FVector::Dist2D(Mark,Start)>12)
+        if (FVector::Dist2D(Mark,Start)>12)
             Input = Mark - Start;
     }
     NearbySite.Reset();
@@ -505,6 +516,11 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
             UE_LOG(LogTemp,Display,TEXT("TW_PLAYER_STOP position=%s"),*Start.ToString());
         }
         Steering=false;
+        return;
+    }
+    if (!WalkSync.CanAdvance(Start))
+    {
+        Motion->Route.Reset();
         return;
     }
     // Feed short waypoints to the same gait and avoidance code used by autonomous residents.

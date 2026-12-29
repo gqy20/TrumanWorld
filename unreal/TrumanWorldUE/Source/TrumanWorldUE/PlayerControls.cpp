@@ -83,22 +83,41 @@ void UDirectorDesk::SubmitChat(const FText& Value, ETextCommit::Type How)
     Say(Words);
 }
 
+bool FPlayerWalkSync::Ready(double Now, bool Busy, bool Steering, const FVector& Position)
+{
+    if (Busy) return false;
+    if (Pending)
+    {
+        Pending = false;
+        // The bridge removes position.read after the POST. Pace from receipt, not file creation.
+        Next = FMath::Max(Next, Now + .25);
+    }
+    if (Next > 0 && FVector::Dist2D(Position, Sent) <= 2.)
+    {
+        if (!Steering) Next = 0;
+        return false;
+    }
+    return (Steering || Next > 0) && Now >= Next;
+}
+
 void UDirectorDesk::PlayerControls(ATownDirector& D, UResidentMotion& Motion, double Now)
 {
-    if (!Entered && (Steering || NextPosition>0) && (Now>=NextPosition || !Steering) &&
-        (NextPosition==0 || FVector::Dist2D(Motion.Expected,SentPosition)>2.))
+    if (!Entered && (Steering || WalkSync.Next>0) && (WalkSync.Pending || Now>=WalkSync.Next))
     {
         const FString Dir=ASandboxGameMode::EvidenceDir();
         if (Dir.IsEmpty()) return;
         const FString Path=Dir/TEXT("position.txt");
-        const FString Line=FString::Printf(TEXT("%s %d %.3f %.3f"),*Controlled,D.Town->LiveTick,
-                                          Motion.Expected.X,Motion.Expected.Y);
-        if (FFileHelper::SaveStringToFile(Line,*(Path+TEXT(".tmp")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) &&
-            IFileManager::Get().Move(*Path,*(Path+TEXT(".tmp")),true))
-            SentPosition=Motion.Expected;
-        NextPosition=Now+.4;
+        auto& Files=IFileManager::Get();
+        const bool Busy=Files.FileExists(*Path) || Files.FileExists(*(Dir/TEXT("position.read")));
+        if (WalkSync.Ready(Now, Busy, Steering, Motion.Expected))
+        {
+            const FString Line=FString::Printf(TEXT("%s %d %.3f %.3f"),*Controlled,D.Town->LiveTick,
+                                              Motion.Expected.X,Motion.Expected.Y);
+            if (FFileHelper::SaveStringToFile(Line,*(Path+TEXT(".tmp")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) &&
+                Files.Move(*Path,*(Path+TEXT(".tmp")),false))
+                WalkSync={Motion.Expected,Now+.4,true};
+        }
     }
-    if (!Steering) NextPosition=0;
     if (Steering || Switching || !Motion.Route.IsEmpty()) return;
     const bool Answering=!ChatInput && !Bubble.IsEmpty() && Now-BubbleStart<5.;
     const bool Asking=WaitingTick>=0 && !Question.IsEmpty() && DialoguePeer==Witness;

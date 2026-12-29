@@ -8,6 +8,20 @@
 class FJsonObject;
 class UResidentMotion;
 
+struct FPlayerWalkSync
+{
+    FVector Sent = FVector::ZeroVector;
+    double Next = 0;
+    bool Pending = false;
+
+    bool Ready(double Now, bool Busy, bool Steering, const FVector& Position);
+    bool CanAdvance(const FVector& Position) const
+    {
+        // Leave room for one more 28 cm waypoint within the server's paced step.
+        return Next == 0 || FVector::Dist2D(Position, Sent) < 120.;
+    }
+};
+
 UCLASS()
 class UDirectorDesk : public UUserWidget
 {
@@ -55,8 +69,8 @@ class UDirectorDesk : public UUserWidget
     void Say(const FString& Words);
     FString DemoResident, ShopSite;
     double ShowAt = 0;
-    FVector SentPosition = FVector::ZeroVector;
-    double NextPosition = 0, ReplyStart = 0;
+    FPlayerWalkSync WalkSync;
+    double ReplyStart = 0;
     int32 ListPage = 0, NoteIndex = 0, Neighbor = 0;
     float Vitals[3] = {-1,-1,-1};
     bool Picking = false, NotesOpen = false, PausedWorld = false, OnSite = false;
