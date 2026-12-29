@@ -16,7 +16,9 @@ make ue-check
 
 用 `make ue-benchmark RESOLUTION=1920x1080 QUALITY=high FPS=60` 从导演身份开始，在临时世界跑 30 人离屏路线，跳过菜单与录像。结束后查看 `play.metrics.engine.phases` 中各阶段的帧率、P95 和最长帧耗时，`engine.gc` 记录回收次数和最大耗时。按 `TW_TOUR_STEP` 划分操作区间，不能单凭时间重合判定卡顿原因。将目标换成 `ue-showcase` 可对照开启录制的小镇段。两次使用独立新档，居民行为可能不同。
 
-导览在 `TW_TOUR_TIMEOUT stage=13` 停住时，核对 `play.walk` 的状态码和 `play.view.onsite` 的离场、返回顺序。UE 发送位置后会等桥接处理完上一笔，再发送下一笔。慢响应期间限制领先距离，松键后仍会发送最后一个点。
+导览在 `TW_TOUR_TIMEOUT stage=13` 停住时，核对 `play.walk` 的状态码和 `play.view.onsite` 的离场、返回顺序。UE 发送位置后会等桥接处理完上一笔，再发送下一笔。慢响应期间限制领先距离。松键后发完终点就停止同步，忽略站立微调，期间再次按键仍会保留新位置。
+
+`UnrealEditor-Cmd.exe` 在 `-NullRHI` 和 `-RenderOffscreen` 下跳过可选的 `AllToolsets`、`ConsoleVariables`，避免 UE 5.9 多用户插件的时间字段检查偶发失败。交互编辑器和独立游戏保留原配置。自动化必须包含 `Waypoint` 测试成功记录。
 
 日常增量编译用 `make ue-build`，游戏验收用 `make ue-showcase`。自动查找常见的 `Epic Games/UE_5.9`、`EPIC/UE_5.9` 安装目录；自定义路径可在当前 PowerShell 会话指定 `$env:UE_ROOT = 'G:\EPIC\UE_5.9'`，不要包含末尾的 Engine。各阶段按行输出 JSON，失败返回非零退出码。常规阶段超时为 15 分钟，首次加载着色器可能较慢。
 
@@ -31,13 +33,15 @@ make ue-ai-check AI_TRIAL=example AI_MODE=hybrid
 make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
 ```
 
-- 6 名核心居民参与计划和决策，24 名普通居民执行日程。`hybrid` 在周期或社交机会触发咨询，同一居民行动决策至少相隔 6 步。`full` 去掉该频率限制。行走、履行指令、结算仍由本地处理。
-- `town-trial` 额外咨询经营与投票选项。实验从 06:00 开始，`AI_STEPS` 按世界时钟每 5 分钟计一步。可选 1、24（默认）、288（一天）、312（含次晨两小时）和 1440（五天）。夜间跳步，生成的快照会少于时钟步数。次日计划在 06:00 之后的第一次推进中写入。
+- 6 名核心居民参与计划和决策，24 名普通居民执行日程。`hybrid` 在周期或社交机会触发咨询，同一居民行动决策至少相隔 6 步。`full` 去掉该频率限制。行走、履行指令、结算仍由本地处理。只有身处咖啡馆时，行动决策才会向模型提供该店价格和库存。
+- `town-trial` 额外咨询经营与投票选项。实验从 06:00 开始，`AI_STEPS` 按世界时钟每 5 分钟计一步。可选 1、24（默认）、288（一天）、312（含次晨两小时）和 1440（五天）。夜间跳步，生成的快照会少于时钟步数。次日计划在 06:00 之后的第一次推进中写入。进入睡眠时段前，先走完在途移动和活动。即将跳过睡眠时，空闲居民直接休息，导演指令仍按原流程处理。
 - 对照时用同一 `AI_TRIAL`、`AI_SEED` 和 `AI_STEPS` 分别跑 `offline`、`hybrid`。例如 `make town-trial AI_TRIAL=example AI_SEED=73 AI_STEPS=312`，再加 `AI_MODE=hybrid` 复跑。22:00 反思可选休息、社交或散步作为次日偏好。次晨仅传递这项偏好，保留上班和通勤时段。
 - 结果位于 `build/town-ai/<实验名>/isolated/<模式>-<步数>.json`。非默认种子在文件名末尾加 `-seed<种子>`，默认 42。已有结果不会覆盖。`memories` 统计实际写入的计划和反思，`days` 按每日 06:00 分段统计工作、发言、对话与销售。至少两人发言才计入 `two_way`。每帧核对营业余额，金额单位为分。
+- `dialogue` 按全程对话编号去重。`three_plus` 是至少三句的双向交谈。相同发言者对同一对象在同一地点再次开场计入 `repeat_opportunities`，与上次开场完全相同的次数见 `repeat_starts`。`usage.overrides` 统计模型对本地提议的改动，如 `talk->talk` 表示仍是交谈。
+- `action_outcomes` 只看改变动作类型的建议。按居民比对下一帧当步的公开事件，依次归入同类动作 `observed`、倾听 `listening`、处理偶遇 `encounter` 或其他 `other`。交谈匹配发言类型，不核对原文。
 - `ue-ai-play` 从楚门视角开始，存档按实验名和模式隔离。`ue-ai-check` 使用临时世界，付费模式在恢复供电后发出饮品问题，核对模型原文与返回给玩家的回复，事件 `play.model_reply` 仅记录请求标识与步数。事件追问和行动承诺走本地规则。
 - 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。`town-trial` 可用 `AI_BUDGET_USD=3` 将本次运行适用的累计预留上限调低（1–5 的整数，含同一账本已有预留）。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
-- `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 要求本人在计划时段有公开休息、发言或散步赴约记录，每人每天至多计一次。散步仅认带约定编号的重逢，通勤不计。匹配不能证明因果或全程完成。
+- `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 只计计划写入后本人在对应时段的公开休息、发言或散步赴约记录，每人每天至多计一次。散步仅认带约定编号的重逢，通勤不计。匹配不能证明因果或全程完成。
 
 ## 人物生成前置条件
 
