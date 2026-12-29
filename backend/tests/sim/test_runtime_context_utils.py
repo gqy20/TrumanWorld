@@ -861,18 +861,51 @@ def test_ignoring_an_encounter_keeps_the_task_and_still_validates_it():
     assert sum(act.action_type == "encounter_resolved" for act in result.accepted) == 1
 
 
-def test_encounter_judgment_preserves_busy_task_as_ignore_outcome() -> None:
-    intent = TickOrchestrator._apply_encounter_judgment(
-        intent=ActionIntent(agent_id="alice", action_type="rest"),
-        world_ctx={
-            "encounter_opportunity": {
-                "encounter_id": "encounter-1",
-                "other_agent_id": "bob",
-            }
-        },
-    )
+def test_ignoring_a_passerby_preserves_rest_only_when_free() -> None:
+    runner = SimulationRunner(_build_world())
 
-    assert intent.action_type == "encounter_resolved"
-    assert intent.target_agent_id == "bob"
-    assert intent.payload["outcome"] == "ignore"
-    assert intent.payload["original_action_type"] == "rest"
+    def rest(encounter_id):
+        return TickOrchestrator._apply_encounter_judgment(
+            ActionIntent("alice", "rest"),
+            {"encounter_opportunity": {"encounter_id": encounter_id, "other_agent_id": "bob"}},
+        )
+
+    result = runner.tick([rest("first")])
+    assert [event.action_type for event in result.accepted] == ["encounter_resolved", "rest"]
+    runner.tick([ActionIntent("alice", "move", target_location_id="home")])
+    assert runner.world.agents["alice"].movement is not None
+    result = runner.tick([rest("second")])
+    assert not result.rejected
+    assert not any(event.action_type == "rest" for event in result.accepted)
+    receipt = runner.resolutions["alice"]
+    assert receipt.action_type == "encounter_resolved"
+    assert receipt.event_payload["target_agent_id"] == "bob"
+    assert receipt.event_payload["outcome"] == "ignore"
+    assert receipt.event_payload["original_action_type"] == "rest"
+
+
+def test_ignoring_a_passerby_keeps_the_chosen_listener_and_checks_distance() -> None:
+    def speak(listener, passerby):
+        runner = SimulationRunner(_build_world())
+        intent = TickOrchestrator._apply_encounter_judgment(
+            ActionIntent(
+                "alice",
+                "talk",
+                target_agent_id=listener,
+                payload={"message": "早安", "encounter_id": "stale", "encounter_outcome": "greet"},
+            ),
+            {"encounter_opportunity": {"encounter_id": "one", "other_agent_id": passerby}},
+        )
+        result = runner.tick([intent])
+        (receipt,) = (a for a in result.accepted if a.action_type == "encounter_resolved")
+        assert receipt.event_payload["target_agent_id"] == passerby
+        assert receipt.event_payload["outcome"] == "ignore"
+        actual = runner.resolutions["alice"]
+        assert actual.action_type == "talk"
+        assert "encounter_id" not in actual.event_payload
+        assert "encounter_outcome" not in actual.event_payload
+        return actual
+
+    local = speak("bob", "truman")
+    assert local.accepted and local.event_payload["target_agent_id"] == "bob"
+    assert not speak("truman", "bob").accepted

@@ -518,7 +518,6 @@ class TickOrchestrator:
             runtime_ctx=runtime_ctx,
         )
         intent.agent_id = agent_id
-        intent = self._apply_encounter_judgment(intent=intent, world_ctx=world_ctx)
         intent = self._apply_pending_reply_bias(intent=intent, world_ctx=world_ctx)
         intent = self._apply_conversation_state_guard(intent=intent, world_ctx=world_ctx)
         if intent.action_type == "talk":
@@ -549,6 +548,8 @@ class TickOrchestrator:
                 )
             ):
                 intent = ActionIntent(agent_id=agent_id, action_type="rest")
+        # Only the final, validated choice determines whom the resident stopped to talk to.
+        intent = self._apply_encounter_judgment(intent=intent, world_ctx=world_ctx)
         if runtime_ctx and runtime_ctx.report is not None:
             runtime_ctx.report["intent"] = intent.action_type
         return intent
@@ -780,6 +781,10 @@ class TickOrchestrator:
 
     @staticmethod
     def _apply_encounter_judgment(intent: ActionIntent, world_ctx: dict) -> ActionIntent:
+        # Only a live, matching encounter can authorize speech beyond the current location.
+        if intent.action_type == "talk":
+            intent.payload.pop("encounter_id", None)
+            intent.payload.pop("encounter_outcome", None)
         opportunity = world_ctx.get("encounter_opportunity")
         if not isinstance(opportunity, dict):
             return intent
@@ -805,7 +810,7 @@ class TickOrchestrator:
             "original_action_type": intent.action_type,
             "intent_source": "encounter_low_frequency_judgment",
         }
-        if intent.action_type in ("work", "move", "start_activity"):
+        if intent.action_type in ("work", "move", "start_activity", "rest", "talk"):
             intent.ignored_encounter = {**receipt, "target_agent_id": other_agent_id}
             return intent
         return ActionIntent(
