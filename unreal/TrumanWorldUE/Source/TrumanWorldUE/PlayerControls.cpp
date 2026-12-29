@@ -85,9 +85,17 @@ void UDirectorDesk::SubmitChat(const FText& Value, ETextCommit::Type How)
 
 bool FPlayerWalkSync::Ready(double Now, bool Busy, bool Steering, const FVector& Position)
 {
+    // A new tap may start and finish while the previous stop is still in flight.
+    if (Steering) Final = false;
     if (Busy) return false;
     if (Pending)
     {
+        // Standing adjustments from the next server view are not player input.
+        if (Final)
+        {
+            *this = {};
+            return false;
+        }
         Pending = false;
         // The bridge removes position.read after the POST. Pace from receipt, not file creation.
         Next = FMath::Max(Next, Now + .25);
@@ -115,7 +123,7 @@ void UDirectorDesk::PlayerControls(ATownDirector& D, UResidentMotion& Motion, do
                                               Motion.Expected.X,Motion.Expected.Y);
             if (FFileHelper::SaveStringToFile(Line,*(Path+TEXT(".tmp")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) &&
                 Files.Move(*Path,*(Path+TEXT(".tmp")),false))
-                WalkSync={Motion.Expected,Now+.4,true};
+                WalkSync={Motion.Expected,Now+.4,true,!Steering};
         }
     }
     if (Steering || Switching || !Motion.Route.IsEmpty()) return;

@@ -13,6 +13,7 @@ struct FPlayerWalkSync
     FVector Sent = FVector::ZeroVector;
     double Next = 0;
     bool Pending = false;
+    bool Final = false;
 
     bool Ready(double Now, bool Busy, bool Steering, const FVector& Position);
     bool CanAdvance(const FVector& Position) const

@@ -58,9 +58,15 @@ bool FPlayerWaypointTest::RunTest(const FString &Parameters)
     TestFalse(TEXT("Hold before losing an intermediate step"), Sync.CanAdvance(End));
     TestFalse(TEXT("Pace from bridge completion"), Sync.Ready(4, false, false, End));
     TestTrue(TEXT("Flush final step even after release"), Sync.Ready(4.3, false, false, End));
-    Sync = {End, 4.7, true};
-    TestFalse(TEXT("No duplicate at rest"), Sync.Ready(5, false, false, End));
+    Sync = {End, 4.7, true, true};
+    TestFalse(TEXT("Do not echo a correction after stopping"),
+        Sync.Ready(5, false, false, End + FVector(10, 0, 0)));
+    TestFalse(TEXT("No duplicate at rest"), Sync.Ready(6, false, false, End));
     TestTrue(TEXT("A later walk can start elsewhere"), Sync.CanAdvance(Start));
+    Sync = {End, 6.4, true, true};
+    TestFalse(TEXT("Hold a short tap while stopping"), Sync.Ready(6.1, true, true, Start));
+    TestFalse(TEXT("Pace the new tap on receipt"), Sync.Ready(6.5, false, false, Start));
+    TestTrue(TEXT("Flush the new tap after release"), Sync.Ready(6.8, false, false, Start));
     return true;
 }
 #endif
@@ -495,7 +501,8 @@ void UDirectorDesk::PlayerStep(ATownDirector& D)
     {
         // Walk the apartment approach to the junction, then return on the same pavement.
         const FVector Mark = ShowTick >= 0 ? FVector(-550,-750,Start.Z) : FVector(-485,-1200,Start.Z);
-        if (FVector::Dist2D(Mark,Start)>12)
+        const bool NeedsLeg = ShowTick >= 0 ? OnSite : !OnSite;
+        if ((Steering || NeedsLeg) && FVector::Dist2D(Mark,Start)>12)
             Input = Mark - Start;
     }
     NearbySite.Reset();
