@@ -26,7 +26,7 @@ class ASandboxGameMode : public AGameModeBase
 
     struct FPublicResident
     {
-        FString Name, Occupation, LocationId, Action;
+        FString Name, Occupation, LocationId, RoomId, Action;
         FString ActivityLabel, Reaction, PeerId, PublicMood;
         float ActivityProgress = -1.f;
     };
@@ -96,7 +96,8 @@ class ASandboxGameMode : public AGameModeBase
     void RegisterTownInteractions(const FString &View, const FString &LocationId,
                                   const TMap<FString, FTransform> &Slots, AActor *Room);
     void ResetTownInteractions();
-    bool SyncTownInteractions(const TSharedPtr<FJsonObject> &Data);
+    bool SyncTownInteractions(const TSharedPtr<FJsonObject> &Data, const FString &Unit);
+    bool ShareTownSpace(const FString &A, const FString &B) const;
     bool TownInteractionSlot(const FString &Id, FString &SlotName) const;
     void StepTownInteractions(float Delta);
     bool InitInteriors(const TSharedPtr<FJsonObject> &Scene, class ACameraActor *Camera);

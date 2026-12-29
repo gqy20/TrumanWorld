@@ -41,8 +41,28 @@ struct FTownRoom
     TMap<FString, FTransform> Slots;
     TArray<FBox> Barriers;
     TArray<FVector> Seats;
-    TSharedPtr<FTownInteraction> Interactions;
+    // Units reuse the cutaway geometry but own their seats and door traffic.
+    TMap<FString, TSharedPtr<FTownInteraction>> Interactions;
+    TMap<FString, FString> Units;
+    FString VisibleUnit;
+    bool UnitSelected = false;
     TMap<FString, bool> Occupants;
+
+    bool Visible(const FString &Id) const { return Units.FindRef(Id) == VisibleUnit; }
+
+    void SelectUnit(const FString &View, const FString &Id, bool KeepCurrent = false)
+    {
+        const auto *Unit = Units.Find(Id);
+        if (!Unit || (UnitSelected && KeepCurrent))
+            return;
+        UnitSelected = true;
+        if (VisibleUnit == *Unit)
+            return;
+        VisibleUnit = *Unit;
+        UE_LOG(LogTownInteriors, Display, TEXT("TW_ROOM_UNIT view=%s unit=%s"), *View,
+               VisibleUnit.IsEmpty() ? TEXT("lobby") : *VisibleUnit);
+    }
+
     bool AbovePavement(const FVector &Position) const
     {
         return Position.Z - Center.Z > -64 && FVector::Dist2D(Position, Center) < HalfWidth + 105;
@@ -61,9 +81,11 @@ struct FTownRoom
         return Y + (Y > 0 ? ExtraLane : -ExtraLane);
     }
 
-    TArray<FBox> Furniture(FVector A, FVector B) const
+    TArray<FBox> Furniture(FVector A, FVector B, bool OtherUnit = false) const
     {
         TArray<FBox> Obstacles = Barriers;
+        if (OtherUnit && Closed)
+            Obstacles.Pop();
         for (const FVector &Chair : Seats)
         {
             const FBox Space = FBox::BuildAABB(FVector(Chair.X,Chair.Y,0), FVector(54,54,1));
@@ -297,8 +319,11 @@ void ASandboxGameMode::ResetAllTownInteriors()
     {
         auto &Room = Pair.Value;
         GetWorldTimerManager().ClearTimer(Room.DoorTimer);
-        TownInteractions = MoveTemp(Room.Interactions);
-        ResetTownInteractions();
+        for (auto &Unit : Room.Interactions)
+        {
+            TownInteractions = MoveTemp(Unit.Value);
+            ResetTownInteractions();
+        }
         if (Room.Room.IsValid())
             Room.Room->Destroy();
     }
@@ -319,16 +344,36 @@ void ASandboxGameMode::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+bool ASandboxGameMode::ShareTownSpace(const FString &A, const FString &B) const
+{
+    if (Interiors)
+        for (const auto &Pair : Interiors->Rooms)
+        {
+            const auto &Room = Pair.Value;
+            if (Room.Occupants.Contains(A) && Room.Occupants.Contains(B) &&
+                Room.Units.FindRef(A) != Room.Units.FindRef(B))
+            {
+                const auto *Left = WorldAgents.FindRef(A).Get();
+                const auto *Right = WorldAgents.FindRef(B).Get();
+                if (Left && Right && (Room.AbovePavement(Left->GetActorLocation()) ||
+                                     Room.AbovePavement(Right->GetActorLocation())))
+                    return false;
+            }
+        }
+    return true;
+}
+
 bool ASandboxGameMode::SyncAllTownInteractions(const TSharedPtr<FJsonObject> &Data)
 {
     if (!Interiors)
         return true;
     for (auto &Pair : Interiors->Rooms)
-    {
-        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Pair.Value.Interactions);
-        if (!SyncTownInteractions(Data))
-            return false;
-    }
+        for (auto &Unit : Pair.Value.Interactions)
+        {
+            TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Unit.Value);
+            if (!SyncTownInteractions(Data, Unit.Key))
+                return false;
+        }
     return true;
 }
 
@@ -337,10 +382,11 @@ void ASandboxGameMode::StepAllTownInteractions(float Delta)
     if (!Interiors)
         return;
     for (auto &Pair : Interiors->Rooms)
-    {
-        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Pair.Value.Interactions);
-        StepTownInteractions(Delta);
-    }
+        for (auto &Unit : Pair.Value.Interactions)
+        {
+            TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Unit.Value);
+            StepTownInteractions(Delta);
+        }
 }
 
 bool ASandboxGameMode::PrepareTownInterior(const TSharedPtr<FJsonObject> &Data)
@@ -350,8 +396,14 @@ bool ASandboxGameMode::PrepareTownInterior(const TSharedPtr<FJsonObject> &Data)
     auto &S = *Interiors;
     auto *Player = GetWorld()->GetFirstPlayerController();
     auto *Director = Player ? Player->GetHUD<ATownDirector>() : nullptr;
-    const FString Focus = Director ? Director->FollowedResident(Data) : FString();
+    FString Focus = Director ? Director->FollowedResident(Data) : FString();
+    const TSharedPtr<FJsonObject> *Control = nullptr;
+    bool Entered = false;
+    if (Data->TryGetObjectField(TEXT("player"), Control) &&
+        (*Control)->TryGetBoolField(TEXT("entered"), Entered) && Entered)
+        (*Control)->TryGetStringField(TEXT("id"), Focus);
     FString Desired;
+    TMap<FString, FString> DefaultResident;
     for (const auto &Value : Data->GetArrayField(TEXT("items")))
     {
         const auto Row = Value->AsObject();
@@ -367,10 +419,40 @@ bool ASandboxGameMode::PrepareTownInterior(const TSharedPtr<FJsonObject> &Data)
         {
             if (!EnsureTownRoom(*Room))
                 return false;
-            if (Row->GetStringField(TEXT("id")) == Focus)
+            const FString Id = Row->GetStringField(TEXT("id"));
+            auto &Layout = S.Rooms.FindChecked(*Room);
+            FString Unit;
+            Row->TryGetStringField(TEXT("room_id"), Unit);
+            if (!Unit.IsEmpty())
+            {
+                if ((*Room != TEXT("Home") && *Room != TEXT("Flat")) || Unit.Len() > 24)
+                    return false;
+                for (TCHAR C : Unit)
+                    if (!FChar::IsAlnum(C) && C != TEXT('_') && C != TEXT('-'))
+                        return false;
+                if (!Layout.Interactions.Contains(Unit))
+                {
+                    if (Layout.Interactions.Num() > Data->GetArrayField(TEXT("items")).Num())
+                        return false;
+                    RegisterTownInteractions(*Room, Location, Layout.Slots, Layout.Room.Get());
+                    if (!TownInteractions)
+                        return false;
+                    Layout.Interactions.Add(Unit, MoveTemp(TownInteractions));
+                }
+            }
+            Layout.Units.Add(Id, Unit);
+            FString &Default = DefaultResident.FindOrAdd(*Room);
+            if (Default.IsEmpty() || Id == Focus ||
+                (Default != Focus && !Layout.Visible(Default) &&
+                 (Layout.Visible(Id) || Unit < Layout.Units.FindChecked(Default))))
+                Default = Id;
+            if (Id == Focus)
                 Desired = *Room;
         }
     }
+    // An empty home stays empty until the viewer chooses another household.
+    for (const auto &Pair : DefaultResident)
+        S.Rooms.FindChecked(Pair.Key).SelectUnit(Pair.Key, Pair.Value, Pair.Key == S.Active && Pair.Value != Focus);
     if (!Director || (!S.Active.IsEmpty() && !S.Automatic))
         return true;
     return FollowInterior(Focus, Desired);
@@ -395,6 +477,8 @@ bool ASandboxGameMode::FollowInterior(const FString &Focus, FString Desired)
                 if (Desired.IsEmpty() && Pair.Value.Occupants.FindRef(Focus))
                     Desired = Pair.Key;
             }
+    if (auto *Room = S.Rooms.Find(Desired))
+        Room->SelectUnit(Desired, Focus);
     if (S.Active == Desired)
         return true;
     const FTransform PreviousView = S.Camera->GetActorTransform();
@@ -518,7 +602,8 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         if (!Initial && Room.Occupants.Contains(Id) && Local.Z > -65 &&
             Local.X > -405 && Local.X < 290 && FMath::Abs(Local.Y) < Room.HalfWidth)
             Origin = Pair.Key;
-        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions, Room.Interactions);
+        TGuardValue<TSharedPtr<FTownInteraction>> Scope(TownInteractions,
+            Room.Interactions.FindRef(Room.Units.FindRef(Id)));
         FString Slot;
         if (TownInteractionSlot(Id, Slot))
         {
@@ -561,9 +646,10 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     if (From && From != To)
     {
         From->Occupants.Add(Id, false);
-        SetRoomDoor(Origin, true);
+        if (From->Visible(Id))
+            SetRoomDoor(Origin, true);
     }
-    if (To && (From != To || Start.X < To->Center.X - 285))
+    if (To && To->Visible(Id) && (From != To || Start.X < To->Center.X - 285))
         SetRoomDoor(Destination, true);
 
     TArray<FVector> Path;
@@ -597,7 +683,7 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
     TArray<FBox> Avoid;
     if (From && From != To)
     {
-        Avoid = From->Furniture(Start, From->Entry());
+        Avoid = From->Furniture(Start, From->Entry(), !From->Visible(Id));
         if (!OnSteps)
             Valid = Append(Start, From->Entry(), Origin, Avoid, TEXT("to_exit"));
         Steps(*From, false, OnSteps);
@@ -627,7 +713,7 @@ bool ASandboxGameMode::RouteTownInterior(const FString &Id, UResidentMotion *Mot
         if (!SameFloor)
             Steps(*To, true, OnSteps && From == To);
         const FVector A = SameFloor ? Start : To->Entry();
-        const auto Arrival = To->Furniture(A, Goal);
+        const auto Arrival = To->Furniture(A, Goal, !To->Visible(Id));
         Valid = Append(A, Goal, Destination, Arrival, SameFloor ? TEXT("inside") : TEXT("to_station"));
         // Keep departure furniture for pedestrian sidesteps until the whole trip ends.
         Avoid.Append(Arrival);
@@ -672,6 +758,7 @@ void ASandboxGameMode::TickTownDoors()
             auto *Motion = Avatar ? Cast<UResidentMotion>(Avatar->GetSkeletalMeshComponent()->GetAnimInstance()) : nullptr;
             if (!Motion)
             {
+                Room.Units.Remove(It.Key());
                 It.RemoveCurrent();
                 continue;
             }
@@ -683,13 +770,15 @@ void ASandboxGameMode::TickTownDoors()
                         if (auto *Director = Player->GetHUD<ATownDirector>())
                             if (Director->FollowedResident() == It.Key())
                                 DepartedFocus = It.Key();
+                Room.Units.Remove(It.Key());
                 It.RemoveCurrent();
                 continue;
             }
-            if (Pair.Key != S.Active && Local.Z > -65 && Local.X > -405 && Local.X < 290 &&
+            if ((Pair.Key != S.Active || !Room.Visible(It.Key())) && Local.Z > -65 && Local.X > -405 && Local.X < 290 &&
                 FMath::Abs(Local.Y) < Room.HalfWidth)
                 Hidden.Add(It.Key());
-            Crossing |= !It.Value() || Local.X < -220 || Local.Z < -40;
+            if (Room.Visible(It.Key()))
+                Crossing |= !It.Value() || Local.X < -220 || Local.Z < -40;
         }
         if (HadOccupants)
             SetRoomDoor(Pair.Key, Crossing);
@@ -728,7 +817,7 @@ void ASandboxGameMode::SetRoomDoor(const FString &View, bool Open)
             if (auto *Avatar = WorldAgents.FindRef(Pair.Key).Get())
             {
                 const FVector P = Avatar->GetActorLocation() - Room->Center;
-                if (P.X < -186 && FMath::Abs(P.Y) < 100)
+                if (Room->Visible(Pair.Key) && P.X < -186 && FMath::Abs(P.Y) < 100)
                     return;
             }
     Room->Closed = !Open;
@@ -1221,7 +1310,7 @@ bool ASandboxGameMode::EnsureTownRoom(const FString &View)
         Hinge->SetRelativeRotation(FRotator(0, Angle, 0));
     }), 1.f/30.f, true);
     RegisterTownInteractions(View, Interiors->LocationIds.FindChecked(View), S.Slots, Room);
-    S.Interactions = MoveTemp(TownInteractions);
+    S.Interactions.Add(FString(), MoveTemp(TownInteractions));
     // Keep hinges, colliders and props animated by the Live simulation registered off camera.
     TInlineComponentArray<UStaticMeshComponent *> Parts(Room);
     for (auto *Part : Parts)
@@ -1249,6 +1338,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTownRoomLayoutTest, "TrumanWorld.Interaction.R
 
 bool FTownRoomLayoutTest::RunTest(const FString &Parameters)
 {
+    FTownRoom Home;
+    Home.Units.Add(TEXT("a"), TEXT("101"));
+    Home.Units.Add(TEXT("b"), TEXT("101"));
+    Home.Units.Add(TEXT("c"), TEXT("201"));
+    Home.Units.Add(TEXT("guest"), FString());
+    Home.SelectUnit(TEXT("Flat"), TEXT("a"));
+    TestTrue(TEXT("Flatmates share the view"), Home.Visible(TEXT("b")));
+    TestFalse(TEXT("Another unit stays hidden"), Home.Visible(TEXT("c")));
+    TestFalse(TEXT("Lobby is separate"), Home.Visible(TEXT("guest")));
+    Home.SelectUnit(TEXT("Flat"), TEXT("c"), true);
+    TestFalse(TEXT("Fixed camera stays in the empty unit"), Home.Visible(TEXT("c")));
+    Home.SelectUnit(TEXT("Flat"), TEXT("c"));
+    TestFalse(TEXT("Switch household without leaving building"), Home.Visible(TEXT("a")));
+    Home.SelectUnit(TEXT("Flat"), TEXT("guest"));
+    TestTrue(TEXT("Legacy snapshots use the lobby"), Home.Visible(TEXT("legacy")));
     const FVector Eye(-400,-10,300), Face(0,0,140);
     const FBox Cabinet=FBox::BuildAABB(FVector(-200,-5,220),FVector(20,20,40));
     TestTrue(TEXT("Foreground hides the face"),FTownRoom::BlocksFace(Cabinet,Eye,Face,false));

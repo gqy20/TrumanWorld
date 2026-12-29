@@ -383,7 +383,7 @@ void UResidentMotion::UseFacility(int32 Code, int32 Focus, const FString& Room, 
         UE_LOG(LogTemp,Display,TEXT("TW_FACILITY_REQUEST code=%d slot=%s"),Code,*FacilitySlot);
 }
 
-bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
+bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data, const FString &Unit)
 {
     if (!TownInteractions)
         return true;
@@ -405,6 +405,11 @@ bool ASandboxGameMode::SyncTownInteractions(const TSharedPtr<FJsonObject> &Data)
         if (!Row || Row->GetStringField(TEXT("kind")) != TEXT("agent") ||
             !Row->TryGetStringField(TEXT("location_id"), Location) || Location != State.Location ||
             Row->GetStringField(TEXT("action")) == TEXT("walk"))
+            continue;
+        FString Residence, Intent;
+        Row->TryGetStringField(TEXT("room_id"), Residence);
+        Row->TryGetStringField(TEXT("intent"), Intent);
+        if (Residence != Unit || Intent == TEXT("move"))
             continue;
         auto &Request = Requests.AddDefaulted_GetRef();
         Request.Row = Row;

@@ -77,6 +77,8 @@ def live_actions(scene, data, characters, events):
             row["clip"] = clips["idle"]
             continue
         if row["paused"]:
+            # Pausing on the pavement does not place a speaker in the destination room.
+            row["location_id"] = agents[key].get("current_location_id") or ""
             continue
         if activity.get("status") in ("performing", "waiting_for_resource"):
             waiting = activity["status"] == "waiting_for_resource"
@@ -153,6 +155,7 @@ def live_actions(scene, data, characters, events):
             key
             for key in conversation["participant_ids"]
             if key in rows and rows[key]["action"] != "walk"
+            and agents[key].get("room_id") == agents.get(speaker, {}).get("room_id")
         ]
         if speaker not in present or len(present) < 2:
             continue

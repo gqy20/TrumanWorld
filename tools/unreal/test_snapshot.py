@@ -19,6 +19,28 @@ class SnapshotTest(unittest.TestCase):
     def plan(self):
         return project(self.source, self.map, {v: v for v in VISUALS.values()}, self.characters)
 
+    def test_room_scoped_to_current_residence(self):
+        home = next(p["id"] for p in self.source["locations"] if p["location_type"] == "home")
+        agent = self.source["agents"][0]
+        agent.update(current_location_id=home, movement=None)
+        def unit():
+            return next(r["room_id"] for r in self.plan()["items"] if r["id"] == agent["id"])
+
+        self.assertEqual(unit(), "")
+        agent["room_id"] = f"{home}/101"
+        self.assertEqual(unit(), "101")
+        for bad in ("other/101", 101, home + "/../101", home + "/" + "1" * 25):
+            agent["room_id"] = bad
+            with self.assertRaisesRegex(ValueError, "无效住宅单元"):
+                self.plan()
+        public = next(p["id"] for p in self.source["locations"] if p["location_type"] != "home")
+        agent.update(current_location_id=public, room_id=f"{public}/101")
+        with self.assertRaisesRegex(ValueError, "无效住宅单元"):
+            self.plan()
+        agent.update(current_location_id=home, room_id=f"{home}/101", movement={"state": "in_transit"})
+        with self.assertRaisesRegex(ValueError, "无效住宅单元"):
+            self.plan()
+
     def test_ordinary_resident_reuses_a_mesh_without_reusing_identity(self):
         original=self.source["agents"][0]
         extra=dict(original,id="run-resident-01",config_id="resident-01",name="David")

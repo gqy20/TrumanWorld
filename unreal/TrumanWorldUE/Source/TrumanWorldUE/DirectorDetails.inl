@@ -29,8 +29,12 @@ if (Panel == EAction::Resident || Panel == EAction::Room)
                Resident && !Resident->Occupation.IsEmpty() ? Resident->Occupation : TEXT("职业未知"));
         Text(L + 20, Top + 86, 76, 40, TEXT("所在地点"), Teal);
         if (Destination != INDEX_NONE)
-            Button(L + 108, Top + 90, 178, 32, PlaceName(Destination) + TEXT("   ›"),
-                   EAction::Room, false, Destination);
+        {
+            FString Address = PlaceName(Destination);
+            if (Resident && !Resident->RoomId.IsEmpty())
+                Address += TEXT(" · ") + Resident->RoomId + TEXT("室");
+            Button(L + 108, Top + 90, 178, 32, Address + TEXT("   ›"), EAction::Room, false, Destination);
+        }
         else
             Text(L + 110, Top + 86, 176, 40, Place && !Place->Name.IsEmpty() ? Place->Name : TEXT("未知"), Ink);
         Box(L + 16, Top + 133, 272, 44, FLinearColor(1, .81f, .38f));

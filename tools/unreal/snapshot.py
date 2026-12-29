@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections import Counter
 from functools import cache
 from pathlib import Path
@@ -601,6 +602,20 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
         if type(facing) not in (int, float) or not math.isfinite(facing) or abs(facing) > 1000:
             raise ValueError(f"{key}: 无效朝向")
         current = a.get("current_location_id")
+        room = a.get("room_id")
+        unit = ""
+        if room is not None:
+            prefix = f"{current}/"
+            if (
+                not isinstance(room, str)
+                or not room.startswith(prefix)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", room[len(prefix):])
+                or not isinstance(current, str)
+                or locations.get(current, {}).get("location_type") != "home"
+                or move
+            ):
+                raise ValueError(f"{key}: 无效住宅单元")
+            unit = room[len(prefix):]
         items.append(
             dict(
                 id=key,
@@ -610,6 +625,7 @@ def project(snapshot, world, models, characters, cafe_models=None, *, allow_empt
                 current_location_id=(
                     current if isinstance(current, str) and current in locations else ""
                 ),
+                room_id=unit,
                 asset=config,
                 mesh=info["mesh"],
                 position=pos,

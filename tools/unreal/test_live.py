@@ -47,6 +47,19 @@ class LiveFixture(unittest.TestCase):
 
 
 class LiveTest(LiveFixture):
+    def test_stale_conversation_does_not_aim_through_an_apartment_wall(self):
+        a, b, c = self.data["agents"][:3]
+        home = next(loc["id"] for loc in self.data["locations"] if loc["location_type"] == "home")
+        for agent, room in ((a, "101"), (b, "101"), (c, "201")):
+            agent.update(current_location_id=home, room_id=f"{home}/{room}", movement=None, activity=None)
+        self.data["conversations"] = [
+            dict(active_speaker_id=a["id"], participant_ids=[a["id"], c["id"], b["id"]])
+        ]
+        cast = {r["id"]: r for r in self.poll()["items"]}
+        self.assertEqual(cast[a["id"]]["face_peer"], b["id"])
+        self.assertNotIn("face_peer", cast[c["id"]])
+        self.assertEqual(cast[c["id"]]["room_id"], "201")
+
     def test_society_changes_publish_even_while_paused_and_clear_on_legacy_frame(self):
         person = dict(id=self.data["agents"][0]["id"], cash=450, thoughts="secret")
         self.data.update(run_status="paused", town_society=dict(residents=[person]))

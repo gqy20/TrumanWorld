@@ -436,6 +436,7 @@ void ASandboxGameMode::UpdatePublicDetails(const TSharedPtr<FJsonObject> &Scene)
             Person.Name = Label(Row, TEXT("name"));
             Person.Occupation = Label(Row, TEXT("occupation"));
             Person.LocationId = Label(Row, TEXT("current_location_id"), 320);
+            Person.RoomId = Label(Row, TEXT("room_id"), 24);
             Person.Action = Label(Row, TEXT("action"));
             Person.ActivityLabel = Label(Row, TEXT("activity_label"), 48);
             Person.Reaction = Label(Row, TEXT("reaction"), 16);
@@ -2145,7 +2146,7 @@ void ASandboxGameMode::StepLive()
                    LiveTick, *Pair.Key, Drift);
         TArray<FResidentPeer, TInlineAllocator<8>> Peers;
         float Turn = 0.f;
-        if (!Motion->FacePeer.IsEmpty())
+        if (!Motion->FacePeer.IsEmpty() && ShareTownSpace(Pair.Key, Motion->FacePeer))
             if (auto *Partner = WorldAgents.FindRef(Motion->FacePeer).Get())
             {
                 const FVector ToPartner = Partner->GetActorLocation() - Motion->Expected;
@@ -2166,7 +2167,7 @@ void ASandboxGameMode::StepLive()
                 continue;
             const FVector Position = Neighbor->GetActorLocation();
             const FVector Relative = Position - Motion->Expected;
-            if (Relative.SizeSquared2D() > 140 * 140)
+            if (Relative.SizeSquared2D() > 140 * 140 || !ShareTownSpace(Pair.Key, Other.Key))
                 continue;
             auto *Peer = CastChecked<UResidentMotion>(Neighbor->GetSkeletalMeshComponent()->GetAnimInstance());
             FVector Direction = FVector::ZeroVector;
