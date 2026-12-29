@@ -18,7 +18,10 @@ def trial_dir(root, name):
     return root / "build" / "town-ai" / name
 
 
-def summarize(folder):
+def summarize(folder, action_changes=None):
+    pending = dict(action_changes or {})
+    outcomes = dict(observed=0, listening=0, encounter=0, other=0)
+    previous_tick = None
     frames = sorted(folder.glob("[0-9]*.json"))
     first = json.loads(frames[0].read_bytes())
     opening = {s["id"]: s["balance"] for s in first["town_society"]["businesses"]}
@@ -35,6 +38,25 @@ def summarize(folder):
     repeat_opportunities = repeat_starts = 0
     for path in frames:
         frame = json.loads(path.read_bytes())
+        # The next public frame may be many clock steps later after sleep.
+        if previous_tick is not None and previous_tick in pending:
+            actors = {a["config_id"]: a["id"] for a in frame["agents"]}
+            for role, action in pending.pop(previous_tick):
+                actor = actors[role]
+                kinds = {
+                    e["event_type"]
+                    for e in frame["recent_events"]
+                    if e["tick_no"] == frame["tick"] and e["actor_agent_id"] == actor
+                }
+                if ("speech" if action == "talk" else action) in kinds:
+                    outcomes["observed"] += 1
+                elif "listen" in kinds:
+                    outcomes["listening"] += 1
+                elif "encounter_resolved" in kinds:
+                    outcomes["encounter"] += 1
+                else:
+                    outcomes["other"] += 1
+        previous_tick = frame["tick"]
         shops = frame["town_society"]["businesses"]
         for shop in shops:
             balance = opening[shop["id"]] + shop["sales"] - shop["costs"] - shop["wages"]
@@ -83,7 +105,10 @@ def summarize(folder):
             work = 0
             lines.clear()
             speakers.clear()
+    if pending:
+        raise ValueError("Missing public frames for changed actions")
     return dict(
+        action_outcomes=outcomes,
         start=first["world_time"],
         end=frame["world_time"],
         tick=frame["tick"],
@@ -141,7 +166,7 @@ async def run(output, mode, steps, seed, budget_usd):
         memories=memories,
         elapsed_s=round(perf_counter() - started, 2),
         usage={"requests": 0} if mode == "offline" else brain.usage,
-        **summarize(folder),
+        **summarize(folder, None if mode == "offline" else brain.action_changes),
     )
     (folder.with_suffix(".json")).write_text(json.dumps(result, indent=2), encoding="utf8")
     print(json.dumps(result))

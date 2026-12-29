@@ -125,6 +125,7 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             assert len(sent) == 4 and report(ledger)["accepted"] == 2
             assert '"库存": 7' in sent[-1]["messages"][0]["content"]
             assert report(ledger)["overrides"] == {"work->rest": 1}
+            assert brain.action_changes == {6: [("alice", "rest")]}
             assert "咖啡" not in ledger.read_text(encoding="utf8")
         finally:
             town_ai.reset(token)
@@ -307,6 +308,40 @@ def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
     save(288)
     with pytest.raises(ValueError, match="balance mismatch at tick 288"):
         summarize(tmp_path)
+
+
+def test_trial_matches_only_the_next_public_action_by_the_same_resident(tmp_path):
+    agents = [dict(config_id=key, id=f"run-{key}") for key in ("alice", "bob")]
+    changes = {202: [("alice", "talk"), ("bob", "rest")], 203: [("alice", "rest"), ("bob", "rest")]}
+    recent = []
+    for t, events in [
+        (202, [("alice", "rest")]),
+        (203, [("alice", "speech"), ("bob", "listen")]),
+        (288, [("alice", "encounter_resolved"), ("bob", "rest")]),
+    ]:
+        for role, kind in events:
+            recent.append(
+                dict(
+                    id=len(recent),
+                    tick_no=t,
+                    actor_agent_id=f"run-{role}",
+                    event_type=kind,
+                    payload={"message": "private", "conversation_id": "c"},
+                )
+            )
+        frame = dict(
+            tick=t,
+            world_time=str(t),
+            agents=agents,
+            recent_events=recent,
+            town_society=dict(businesses=[], residents=[]),
+        )
+        (tmp_path / f"{t:04}.json").write_text(json.dumps(frame))
+    summary = summarize(tmp_path, changes)
+    assert summary["action_outcomes"] == dict(observed=2, listening=1, encounter=1, other=0)
+    assert "private" not in str(summary) and "alice" not in str(summary)
+    with pytest.raises(ValueError, match="Missing public frames"):
+        summarize(tmp_path, {288: [("bob", "talk")]})
 
 
 def test_no_trial_traversal_or_other_provider(tmp_path):

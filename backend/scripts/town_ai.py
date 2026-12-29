@@ -87,6 +87,7 @@ class TownAI:
         self.calls = calls
         self.usage = {}
         self.last_decision = {}
+        self.action_changes = {}
         self.last_dialogue = None
 
     def backend(self):
@@ -249,6 +250,10 @@ class TownBackend(HeuristicAgentBackend):
             tick, "reactor", invocation.agent_id, prompt, parse
         )
         if decision is not None and decision != base:
+            if decision.action_type != base.action_type:
+                self.brain.action_changes.setdefault(tick, []).append(
+                    (invocation.agent_id, decision.action_type)
+                )
             self.brain.calls.record(
                 tick=tick, topic="override", before=base.action_type, after=decision.action_type
             )
