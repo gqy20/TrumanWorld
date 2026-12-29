@@ -218,10 +218,10 @@ class TownBackend(HeuristicAgentBackend):
             "时段": world.get("time_period"),
             "小时": world.get("hour"),
             "日程": world.get("daily_schedule"),
-            "咖啡价格分": offer.get("price"),
-            "库存": offer.get("stock"),
             "有人在身边": bool(peer),
         }
+        if offer.get("location_id") and offer["location_id"] == world.get("current_location_id"):
+            facts.update({"咖啡价格分": offer.get("price"), "库存": offer.get("stock")})
         prompt = (
             f"你是小镇居民 {invocation.agent_id}。{json.dumps(facts, ensure_ascii=False)}。"
             f"根据计划和需要选择 {choices}，优先保持日常安排。只返回 JSON 对象，键 action 是选项英文键，"

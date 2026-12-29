@@ -104,8 +104,13 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             ] == "social_pause"
             assert not sent
             monkeypatch.setattr(engine._provider, "decide", base)
+            action.context["world"].update(
+                current_location_id="home",
+                cafe_offer={"location_id": "cafe", "stock": 7, "price": 350},
+            )
             assert (await engine.decide_action(action, ctx)).action_type == "rest"
             assert "secret" not in str(sent)
+            assert "库存" not in str(sent[0]) and "咖啡价格分" not in str(sent[0])
             action.context["world"]["encounter_opportunity"] = True
             ctx.tick_no = 7
             assert (await engine.decide_action(action, ctx)).action_type == "work"
@@ -114,9 +119,11 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             assert "answer" not in await investigation.dialogue_action("喝什么呢")
             assert "answer" not in await investigation.dialogue_action("为什么停电")
             brain.mode = "full"
+            action.context["world"]["current_location_id"] = "cafe"
             ctx.tick_no = 7
             assert (await engine.decide_action(action, ctx)).action_type == "work"
             assert len(sent) == 4 and report(ledger)["accepted"] == 2
+            assert '"库存": 7' in sent[-1]["messages"][0]["content"]
             assert "咖啡" not in ledger.read_text(encoding="utf8")
         finally:
             town_ai.reset(token)
