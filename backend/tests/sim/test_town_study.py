@@ -119,6 +119,21 @@ def test_outing_requires_a_reply_and_both_partners_present_during_the_due_window
     assert outing_counts(rows, start, end) == dict(confirmed=1, due=1, met=1)
 
 
+def test_recover_public_frames_without_inventing_missing_decisions(tmp_path, monkeypatch):
+    from scripts import town_study
+
+    trial = tmp_path / "after-37"
+    folder = trial / "isolated" / "hybrid-1440-seed37"
+    folder.mkdir(parents=True)
+    (folder / "1440.json").touch()
+    monkeypatch.setattr(town_study, "summarize", lambda _: {"tick": 1440})
+    monkeypatch.setattr(town_study, "public_counts", lambda *_: {"frames": 1021, "speech": 222})
+    row = trial_metrics(trial, {"calls": 90}, {})
+    assert row["sample"] == "frames_only" and not row["included"]
+    assert row["speech"] == 222 and row["calls"] == 90
+    assert "plans" not in row and "action_changed" not in row
+
+
 def test_unfinished_and_contaminated_trials_are_not_used_as_controls(tmp_path):
     trial = tmp_path / "blind-211"
     folder = trial / "isolated"

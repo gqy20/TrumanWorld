@@ -19,7 +19,7 @@ from app.sim.shared_topics import QUESTIONS
 from app.sim.social import CONFIRM, REUNION, TOMORROW
 from app.sim.town_deliberation import SITES
 from scripts.town_api import MODEL
-from scripts.town_trial import trial_dir
+from scripts.town_trial import summarize, trial_dir
 
 SEEDS = (11, 23, 37, 53, 67, 83, 97, 109, 127, 149, 173, 197)
 FULL = (11, 67, 127, 197)
@@ -665,6 +665,12 @@ def trial_metrics(path, model_usage, homes, approvals=None, writer=None):
     )
     summaries = list((path / "isolated").glob("*.json"))
     if not summaries:
+        # Old runs could fail in summarization after closing the ledger. Recover only public facts.
+        folder = path / "isolated" / f"{expected}-1440-seed{row['seed']}"
+        if expected and (folder / "1440.json").is_file():
+            public = summarize(folder)
+            require(public["tick"] == 1440, f"Invalid final tick in {path.name}")
+            row.update(ticks=1440, sample="frames_only", **public_counts(folder, public, homes))
         return row
     require(len(summaries) == 1, f"Multiple results in {path.name}")
     result = json.loads(summaries[0].read_bytes())
@@ -799,7 +805,11 @@ def audit(root):
         sheet = csv.DictWriter(stream, fieldnames=list(fields))
         sheet.writeheader()
         for row in tables:
-            default = 0 if row.get("frames") and row["arm"] != "before" else ""
+            default = (
+                0
+                if row.get("summary_sha256") and row.get("frames") and row["arm"] != "before"
+                else ""
+            )
             sheet.writerow({k: row.get(k, default) for k in fields})
     summary = dict(
         model=MODEL,
