@@ -744,7 +744,7 @@ async def test_study_pauses_and_probes_once_with_a_new_decision(tmp_path, monkey
             answers = await asyncio.gather(
                 *(calls.complete(i, "reactor", "a", str(i), str) for i in range(3, 6))
             )
-            assert pauses == [15]
+            assert pauses == [240]
             assert answers == (["ok"] * 3 if recover else [None] * 3)
             assert sent == list(map(str, range(6 if recover else 4)))
             assert report(ledger)["skipped"] == ({} if recover else {"circuit_open": 2})

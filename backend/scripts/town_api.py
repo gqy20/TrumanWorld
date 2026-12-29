@@ -101,7 +101,7 @@ class Decisions:
             async with self.recovery:
                 if self.failures >= 3 and not self.stopped:
                     self.record(tick=tick, topic=topic, status="cooldown")
-                    await sleep(15)
+                    await sleep(240)
                     if self.failures >= 3 and not self.stopped:
                         answer = await self._send(tick, topic, role, question, parse)
                         if self.failures >= 3:
