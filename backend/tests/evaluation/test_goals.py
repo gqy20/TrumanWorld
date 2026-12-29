@@ -43,6 +43,26 @@ def decide(world, peer="neighbor"):
     )
 
 
+def test_return_home_before_sleep_instead_of_starting_another_chat():
+    late = evening(hour=22, current_goal="rest")
+    for world in [late, evening(current_goal="go_home")]:
+        decision = decide(world)
+        assert decision.action_type == "move" and decision.target_location_id == "home"
+    assert decide(evening(hour=21, current_goal="rest")).target_location_id != "home"
+    assert decide(dict(late, cafe_offer={"location_id": "cafe"})).target_location_id != "home"
+    assert decide(dict(late, unavailable_location_ids=["home"])).target_location_id != "home"
+    assert decide(dict(late, location_hint="office"), peer=None).target_location_id == "office"
+    active = dict(
+        late,
+        conversation_state={
+            "participant_ids": ["alice", "neighbor"],
+            "last_message_summary": TOMORROW,
+            "active_speaker_id": "neighbor",
+        },
+    )
+    assert decide(active).action_type == "talk"
+
+
 @pytest.mark.parametrize("minutes", [5, 60])
 def test_same_peer_invitation_decays_by_world_time(minutes):
     week = []

@@ -179,8 +179,12 @@ async def test_midnight_work_account(db_session, client, residents, trust, expec
     relation.trust = trust
     await db_session.commit()
     await service.run_tick(RUN, intents=[ActionIntent(agent_id=speaker, action_type="work")])
-    await service.run_tick(RUN)
-    await service.run_tick(RUN, intents=[])
+    evening = await service.run_tick(RUN)
+    # Other residents may still be walking home at the start of the sleep window.
+    wake = await service.run_tick(RUN, intents=[])
+    if wake.world_time[:10] == evening.world_time[:10]:
+        wake = await service.run_tick(RUN, intents=[])
+    assert wake.world_time.startswith("2026-03-03T06:00:")
     db_session.expire_all()
     agents = list(await db_session.scalars(select(Agent)))
     cache = await build_agent_memory_cache(session=db_session, run_id=RUN, agents=agents)

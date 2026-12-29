@@ -151,12 +151,13 @@ def build_bundle_world_decision(
     location_hint = _get_guidance_value(world, "location_hint")
 
     blocked = world.get("unavailable_location_ids", [])
+    can_go_home = (
+        home_location_id
+        and home_location_id != current_location_id
+        and home_location_id not in blocked
+    )
     if current_location_id and current_location_id in blocked:
-        if (
-            home_location_id
-            and home_location_id != current_location_id
-            and home_location_id not in blocked
-        ):
+        if can_go_home:
             return RuntimeDecision(action_type="move", target_location_id=home_location_id)
         return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
     notice = scene_goal in ("shutdown", "power_outage")
@@ -193,6 +194,14 @@ def build_bundle_world_decision(
         trace("nearby" if nearby_agent_id else "alone")
     if autonomous and (choice := replan(world, nearby_agent_id)):
         return choice
+    if autonomous and can_go_home and not conversation:
+        # A cafe may stay open beyond the town's usual social hours.
+        goal = world.get("current_goal")
+        open_cafe = (world.get("cafe_offer") or {}).get("location_id")
+        if goal == "go_home" or (
+            goal == "rest" and world.get("hour", 0) >= 22 and current_location_id != open_cafe
+        ):
+            return RuntimeDecision(action_type="move", target_location_id=home_location_id)
     if autonomous and nearby_agent_id:
         if conversation.get("last_message_summary") in (DECLINE, GOODBYE):
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
@@ -308,11 +317,7 @@ def build_bundle_world_decision(
             target_location_id=location_hint,
         )
 
-    if (
-        home_location_id
-        and home_location_id != current_location_id
-        and home_location_id not in blocked
-    ):
+    if can_go_home:
         return RuntimeDecision(
             action_type="move",
             target_location_id=home_location_id,
