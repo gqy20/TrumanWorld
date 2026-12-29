@@ -43,6 +43,12 @@ make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
 - 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。`town-trial` 可用 `AI_BUDGET_USD=3` 将本次运行适用的累计预留上限调低（1–5 的整数，含同一账本已有预留）。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
 - `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 只计计划写入后本人在对应时段的公开休息、发言或散步赴约记录，每人每天至多计一次。散步仅认带约定编号的重逢，通勤不计。匹配不能证明因果或全程完成。
 
+### 多种子共用预算
+
+`make town-trial AI_STUDY=paired AI_TRIAL=before-11 AI_SEED=11 AI_STEPS=1440 AI_BUDGET_USD=10` 默认离线。增加 `AI_MODE=hybrid` 才会付费。每组每个种子使用独立的 `AI_TRIAL`，全组固定同一个 `AI_STUDY`。结果在 `build/town-ai/studies/<研究名>/<实验名>/`。
+
+只有指定研究名的定步实验共用 `budget.sqlite`，首次付费运行固定上限（1–10 美元的整数）。每次发送前按输入字节、额外余量和最大输出预留。收到可校验的用量后，按[高峰标价](https://commandcode.ai/models/deepseek-v4-1-flash)计入 `budget.used`，单位为十亿分之一美元。无用量、进程中断均保留整笔预留。禁止删除、替换或并发复制活动账本。`reserved_usd` 为逐次预留总额，可能超过上限。`estimated_usd` 按请求开始时段的标价估算，未扣会员折扣。实际费用以平台为准。
+
 ## 人物生成前置条件
 
 安装 uv、同步 backend 项目环境及 Blender 5.2。CLI 优先使用 `BLENDER` 指定的完整 exe 路径，其次查找 `.tools/blender/blender.exe` 和用户目录 `.local/bin/blender-5.2*/blender.exe`。`characters` 只写入 Saved/Automation/characters 和生成资产目录，不改动旧 Godot 模型或 LFS 指针。首次创建沙盒先执行 check。

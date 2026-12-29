@@ -67,6 +67,10 @@ class MakeTests(unittest.TestCase):
         self.assertEqual(next_day.returncode, 0, next_day.stderr)
         self.assertIn('--steps "312" --seed "73" --budget-usd "3"', next_day.stdout)
         self.assertEqual(plan.stdout.count('--ai-mode "offline"'), 2)
+        self.assertIn('--study ""', plan.stdout)
+        pooled = self.run_make("-n", "town-trial", "AI_STUDY=paired", "AI_BUDGET_USD=10")
+        self.assertEqual(pooled.returncode, 0, pooled.stderr)
+        self.assertIn('--budget-usd "10" --study "paired"', pooled.stdout)
 
     def test_guarded_clean(self):
         # Dry runs still expand Make's required argument checks.
