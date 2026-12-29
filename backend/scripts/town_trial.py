@@ -84,7 +84,7 @@ def summarize(folder):
     )
 
 
-async def run(output, mode, steps, seed):
+async def run(output, mode, steps, seed, budget_usd):
     offline_settings()
     os.environ.update(
         TRUMANWORLD_WORLD_SEED=str(seed),
@@ -108,7 +108,7 @@ async def run(output, mode, steps, seed):
     else:
         from scripts.town_ai import session
 
-        async with session(mode, output) as brain:
+        async with session(mode, output, limit=budget_usd * 1_000_000_000) as brain:
             memories = await capture(folder, steps, 5, ask=brain.calls, **options)
     result = dict(
         mode=mode,
@@ -127,6 +127,7 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=("offline", "hybrid", "full"), default="offline")
     parser.add_argument("--trial", required=True)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--budget-usd", type=int, choices=range(1, 6), default=5)
     parser.add_argument("--steps", type=int, choices=(1, 24, 288, 312, 1440), default=24)
     args = parser.parse_args()
     asyncio.run(
@@ -135,5 +136,6 @@ if __name__ == "__main__":
             args.mode,
             args.steps,
             args.seed,
+            args.budget_usd,
         )
     )

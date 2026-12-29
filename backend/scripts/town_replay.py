@@ -167,7 +167,7 @@ async def daily_counts(db, key):
     from sqlalchemy import func, select
 
     from app.sim.day_boundary import MEMORY_TYPE_DAILY_PLAN, MEMORY_TYPE_DAILY_REFLECTION
-    from app.store.models import Agent, Memory
+    from app.store.models import Agent, Event, Memory
 
     day = Memory.metadata_json["day"].as_string()
     tier = func.coalesce(Agent.profile["tier"].as_string(), "core")
@@ -182,10 +182,91 @@ async def daily_counts(db, key):
         .group_by(day, tier, Memory.memory_type)
         .order_by(day, tier, Memory.memory_type)
     )
-    return [
+    counts = [
         dict(day=date, tier=kind, type=task, records=count, residents=distinct)
         for date, kind, task, count, distinct in rows
     ]
+    if not any(row["type"] == MEMORY_TYPE_DAILY_REFLECTION for row in counts):
+        return counts
+
+    from app.sim.social import REUNION
+
+    # Match committed days locally. Never export individual preferences or memory text.
+    memories = await db.execute(
+        select(
+            day,
+            Memory.agent_id,
+            Memory.memory_type,
+            Memory.metadata_json["plan"],
+            Memory.metadata_json["tomorrow_intention"].as_string(),
+        )
+        .join(Agent, Agent.id == Memory.agent_id)
+        .where(
+            Memory.run_id == key,
+            Agent.run_id == key,
+            tier == "core",
+            Memory.memory_type.in_((MEMORY_TYPE_DAILY_PLAN, MEMORY_TYPE_DAILY_REFLECTION)),
+        )
+    )
+    walks = Event.payload["outing_id"].as_string().is_not(None) & (
+        Event.payload["message"].as_string() == REUNION
+    )
+    actions = await db.execute(
+        select(
+            Event.world_time, Event.actor_agent_id, Event.target_agent_id, Event.event_type, walks
+        ).where(
+            Event.run_id == key,
+            Event.visibility == "public",
+            Event.world_time.is_not(None),
+            Event.event_type.in_(("rest", "speech")),
+        )
+    )
+    evidence = focus_evidence(memories, actions)
+    for row in counts:
+        if (
+            row["tier"] == "core"
+            and row["type"] == MEMORY_TYPE_DAILY_PLAN
+            and row["day"] in evidence
+        ):
+            row["focus"] = evidence[row["day"]]
+    return counts
+
+
+def focus_evidence(memories, actions):
+    """Count one public match per resident and day, not proof of motivation or completion."""
+    from datetime import date, timedelta
+
+    from app.sim.day_boundary import MEMORY_TYPE_DAILY_PLAN, MEMORY_TYPE_DAILY_REFLECTION
+    from app.sim.persistence import _TIME_PERIOD_TO_PLAN_KEY
+    from app.sim.world import WorldState
+    from scripts.town_ai import FOCUS
+
+    memories = list(memories)
+    preferred = {
+        ((date.fromisoformat(day) + timedelta(days=1)).isoformat(), actor): FOCUS[choice]
+        for day, actor, kind, _, choice in memories
+        if day and kind == MEMORY_TYPE_DAILY_REFLECTION and choice in FOCUS
+    }
+    observed = set()
+    for when, actor, peer, kind, reunion in actions:
+        period = _TIME_PERIOD_TO_PLAN_KEY.get(WorldState(when)._time_period())
+        day = when.date().isoformat()
+        observed.add((day, actor, period, "rest" if kind == "rest" else "socialize"))
+        if reunion:
+            for person in (actor, peer):
+                observed.add((day, person, period, "wander"))
+
+    result = {}
+    for day, actor, kind, plan, _ in memories:
+        goal = preferred.get((day, actor))
+        if not goal or kind != MEMORY_TYPE_DAILY_PLAN:
+            continue
+        slots = [slot for slot, value in (plan or {}).items() if value == goal]
+        count = result.setdefault(day, {}).setdefault(goal, dict(plans=0, scheduled=0, observed=0))
+        count["plans"] += 1
+        count["scheduled"] += bool(slots)
+        count["observed"] += any((day, actor, slot, goal) in observed for slot in slots)
+    return result
 
 
 async def replay_choices(args):

@@ -39,6 +39,12 @@ async def test_parallel_ceiling_failure_and_no_prompt_in_ledger(tmp_path):
         assert report(ledger)["skipped"] == {"budget": 4}
         assert "hidden-secret" not in ledger.read_text()
         assert "test-key" not in ledger.read_text()
+        bounded = Decisions(ledger, client, config=CONFIG, limit=2_500_000)
+        assert await bounded.complete(6, "reactor", "a", "", str) is None
+        assert len(sent) == 1
+        for invalid in (0, -1, LIMIT + 1):
+            with pytest.raises(ValueError):
+                Decisions(ledger, client, config=CONFIG, limit=invalid)
 
 
 @pytest.mark.asyncio
@@ -187,6 +193,44 @@ async def test_only_validated_focus_reaches_tomorrows_plan():
     invocation.context["yesterday_focus"] = "私人"
     await engine.plan_day(invocation)
     assert records == [dict(topic="prior_focus", tick=288, scheduled=True)]
+
+
+def test_focus_matches_only_the_next_day_same_person_and_slot():
+    from datetime import datetime
+
+    from scripts.town_replay import focus_evidence
+
+    eve, today = "2026-03-02", "2026-03-03"
+    records = []
+    for person, wish, action in (
+        ("a", "休息", "rest"),
+        ("b", "社交", "socialize"),
+        ("c", "散步", "wander"),
+        ("d", "散步", "wander"),
+        ("e", "社交", "rest"),
+    ):
+        records.extend(
+            [
+                (eve, person, "daily_reflection", None, wish),
+                (today, person, "daily_plan", {"morning": action}, None),
+            ]
+        )
+    morning = datetime(2026, 3, 3, 7)
+    events = [
+        (morning, "a", None, "rest", False),
+        (morning, "a", None, "rest", False),
+        (morning.replace(day=2), "b", None, "speech", False),
+        (morning.replace(hour=12), "b", None, "speech", False),
+        (morning, "x", "c", "speech", True),
+        (morning, "d", "a", "speech", False),
+    ]
+    assert focus_evidence(records, events) == {
+        today: {
+            "rest": dict(plans=1, scheduled=1, observed=1),
+            "socialize": dict(plans=2, scheduled=1, observed=0),
+            "wander": dict(plans=2, scheduled=2, observed=1),
+        }
+    }
 
 
 def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):

@@ -12,7 +12,10 @@ MAX_OUTPUT = 768
 
 
 class Decisions:
-    def __init__(self, ledger, client, *, config=None):
+    def __init__(self, ledger, client, *, config=None, limit=LIMIT):
+        if type(limit) is not int or not 0 < limit <= LIMIT:
+            raise ValueError("Trial budget must be positive and cannot exceed the shared ceiling")
+        self.limit = limit
         config = os.environ if config is None else config
         if (
             config.get("TRUMANWORLD_LLM_MODEL") != MODEL
@@ -60,7 +63,7 @@ class Decisions:
         ).encode()
         # https://commandcode.ai/models/deepseek-v4-1-flash, peak $0.30/$1.20 per million.
         reserve = (len(body) + 4096) * 300 + MAX_OUTPUT * 1200
-        if self.reserved + reserve > LIMIT:
+        if self.reserved + reserve > self.limit:
             self.record(tick=tick, topic=topic, status="budget")
             return None
         self.record(tick=tick, topic=topic, reserved=reserve, model=MODEL)
