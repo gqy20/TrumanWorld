@@ -211,18 +211,19 @@ def test_focus_matches_only_the_next_day_same_person_and_slot():
     ):
         records.extend(
             [
-                (eve, person, "daily_reflection", None, wish),
-                (today, person, "daily_plan", {"morning": action}, None),
+                (eve, person, "daily_reflection", None, wish, 192),
+                (today, person, "daily_plan", {"morning": action}, None, 288),
             ]
         )
     morning = datetime(2026, 3, 3, 7)
     events = [
-        (morning, "a", None, "rest", False),
-        (morning, "a", None, "rest", False),
-        (morning.replace(day=2), "b", None, "speech", False),
-        (morning.replace(hour=12), "b", None, "speech", False),
-        (morning, "x", "c", "speech", True),
-        (morning, "d", "a", "speech", False),
+        (morning, "a", None, "rest", False, 300),
+        (morning.replace(hour=6), "a", None, "rest", False, 288),
+        (morning.replace(hour=6), "b", None, "speech", False, 288),
+        (morning.replace(day=2), "b", None, "speech", False, 12),
+        (morning.replace(hour=12), "b", None, "speech", False, 360),
+        (morning, "x", "c", "speech", True, 300),
+        (morning, "d", "a", "speech", False, 300),
     ]
     assert focus_evidence(records, events) == {
         today: {

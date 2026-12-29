@@ -430,6 +430,15 @@ class TickOrchestrator:
         relationship_context: dict[str, dict[str, object]] | None = None,
         director_directives: list[dict] | None = None,
     ) -> ActionIntent:
+        director_guidance = get_scenario_guidance(profile)
+        # A decision just before a sleep jump would first be published at wake-up.
+        if (
+            world.sleep_jump_target() is not None
+            and not director_guidance
+            and not director_directives
+            and not (current_goal or "").startswith("move:")
+        ):
+            return ActionIntent(agent_id=agent_id, action_type="rest")
         if profile.get("tier") == "ordinary":
             from app.sim.town_population import routine
 
@@ -444,7 +453,6 @@ class TickOrchestrator:
             if current_location_id is not None
             else None
         )
-        director_guidance = get_scenario_guidance(profile)
 
         world_ctx = build_agent_world_context(
             agent_id=agent_id,

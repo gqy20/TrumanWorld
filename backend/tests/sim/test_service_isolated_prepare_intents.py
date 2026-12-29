@@ -26,6 +26,37 @@ from .test_service_isolated import FixedTalkDecisionProvider, TokenCapturingDeci
 
 
 @pytest.mark.asyncio
+async def test_sleep_jump_skips_autonomous_speech_but_keeps_direction_and_wake_up(tmp_path):
+    write_agent_config(tmp_path, "alice", name="Alice", home="home")
+    provider = FixedTalkDecisionProvider(message="夜深了。", target_agent_id="bob")
+    orchestrator = build_orchestrator(tmp_path, provider=provider, scenario=FakeScenario())
+    world = WorldState(
+        current_time=datetime(2026, 3, 2, 20, 55, tzinfo=timezone.utc),
+        sleep_start_hour=21,
+        sleep_end_hour=8,
+        tick_minutes=5,
+        agents={key: AgentState(id=key, name=key, location_id="home") for key in ("alice", "bob")},
+        locations={"home": LocationState(id="home", name="Home", occupants={"alice", "bob"})},
+    )
+    person = AgentDecisionSnapshot("alice", "rest", "home", "home", {}, [])
+
+    intents, _ = await orchestrator.prepare_intents_from_data(world, [person])
+    assert [intent.action_type for intent in intents] == ["rest"]
+    assert not provider.captured_invocations
+
+    person.profile["director_scene_goal"] = "activity"
+    person.profile["director_message_hint"] = "夜深了。"
+    directed, _ = await orchestrator.prepare_intents_from_data(world, [person])
+    assert directed[0].action_type == "talk"
+
+    person.profile.clear()
+    assert world.advance_tick().current_time.hour == 8
+    awake, _ = await orchestrator.prepare_intents_from_data(world, [person])
+    assert awake[0].action_type == "talk"
+    assert len(provider.captured_invocations) == 2
+
+
+@pytest.mark.asyncio
 async def test_prepare_intents_collects_llm_records_when_on_llm_call_set(db_session):
     run_id = "run-token-track-1"
     run = make_run(run_id, name="token-track", current_tick=3)

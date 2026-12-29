@@ -199,6 +199,7 @@ async def daily_counts(db, key):
             Memory.memory_type,
             Memory.metadata_json["plan"],
             Memory.metadata_json["tomorrow_intention"].as_string(),
+            Memory.tick_no,
         )
         .join(Agent, Agent.id == Memory.agent_id)
         .where(
@@ -213,7 +214,12 @@ async def daily_counts(db, key):
     )
     actions = await db.execute(
         select(
-            Event.world_time, Event.actor_agent_id, Event.target_agent_id, Event.event_type, walks
+            Event.world_time,
+            Event.actor_agent_id,
+            Event.target_agent_id,
+            Event.event_type,
+            walks,
+            Event.tick_no,
         ).where(
             Event.run_id == key,
             Event.visibility == "public",
@@ -244,20 +250,22 @@ def focus_evidence(memories, actions):
     memories = list(memories)
     preferred = {
         ((date.fromisoformat(day) + timedelta(days=1)).isoformat(), actor): FOCUS[choice]
-        for day, actor, kind, _, choice in memories
+        for day, actor, kind, _, choice, _ in memories
         if day and kind == MEMORY_TYPE_DAILY_REFLECTION and choice in FOCUS
     }
-    observed = set()
-    for when, actor, peer, kind, reunion in actions:
+    latest = {}
+    for when, actor, peer, kind, reunion, tick in actions:
         period = _TIME_PERIOD_TO_PLAN_KEY.get(WorldState(when)._time_period())
         day = when.date().isoformat()
-        observed.add((day, actor, period, "rest" if kind == "rest" else "socialize"))
+        matches = [(actor, "rest" if kind == "rest" else "socialize")]
         if reunion:
-            for person in (actor, peer):
-                observed.add((day, person, period, "wander"))
+            matches.extend([(actor, "wander"), (peer, "wander")])
+        for person, action in matches:
+            key = (day, person, period, action)
+            latest[key] = max(tick, latest.get(key, -1))
 
     result = {}
-    for day, actor, kind, plan, _ in memories:
+    for day, actor, kind, plan, _, planned_at in memories:
         goal = preferred.get((day, actor))
         if not goal or kind != MEMORY_TYPE_DAILY_PLAN:
             continue
@@ -265,7 +273,10 @@ def focus_evidence(memories, actions):
         count = result.setdefault(day, {}).setdefault(goal, dict(plans=0, scheduled=0, observed=0))
         count["plans"] += 1
         count["scheduled"] += bool(slots)
-        count["observed"] += any((day, actor, slot, goal) in observed for slot in slots)
+        # The wake-up tick contains overnight results. Planning happens after that snapshot.
+        count["observed"] += any(
+            latest.get((day, actor, slot, goal), -1) > planned_at for slot in slots
+        )
     return result
 
 

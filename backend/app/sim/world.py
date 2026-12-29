@@ -284,19 +284,14 @@ class WorldState:
         }
 
     def advance_tick(self) -> TickAdvance:
-        next_time = self.current_time + timedelta(minutes=self.tick_minutes)
-        has_continuous_interval = any(
-            agent.movement is not None or (agent.activity is not None and agent.activity.is_active)
-            for agent in self.agents.values()
-        )
-        wake_time = None if has_continuous_interval else self._resolve_sleep_jump(next_time)
+        wake_time = self.sleep_jump_target()
         if wake_time is not None:
             advanced_minutes = int((wake_time - self.current_time).total_seconds() // 60)
             tick_delta = advanced_minutes // self.tick_minutes
             self.current_time = wake_time
         else:
             tick_delta = 1
-            self.current_time = next_time
+            self.current_time += timedelta(minutes=self.tick_minutes)
 
         self.current_tick += tick_delta
         completed_movements, activity_transitions = self.complete_due_intervals()
@@ -1164,8 +1159,12 @@ class WorldState:
             return "evening"
         return "night"
 
-    def _resolve_sleep_jump(self, candidate_time: datetime) -> datetime | None:
-        if not self._is_sleep_time(candidate_time):
+    def sleep_jump_target(self) -> datetime | None:
+        candidate_time = self.current_time + timedelta(minutes=self.tick_minutes)
+        if not self._is_sleep_time(candidate_time) or any(
+            agent.movement is not None or (agent.activity is not None and agent.activity.is_active)
+            for agent in self.agents.values()
+        ):
             return None
 
         if candidate_time.hour >= self.sleep_start_hour:
