@@ -1,5 +1,7 @@
 <h1 align="center">Truman World</h1>
 
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a></p>
+
 <p align="center"><strong>你让公寓停了电。走到街上，居民会告诉你什么？</strong></p>
 
 <p align="center">
