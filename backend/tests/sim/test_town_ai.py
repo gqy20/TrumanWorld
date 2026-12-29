@@ -127,6 +127,7 @@ async def test_mixed_routing_and_dialogue(tmp_path, monkeypatch):
             assert len(sent) == 4 and report(ledger)["accepted"] == 2
             assert '"库存": 7' in sent[-1]["messages"][0]["content"]
             assert report(ledger)["overrides"] == {"work->rest": 1}
+            assert report(ledger)["rejected_actions"] == {"unlisted": 1}
             assert brain.action_changes == {6: [Change("alice", "rest", "rest")]}
             assert "咖啡" not in ledger.read_text(encoding="utf8")
         finally:
@@ -319,6 +320,7 @@ def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
 @pytest.mark.asyncio
 async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commitments(monkeypatch):
     prompts = []
+    records = []
     answers = iter(
         [
             {"action": "visit0"},
@@ -338,7 +340,9 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
     async def rest(*args, **kwargs):
         return AgentDecisionResult("rest")
 
-    brain = TownAI("full", SimpleNamespace(complete=complete, record=lambda **row: None))
+    brain = TownAI(
+        "full", SimpleNamespace(complete=complete, record=lambda **row: records.append(row))
+    )
     engine = brain.backend()
     monkeypatch.setattr(engine._provider, "decide", rest)
     world = dict(
@@ -386,6 +390,12 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
     trip = await choose(48)
     assert trip.payload["intent_source"] == "self_walk"
     assert "visit0" not in prompts[-1]
+    assert [r["reason"] for r in records if r["topic"] == "action_rejected"] == [
+        "unlisted",
+        "unsupported_recall",
+        "extra_fields",
+    ]
+    assert "晚饭" not in str(records)
     assert all(
         word not in str(prompts)
         for word in ("秘密", "private-id", "private-home-id", "peer-id", "closed")

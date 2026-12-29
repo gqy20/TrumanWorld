@@ -36,6 +36,9 @@ def report(ledger, offset=0):
         overrides=dict(
             Counter(f"{r['before']}->{r['after']}" for r in rows if r["topic"] == "override")
         ),
+        rejected_actions=dict(
+            Counter(r["reason"] for r in rows if r["topic"] == "action_rejected")
+        ),
         prior_reflections_used=sum(
             r["topic"] == "prior_focus" and r.get("shown", True) for r in rows
         ),
@@ -274,23 +277,33 @@ class TownBackend(HeuristicAgentBackend):
         )
         selection = None
 
+        def reject(reason):
+            self.brain.calls.record(tick=tick, topic="action_rejected", reason=reason)
+
         def parse(answer):
             nonlocal selection
-            obj = json.loads(answer)
-            if not isinstance(obj, dict) or obj.get("action") not in choices:
-                return None
-            code = obj["action"]
+            try:
+                obj = json.loads(answer)
+            except ValueError:
+                return reject("json")
+            code = obj.get("action") if isinstance(obj, dict) else None
+            if not isinstance(code, str) or code not in choices:
+                return reject("unlisted")
             action = results[code]
             if code.startswith("talk"):
                 msg = obj.get("message")
-                if set(obj) != {"action", "message"} or not valid_reply(msg, "<talk>"):
-                    return None
+                if set(obj) != {"action", "message"} or not isinstance(msg, str):
+                    return reject("talk_fields")
+                if not valid_reply(msg, "<talk>"):
+                    return reject(
+                        "latin" if any(c.isascii() and c.isalpha() for c in msg) else "text"
+                    )
                 known = world.get("shared_topics", {}).get(action.target_agent_id, {}).get("topic")
                 if "昨天" in msg and (known not in QUESTIONS or known not in msg):
-                    return None
+                    return reject("unsupported_recall")
                 action.message = msg
             elif set(obj) != {"action"}:
-                return None
+                return reject("extra_fields")
             selection = code
             return action
 
