@@ -271,10 +271,16 @@ class TownBackend(HeuristicAgentBackend):
             facts["正在聊"] = topic
         prompt = (
             f"你是小镇居民 {invocation.agent_id}。{json.dumps(facts, ensure_ascii=False)}。"
-            f"选择一个符合当下目标的具体行动。工作时尽量守岗，空闲时可以主动出门或和熟人续谈。选项 {choices}。"
-            "只返回 JSON，action 为选项英文键。仅 talk开头的选项另带 message，中文一句限六十字，"
-            "问具体问题或分享感受，不编造事实、承诺和昨日经历。"
+            "选择符合当下目标的行动。工作时尽量守岗，空闲时可以主动出门或和熟人续谈。"
+            f"选项 {json.dumps(choices, ensure_ascii=False)}。"
+            '只输出一个 JSON 对象 {"action":"选项键"}，保留键中数字，不加其他字段。'
         )
+        if any(code.startswith("talk") for code in choices):
+            prompt += (
+                "仅当键以 talk 开头时，再加字段 message。选 keep 一律不写台词。"
+                "台词只用汉字和中文标点，不写姓名。六十字内问具体问题或分享感受，"
+                "不编造事实、承诺和昨日经历。"
+            )
         selection = None
 
         def reject(reason):

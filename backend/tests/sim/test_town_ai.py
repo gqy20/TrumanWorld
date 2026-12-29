@@ -373,6 +373,7 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
     assert visit.action_type == "move" and visit.target_location_id == "private-id"
     assert brain.action_changes[12][0].peer == "peer-id"
     assert brain.offers["visit"] == brain.offers["walk"] == 1
+    assert "message" not in prompts[-1]
     assert (await choose(13)).action_type == "rest" and "walk0" not in prompts[-1]
     world.update(
         nearby_agent_id="stranger",
@@ -384,6 +385,7 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
         ],
     )
     assert (await choose(14)).target_agent_id == "peer-id"
+    assert "message" in prompts[-1] and '"talk0"' in prompts[-1]
     assert (await choose(15)).action_type == "rest"
     assert (await choose(16)).payload == {"activity_type": "prepare_meal"}
     assert (await choose(35)).action_type == "rest"
