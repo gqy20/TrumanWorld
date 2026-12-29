@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 import os
 from pathlib import Path
@@ -20,21 +20,66 @@ def trial_dir(root, name):
 
 def summarize(folder):
     frames = sorted(folder.glob("[0-9]*.json"))
-    first = json.loads(frames[0].read_text(encoding="utf8"))
-    last = json.loads(frames[-1].read_text(encoding="utf8"))
-    events = {}
+    first = json.loads(frames[0].read_bytes())
+    opening = {s["id"]: s["balance"] for s in first["town_society"]["businesses"]}
+    events = Counter()
+    seen = set()
+    days = []
+    start = first
+    work = 0
+    lines = Counter()
+    speakers = defaultdict(set)
     for path in frames:
-        for item in json.loads(path.read_text(encoding="utf8"))["recent_events"]:
-            events[item["id"]] = item["event_type"]
+        frame = json.loads(path.read_bytes())
+        shops = frame["town_society"]["businesses"]
+        for shop in shops:
+            balance = opening[shop["id"]] + shop["sales"] - shop["costs"] - shop["wages"]
+            if shop["balance"] != balance:
+                raise ValueError(f"Business balance mismatch at tick {frame['tick']}")
+        for item in frame["recent_events"]:
+            if item["id"] in seen:
+                continue
+            seen.add(item["id"])
+            kind = item["event_type"]
+            events[kind] += 1
+            if kind == "work":
+                work += 1
+            elif kind == "speech":
+                payload = item["payload"]
+                lines[payload["message"]] += 1
+                speakers[payload["conversation_id"]].add(item["actor_agent_id"])
+        if frame["tick"] and (frame["tick"] % 288 == 0 or path == frames[-1]):
+            previous = {s["id"]: s["sales"] for s in start["town_society"]["businesses"]}
+            days.append(
+                dict(
+                    start=start["world_time"],
+                    end=frame["world_time"],
+                    work=work,
+                    speech=lines.total(),
+                    unique_lines=len(lines),
+                    conversations=len(speakers),
+                    two_way=sum(len(group) > 1 for group in speakers.values()),
+                    sales={s["name"]: s["sales"] - previous[s["id"]] for s in shops},
+                )
+            )
+            start = frame
+            work = 0
+            lines.clear()
+            speakers.clear()
     return dict(
         start=first["world_time"],
-        end=last["world_time"],
-        tick=last["tick"],
+        end=frame["world_time"],
+        tick=frame["tick"],
+        frames=len(frames),
+        days=days,
         residents=dict(Counter(a["tier"] for a in first["town_society"]["residents"])),
-        events=dict(Counter(events.values())),
+        events=dict(events),
         shops=[
-            {k: shop.get(k) for k in ("sales", "served", "wages", "lost", "stock")}
-            for shop in last["town_society"]["businesses"]
+            {
+                k: shop[k]
+                for k in ("sales", "served", "wages", "lost", "stock", "arrears", "balance")
+            }
+            for shop in shops
         ],
     )
 

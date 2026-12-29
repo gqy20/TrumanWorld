@@ -11,7 +11,7 @@ from app.cognition.types import AgentDecisionResult, AgentActionInvocation
 from app.infra.settings import Settings
 from scripts.town_ai import TownAI, report
 from scripts.town_api import Decisions, LIMIT, MODEL, BASE
-from scripts.town_trial import trial_dir
+from scripts.town_trial import summarize, trial_dir
 
 CONFIG = dict(
     TRUMANWORLD_LLM_API_KEY="test-key", TRUMANWORLD_LLM_MODEL=MODEL, TRUMANWORLD_LLM_BASE_URL=BASE
@@ -174,6 +174,53 @@ async def test_only_validated_focus_reaches_tomorrows_plan():
     invocation.context["yesterday_focus"] = "私人"
     await engine.plan_day(invocation)
     assert records == [dict(topic="prior_focus", tick=288, scheduled=True)]
+
+
+def test_trial_groups_actual_speakers_and_reconciles_each_frame(tmp_path):
+    shop = dict(
+        id="s",
+        name="cafe",
+        balance=100,
+        wages=0,
+        costs=0,
+        sales=0,
+        served=0,
+        stock=0,
+        lost=0,
+        arrears=0,
+    )
+    frame = dict(recent_events=[], town_society=dict(residents=[], businesses=[shop]))
+
+    def save(tick):
+        (tmp_path / f"{tick:04}.json").write_text(
+            json.dumps(dict(frame, tick=tick, world_time=str(tick)))
+        )
+
+    save(0)
+    for i, actor in enumerate("aab"):
+        frame["recent_events"].append(
+            dict(
+                id=i,
+                actor_agent_id=actor,
+                event_type="speech",
+                payload=dict(conversation_id="c", message="private"),
+            )
+        )
+        save(i + 1)
+    shop.update(sales=30, balance=130)
+    save(288)
+    shop.update(sales=45, balance=145)
+    save(312)
+    summary = summarize(tmp_path)
+    assert "private" not in str(summary)
+    first, next_day = summary["days"]
+    assert first["speech"] == 3 and first["unique_lines"] == 1
+    assert first["two_way"] == 1 and next_day["two_way"] == 0
+    assert [d["sales"]["cafe"] for d in summary["days"]] == [30, 15]
+    shop["balance"] -= 1
+    save(288)
+    with pytest.raises(ValueError, match="balance mismatch at tick 288"):
+        summarize(tmp_path)
 
 
 def test_no_trial_traversal_or_other_provider(tmp_path):
