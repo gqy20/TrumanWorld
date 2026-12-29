@@ -103,7 +103,7 @@ async def _load_daily_memory_index(
             func.row_number()
             .over(
                 partition_by=(Memory.agent_id, memory_day),
-                order_by=(Memory.created_at.desc(), Memory.id.desc()),
+                order_by=(Memory.tick_no.desc(), Memory.created_at.desc(), Memory.id.desc()),
             )
             .label("row_num"),
         )
@@ -136,6 +136,8 @@ async def _load_recent_memories_for_agents(
     agent_ids: list[str],
     limit: int = 5,
 ) -> dict[str, list[dict]]:
+    from app.sim.agent_snapshot_builder import recent_memory_order
+
     memories_by_agent: dict[str, list[dict]] = {agent_id: [] for agent_id in agent_ids}
     if not agent_ids:
         return memories_by_agent
@@ -143,7 +145,7 @@ async def _load_recent_memories_for_agents(
         select(
             Memory.id.label("memory_id"),
             func.row_number()
-            .over(partition_by=Memory.agent_id, order_by=Memory.created_at.desc())
+            .over(partition_by=Memory.agent_id, order_by=recent_memory_order())
             .label("row_num"),
         )
         .where(
@@ -157,7 +159,7 @@ async def _load_recent_memories_for_agents(
         select(Memory)
         .join(ranked_memories, Memory.id == ranked_memories.c.memory_id)
         .where(ranked_memories.c.row_num <= limit)
-        .order_by(Memory.agent_id.asc(), Memory.created_at.desc())
+        .order_by(Memory.agent_id.asc(), *recent_memory_order())
     )
     for memory in result.scalars():
         memories_by_agent[memory.agent_id].append(

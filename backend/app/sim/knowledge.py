@@ -118,7 +118,7 @@ async def speech_proof(session, run_id, event):
         or not event.target_agent_id
     ):
         return None
-    from app.sim.agent_snapshot_builder import ALL_MEMORY_LIMIT
+    from app.sim.agent_snapshot_builder import ALL_MEMORY_LIMIT, recent_memory_order
 
     rows = list(
         await session.scalars(
@@ -128,7 +128,7 @@ async def speech_proof(session, run_id, event):
                 Memory.agent_id == event.actor_agent_id,
                 Memory.tick_no < event.tick_no,
             )
-            .order_by(Memory.created_at.desc(), Memory.id)
+            .order_by(*recent_memory_order())
             .limit(ALL_MEMORY_LIMIT)
         )
     )

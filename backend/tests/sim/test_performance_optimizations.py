@@ -256,6 +256,36 @@ async def test_relationship_persistence_batches_queries_and_flushes(db_session):
 
 
 @pytest.mark.asyncio
+async def test_memory_recall_follows_simulated_ticks_when_wall_times_collide(db_session):
+    from app.sim.agent_snapshot_builder import build_agent_memory_cache
+    from app.sim.day_boundary import _load_recent_memories_for_agents
+
+    key = "memory-order"
+    loc = _make_location("home", key)
+    agent = _make_agent("agent", key, loc.id)
+    stamp = datetime(2026, 3, 1, tzinfo=UTC)
+    memories = [
+        Memory(
+            id=f"memory-{i:02d}",
+            run_id=key,
+            agent_id=agent.id,
+            tick_no=i,
+            memory_type="speech",
+            memory_category="long_term",
+            content="hello",
+            created_at=stamp if i < 25 else stamp - timedelta(hours=1),
+        )
+        for i in range(26)
+    ]
+    db_session.add_all([_make_run(key), loc, agent, *memories])
+    await db_session.commit()
+    cache = await build_agent_memory_cache(session=db_session, run_id=key, agents=[agent])
+    recent = await _load_recent_memories_for_agents(db_session, run_id=key, agent_ids=[agent.id])
+    assert [m["tick_no"] for m in cache[agent.id]["all"]] == list(range(25, 1, -1))
+    assert [m["tick_no"] for m in recent[agent.id]] == [25, 24, 23, 22, 21]
+
+
+@pytest.mark.asyncio
 async def test_daily_memory_index_loads_only_latest_requested_days(db_session):
     from app.sim.day_boundary import MEMORY_TYPE_DAILY_PLAN, _load_daily_memory_index
 

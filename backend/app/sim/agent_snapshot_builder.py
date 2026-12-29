@@ -23,6 +23,20 @@ ALL_MEMORY_LIMIT = 24
 MEMORY_CONTENT_PREVIEW_LIMIT = 160
 
 
+def recent_memory_order():
+    from app.store.models import Memory
+
+    # SQLite timestamps can tie across ticks. Extended routines also retain their original creation time.
+    return (
+        Memory.tick_no.desc(),
+        Memory.memory_type.asc(),
+        Memory.related_agent_id.asc().nulls_last(),
+        Memory.location_id.asc().nulls_last(),
+        Memory.created_at.desc(),
+        Memory.id.asc(),
+    )
+
+
 async def build_agent_memory_cache(
     *,
     session: AsyncSession,
@@ -43,9 +57,7 @@ async def build_agent_memory_cache(
         select(
             Memory.id.label("memory_id"),
             func.row_number()
-            .over(
-                partition_by=Memory.agent_id, order_by=(Memory.created_at.desc(), Memory.id.asc())
-            )
+            .over(partition_by=Memory.agent_id, order_by=recent_memory_order())
             .label("row_num"),
         )
         .where(Memory.run_id == run_id, Memory.agent_id.in_(agent_ids))
@@ -55,7 +67,7 @@ async def build_agent_memory_cache(
         select(Memory)
         .join(ranked_memories, Memory.id == ranked_memories.c.memory_id)
         .where(ranked_memories.c.row_num <= ALL_MEMORY_LIMIT)
-        .order_by(Memory.agent_id.asc(), Memory.created_at.desc(), Memory.id.asc())
+        .order_by(Memory.agent_id.asc(), *recent_memory_order())
     )
     memories_by_agent: dict[str, list[Memory]] = {agent_id: [] for agent_id in agent_ids}
     for memory in result.scalars():
