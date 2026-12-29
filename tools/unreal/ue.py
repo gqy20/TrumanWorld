@@ -166,6 +166,11 @@ def process_memory(pid):
 def execute(
     step, args, markers=(), timeout=900, *, context=None, expected_ticks=None, live=None, cwd=None
 ):
+    # UE 5.9 loads Concert's clock-dependent challenge through both optional editor tools.
+    if Path(args[0]).name == "UnrealEditor-Cmd.exe" and (
+        "-NullRHI" in args or "-RenderOffscreen" in args
+    ):
+        args = [*args, "-DisablePlugins=AllToolsets,ConsoleVariables"]
     log = (RUN or OUT) / f"{step}.log"
     started = time.monotonic()
     common = dict(component=step, **(context or {}))
@@ -941,6 +946,7 @@ def step(name, engine, fixture=snapshot.FIXTURE, opts=None):
         markers.append("Result={Success} Name={StationClaims}")
         markers.append("Result={Success} Name={LiveEnvelope}")
         markers.append("Result={Success} Name={Streets}")
+        markers.append("Result={Success} Name={Waypoint}")
         markers.append("Result={Success} Name={RoomLayout}")
         markers.append("Result={Success} Name={ResidentLabels}")
         markers.append("Result={Success} Name={ResidentBubbleMotion}")

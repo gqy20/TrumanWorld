@@ -178,6 +178,20 @@ print("LogWindows: Error: [Callstack] Game.exe!GetReadingIndex()")
             with self.assertRaises(FileNotFoundError):
                 ue.step("doctor", ue.engine_root() / "Engine")
 
+    def test_only_headless_editor_omits_optional_concert_clients(self):
+        editor = "UnrealEditor-Cmd.exe"
+        flag = "-DisablePlugins=AllToolsets,ConsoleVariables"
+        with patch.object(ue.subprocess, "Popen") as popen:
+            popen.return_value.returncode = 0
+            for exe, mode, expected in (
+                (editor, "-NullRHI", True),
+                (editor, "-RenderOffscreen", True),
+                (editor, "-game", False),
+                ("TrumanWorldUE.exe", "-RenderOffscreen", False),
+            ):
+                ue.execute("live", [exe, mode])
+                self.assertEqual(flag in popen.call_args.args[0], expected)
+
     def test_error_without_failure_code_records_source_line(self):
         self.enterContext(patch.object(ue, "RUN", ue.OUT))
         script = "print('TW_START'); print('LogPython: Error: bad mesh')"
