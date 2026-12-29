@@ -62,6 +62,7 @@ async def test_ordinary_day_skips_reactor_and_adapts_to_cash_capacity_and_shutdo
 
 
 def test_short_reply_only_once_to_present_speaker():
+    from app.sim.social import GOODBYE
     from app.sim.world import ActiveConversationState
 
     profile = dict(number=1, workplace_location_id=None, cafe="cafe", plaza="home", shop="home")
@@ -81,6 +82,9 @@ def test_short_reply_only_once_to_present_speaker():
     )
     reply = routine(world, "a", profile, "home")
     assert reply.target_agent_id == "b" and reply.payload["message"] == "今天先不买了。"
+    chat.last_message_summary = GOODBYE
+    assert routine(world, "a", profile, "home").action_type == "rest"
+    chat.last_message_summary = "喝杯咖啡吗？"
     chat.repeat_count = 2
     assert routine(world, "a", profile, "home").action_type == "rest"
     chat.repeat_count = 1

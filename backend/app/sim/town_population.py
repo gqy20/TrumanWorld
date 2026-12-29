@@ -135,6 +135,7 @@ def routine(world, agent_id, profile, home):
             and speaker.location_id == target
             and not speaker.movement
             and chat.phase != "closing"
+            and chat.last_message_summary != GOODBYE
             and chat.turn_count <= 1
             and chat.repeat_count <= 1
         ):
