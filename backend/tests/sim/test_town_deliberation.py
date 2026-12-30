@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 import pytest
 import httpx
 from scripts.town_api import Decisions, BASE, MODEL, LIMIT
@@ -7,9 +8,16 @@ from types import SimpleNamespace
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("day", "hour", "expected"),
+    [(5, 1, 9600), (5, 4, 4800), (5, 6, 9600), (5, 10, 4800), (10, 6, 4800)],
+)
 async def test_request_reserves_even_failures_and_does_not_record_untrusted_text(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, day, hour, expected
 ):
+    # 2026-01-05 is Monday and 2026-01-10 is Saturday.
+    clock = SimpleNamespace(now=lambda tz: datetime(2026, 1, day, hour, tzinfo=tz))
+    monkeypatch.setattr("scripts.town_api.datetime", clock)
     for k, v in dict(MODEL=MODEL, BASE_URL=BASE, API_KEY="dummy").items():
         monkeypatch.setenv("TRUMANWORLD_LLM_" + k, v)
     log = tmp_path / "usage"
@@ -39,7 +47,9 @@ async def test_request_reserves_even_failures_and_does_not_record_untrusted_text
         assert await call(*args) is None
         assert await call(*args) == "keep"
         assert "secret" not in log.read_text()
-        assert json.loads(log.read_text().splitlines()[-1])["estimate"] == 4800
+        receipt = json.loads(log.read_text().splitlines()[-1])
+        assert receipt["peak"] == 9600
+        assert receipt["estimate"] == expected
         assert Decisions(log, client).reserved == call.reserved > 0
         call.reserved = LIMIT
         assert await call(*args) is None
