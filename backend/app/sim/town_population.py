@@ -2,8 +2,9 @@
 
 from datetime import datetime
 
+from app.agent.social_policy import policy
 from app.sim.action_resolver import ActionIntent
-from app.sim.shared_topics import ANSWERS
+from app.sim.shared_topics import ANSWERS, FOLLOW_UP, QUESTIONS
 from app.sim.social import GOODBYE
 from app.sim.town_civic import cafe_closed
 from app.store.models import Agent
@@ -96,7 +97,7 @@ def daily_plan(profile, today):
     )
 
 
-def routine(world, agent_id, profile, home):
+def routine(world, agent_id, profile, home, *, memory=None, relationships=None):
     actor = world.agents[agent_id]
     now = world.current_time
     start, coffee, leisure, offset = rota(profile, now.date())
@@ -134,15 +135,29 @@ def routine(world, agent_id, profile, home):
         if (
             speaker
             and speaker.id != agent_id
+            and speaker.id in chat.participant_ids
             and speaker.location_id == target
             and speaker.room_id == actor.room_id
             and not speaker.movement
             and chat.phase != "closing"
             and chat.last_message_summary != GOODBYE
-            and chat.turn_count <= 1
+            and chat.turn_count <= 2
             and chat.repeat_count <= 1
         ):
             topic = chat.last_message_summary or ""
+            if chat.turn_count == 2:
+                if (
+                    not policy.get().follow_up
+                    or len(chat.participant_ids) != 2
+                    or topic not in FOLLOW_UP
+                ):
+                    return ActionIntent(agent_id, "rest")
+                return ActionIntent(
+                    agent_id,
+                    "talk",
+                    target_agent_id=speaker.id,
+                    payload={"message": FOLLOW_UP[topic], "intent_source": "direct_reply"},
+                )
             if topic in ANSWERS and len(chat.participant_ids) == 2:
                 return ActionIntent(
                     agent_id,
@@ -162,15 +177,37 @@ def routine(world, agent_id, profile, home):
                 reply = "我还在挑，得看预算。"
             else:
                 reply = GOODBYE
-            return ActionIntent(
-                agent_id, "talk", target_agent_id=speaker.id, payload={"message": reply}
-            )
+            payload = {"message": reply}
+            if len(chat.participant_ids) == 2 and reply != GOODBYE:
+                payload["intent_source"] = "direct_reply"
+            return ActionIntent(agent_id, "talk", target_agent_id=speaker.id, payload=payload)
         return ActionIntent(agent_id, "rest")
     if target in (profile["plaza"], profile["shop"]) and minute % 60 < world.tick_minutes:
+        busy = {p for chat in world.active_conversations.values() for p in chat.participant_ids}
         peers = sorted(
-            a.id for a in world.agents.values() if a.location_id == target and not a.movement
+            a.id
+            for a in world.agents.values()
+            if a.location_id == target
+            and a.room_id == actor.room_id
+            and not a.movement
+            and not (a.activity and a.activity.is_active)
+            and a.id not in busy
         )
         if agent_id in peers:
+            if memory and policy.get().ordinary_topics:
+                topics = memory.shared_topics(now.date().isoformat())
+                candidates = [p for p in peers if p != agent_id and p in topics]
+                if candidates:
+                    partner = max(
+                        candidates, key=lambda p: (relationships or {}).get(p, {}).get("trust", 0)
+                    )
+                    question = QUESTIONS[topics[partner]["topic"]]
+                    return ActionIntent(
+                        agent_id,
+                        "talk",
+                        target_agent_id=partner,
+                        payload={"message": question, "intent_source": "shared_topic"},
+                    )
             pos = peers.index(agent_id)
             if pos % 2 == 0 and pos + 1 < len(peers):
                 lines = (

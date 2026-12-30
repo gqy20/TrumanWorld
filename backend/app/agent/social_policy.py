@@ -15,6 +15,8 @@ class SocialPolicy:
     decay: bool = False
     visits: bool = True
     repeat_weight: int = 48
+    ordinary_topics: bool = True
+    follow_up: bool = True
 
 
 DEFAULT_POLICY = SocialPolicy()

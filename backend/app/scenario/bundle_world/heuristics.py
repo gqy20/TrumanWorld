@@ -22,7 +22,7 @@ from app.sim.social import (
     work_message,
 )
 from app.sim.types import RuntimeWorldContext
-from app.sim.shared_topics import ANSWERS, QUESTIONS
+from app.sim.shared_topics import ANSWERS, FOLLOW_UP, QUESTIONS
 
 _HELLO = "嗨，刚好碰到你，聊两句吧。"
 _QUESTION = "嗨，今天怎么样？"
@@ -241,6 +241,22 @@ def build_bundle_world_decision(
             if on_duty and not conversation:
                 return RuntimeDecision(action_type="work")
             return RuntimeDecision(action_type="rest", payload={"intent_source": "social_pause"})
+        if (
+            not pending
+            and not on_duty
+            and not message_hint
+            and policy.get().follow_up
+            and conversation.get("turn_count") == 2
+            and len(conversation.get("participant_ids", [])) == 2
+            and conversation.get("active_speaker_id") == nearby_agent_id
+            and (reply := FOLLOW_UP.get(conversation.get("last_message_summary")))
+        ):
+            return RuntimeDecision(
+                action_type="talk",
+                target_agent_id=nearby_agent_id,
+                message=reply,
+                payload={"intent_source": "direct_reply"},
+            )
         if (
             len(conversation.get("participant_ids", [])) == 2
             and conversation.get("active_speaker_id") == nearby_agent_id
