@@ -8,8 +8,8 @@
 
 源码版支持[真实模型试玩](docs/engineering/UNREAL_AUTOMATION.md#居民-ai-实验)，发行包仍离线。[跨日对照](docs/engineering/INTEGRATION_TESTING.md#居民-ai-跨日对照)中，混合组的台词种类更多，重复问候仍然常见。
 
-- **复测双人交谈**　在[固定重逢实验](docs/engineering/INTEGRATION_TESTING.md#续谈与营业复议-int-026)之外，用未参与调试的种子检查自然重逢率、续谈率、未答前离场和重复开聊。与[五日住宅外分段结果](docs/engineering/INTEGRATION_TESTING.md#跨日四组阶段结果)按相同口径比较。
-- **观察营业复议**　统计自主运行中延时通过、观察满两晚和复议的比例，区分没有顾客、没有店员和库存不足。
+- **核对未答原因**　[五日自由运行](docs/engineering/INTEGRATION_TESTING.md#五日自然重逢与晚班-int-027-和-int-028)中，未获回复后立即分开只能解释部分未答。检查继续同场时的会话切换、工作和其他交谈，分开统计自然续谈与固定答复。
+- **复核晚间需求**　两镇调整班表后均有出勤，末小时仍无成交。区分到店、可支付、冷却期和排队，单独验证聆听占用工作步对柜台服务的影响。
 - **再验证计划与行动**　将休息、独自散步、拜访和赴约分开，核对出发、抵达、实际接触与中断。用 UE 回放同一对居民从约定到次日见面的公开事件。
 - **复核可重复性**　保留中断账本，单列旧锁场次。按[预设方案](docs/experiments/AGENT_TRIALS.md#补充复核)用[批量实验命令](docs/engineering/UNREAL_AUTOMATION.md#批量实验)分开复核高频调用和未参与调试的新种子。
 
