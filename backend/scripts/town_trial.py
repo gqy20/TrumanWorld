@@ -293,6 +293,10 @@ if __name__ == "__main__":
     parser.add_argument("--focus", choices=("on", "blind"), default="on")
     parser.add_argument("--steps", type=int, choices=(1, 24, 288, 312, 1440), default=24)
     args = parser.parse_args()
+    if args.mode != "offline":
+        from scripts.town_api import require_local_run
+
+        require_local_run()
     if not args.study and args.budget_usd > 5:
         parser.error("Single trial budgets cannot exceed 5 USD")
     output = trial_dir(Path(__file__).resolve().parents[2], args.trial, args.study)

@@ -404,23 +404,30 @@ async def test_run_status_transitions(client):
 async def test_pause_accumulates_elapsed_time_across_resume(
     client,
     db_session: AsyncSession,
+    monkeypatch,
 ):
+    from unittest.mock import Mock
+
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = datetime(2026, 3, 2, 9, tzinfo=UTC)
+    monkeypatch.setattr("app.store.repository_modules.runs.datetime", clock)
     create_response = await client.post("/api/runs", json={"name": "timed-run"})
     run_id = create_response.json()["id"]
     run = await db_session.get(SimulationRun, run_id)
     assert run is not None
-    run.started_at = datetime.now(UTC) - timedelta(seconds=65)
+    run.started_at = clock.now.return_value - timedelta(seconds=65)
     run.elapsed_seconds = 10
     await db_session.commit()
 
     first_pause = await client.post(f"/api/runs/{run_id}/pause")
     first_elapsed = first_pause.json()["elapsed_seconds"]
-    assert 74 <= first_elapsed <= 76
+    assert first_elapsed == 75
 
     resume = await client.post(f"/api/runs/{run_id}/resume")
     assert resume.json()["started_at"] is not None
+    clock.now.return_value += timedelta(seconds=12)
     second_pause = await client.post(f"/api/runs/{run_id}/pause")
-    assert second_pause.json()["elapsed_seconds"] >= first_elapsed
+    assert second_pause.json()["elapsed_seconds"] == 87
 
 
 @pytest.mark.asyncio

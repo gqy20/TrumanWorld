@@ -3,9 +3,7 @@
 This isolates SDK/client startup from the full simulation tick flow so
 `Control request timeout: initialize` can be reproduced directly.
 
-Run with:
-    cd backend
-    TRUMANWORLD_RUN_LIVE_SDK_TESTS=1 pytest tests/integration/test_sdk_initialize.py -q -s
+Run locally with make backend-live-sdk-test AI_PAID=1.
 """
 
 from __future__ import annotations
@@ -16,9 +14,10 @@ import time
 
 import pytest
 
-# The Claude SDK rejects nested Claude Code sessions by default.
-# This test is a live diagnostic, so clear the marker before importing SDK.
-os.environ.pop("CLAUDECODE", None)
+from scripts.town_api import paid_runs_blocked
+
+if paid_runs_blocked() or os.getenv("TRUMANWORLD_RUN_LIVE_SDK_TESTS") != "1":
+    pytest.skip("Live SDK diagnostics require explicit local opt-in", allow_module_level=True)
 
 pytest.importorskip("claude_agent_sdk")
 
@@ -28,8 +27,6 @@ from app.cognition.claude.sdk_options import build_sdk_options
 from app.infra.settings import get_settings
 
 
-LIVE_SDK_TESTS_ENABLED = os.getenv("TRUMANWORLD_RUN_LIVE_SDK_TESTS") == "1"
-LIVE_SDK_SKIP_REASON = "设置 TRUMANWORLD_RUN_LIVE_SDK_TESTS=1 后才运行真实 SDK 初始化测试"
 INITIALIZE_TIMEOUT_SECONDS = 20
 
 
@@ -47,7 +44,6 @@ def build_live_options() -> ClaudeAgentOptions:
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-@pytest.mark.skipif(not LIVE_SDK_TESTS_ENABLED, reason=LIVE_SDK_SKIP_REASON)
 async def test_claude_sdk_client_initialize() -> None:
     settings = get_settings()
     client = ClaudeSDKClient(options=build_live_options())

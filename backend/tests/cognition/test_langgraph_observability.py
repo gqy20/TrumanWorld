@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from unittest.mock import Mock, patch
-from uuid import uuid4
+from uuid import UUID
 
 from app.cognition.langgraph.agent_backend import LangGraphAgentBackend
 from app.cognition.langgraph.observability import LangGraphTrace
@@ -128,7 +128,7 @@ async def test_structured_fallback_records_both_model_paths() -> None:
 
 
 def test_trace_config_separates_graph_and_simulation_run_ids() -> None:
-    graph_run_id = uuid4()
+    graph_run_id = UUID(int=42)
     trace = LangGraphTrace(
         trace_id=str(graph_run_id),
         graph_run_id=graph_run_id,

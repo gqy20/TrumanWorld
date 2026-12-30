@@ -1,4 +1,7 @@
 from collections.abc import AsyncIterator
+from ipaddress import ip_address
+import random
+import socket
 
 import pytest
 import pytest_asyncio
@@ -10,6 +13,48 @@ from app.infra.db import Base, get_db_session
 from app.infra.settings import get_settings
 from app.main import create_app
 from app.sim.scheduler import get_scheduler
+
+
+@pytest.fixture(autouse=True)
+def isolated_unit_test(request, monkeypatch):
+    if request.node.get_closest_marker("integration"):
+        return
+
+    def check_host(host):
+        if host is None or host in ("localhost", b"localhost"):
+            return
+        try:
+            if ip_address(host.decode() if isinstance(host, bytes) else host).is_loopback:
+                return
+        except ValueError:
+            pass
+        pytest.fail("External network disabled in unit tests. Use MockTransport or a fake SDK.")
+
+    resolve = socket.getaddrinfo
+
+    def local_addresses(host, *args, **kwargs):
+        check_host(host)
+        return resolve(host, *args, **kwargs)
+
+    def local_only(connect):
+        def checked(sock, address):
+            if sock.family in (socket.AF_INET, socket.AF_INET6):
+                check_host(address[0])
+            return connect(sock, address)
+
+        return checked
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_addresses)
+    monkeypatch.setattr(socket.socket, "connect", local_only(socket.socket.connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", local_only(socket.socket.connect_ex))
+    monkeypatch.setenv("TRUMANWORLD_WORLD_SEED", "0")
+    monkeypatch.setenv("TRUMANWORLD_LLM_API_KEY", "test-key")
+    previous = random.getstate()
+    random.seed(42)
+    try:
+        yield
+    finally:
+        random.setstate(previous)
 
 
 @pytest_asyncio.fixture

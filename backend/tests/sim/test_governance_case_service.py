@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID
 
 import pytest
 
@@ -102,7 +102,7 @@ class TestGovernanceCaseServiceProcessRecord:
 
         # Create existing case
         existing_case = GovernanceCase(
-            id=str(uuid4()),
+            id=str(UUID(int=1)),
             run_id="run-1",
             agent_id="alice",
             status="open",
@@ -240,7 +240,7 @@ class TestGovernanceCaseServiceProcessRecord:
 
         # Create open case
         existing_case = GovernanceCase(
-            id=str(uuid4()),
+            id=str(UUID(int=2)),
             run_id="run-1",
             agent_id="alice",
             status="open",
@@ -343,7 +343,7 @@ class TestGovernanceCaseServiceRestrictionGeneration:
 
         # Create warned case with 2 record_count
         existing_case = GovernanceCase(
-            id=str(uuid4()),
+            id=str(UUID(int=3)),
             run_id="run-1",
             agent_id="alice",
             status="warned",

@@ -3,7 +3,9 @@ import asyncio
 from app.infra.read_cache import TtlReadCache
 
 
-async def test_cache_hit_within_ttl_and_reload_after_expiry():
+async def test_cache_hit_within_ttl_and_reload_after_expiry(monkeypatch):
+    now = 10.0
+    monkeypatch.setattr("app.infra.read_cache.monotonic", lambda: now)
     cache = TtlReadCache(ttl_seconds=0.2)
     calls = 0
 
@@ -15,7 +17,7 @@ async def test_cache_hit_within_ttl_and_reload_after_expiry():
     assert await cache.get_or_load("k", loader) == 1
     assert await cache.get_or_load("k", loader) == 1
     assert calls == 1
-    await asyncio.sleep(0.25)
+    now += 0.25
     assert await cache.get_or_load("k", loader) == 2
     assert calls == 2
 

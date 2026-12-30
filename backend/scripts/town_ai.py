@@ -10,7 +10,7 @@ from dotenv import dotenv_values
 
 from app.cognition import town_ai
 from app.cognition.heuristic.agent_backend import HeuristicAgentBackend
-from scripts.town_api import Decisions, LIMIT
+from scripts.town_api import Decisions, LIMIT, require_local_run
 
 ROOT = Path(__file__).resolve().parents[2]
 FOCUS = {"休息": "rest", "社交": "socialize", "散步": "wander"}
@@ -60,6 +60,7 @@ def report(ledger, offset=0):
 
 @asynccontextmanager
 async def session(mode, output, *, limit=LIMIT, study=None, use_focus=True):
+    require_local_run()
     if mode not in {"hybrid", "full"} or town_ai.get() is not None:
         raise ValueError("Expected one isolated AI session")
     output.mkdir(parents=True, exist_ok=True)

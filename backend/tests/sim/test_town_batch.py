@@ -88,6 +88,11 @@ def test_paid_preview_has_no_side_effects(tmp_path, monkeypatch):
     args = Namespace(action="batch", plan="crossday-v2", paid=False, budget_usd=None)
     batch.manage(root, args)
     assert not root.exists()
+    args.paid = True
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(ValueError, match="disabled in CI"):
+        batch.manage(root, args)
+    assert not root.exists()
 
 
 def test_resume_never_overwrites_interrupted_world(tmp_path, monkeypatch):

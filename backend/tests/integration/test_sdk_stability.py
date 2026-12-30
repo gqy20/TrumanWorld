@@ -1,10 +1,6 @@
 """测试 ClaudeSDKClient 的稳定性和复用能力。
 
-运行方式：
-    cd backend && python tests/test_sdk_client_stability.py
-
-注意：此测试不能在 Claude Code 会话中运行，因为 SDK 会尝试启动嵌套的 Claude Code 实例。
-如果必须在 Claude Code 中运行，需要先 unset CLAUDECODE 环境变量。
+本地显式运行 `make backend-live-sdk-test AI_PAID=1`。
 """
 
 import asyncio
@@ -13,10 +9,12 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-# 绕过嵌套会话检查 - 必须在导入 SDK 之前设置
-os.environ.pop("CLAUDECODE", None)
-
 import pytest
+
+from scripts.town_api import paid_runs_blocked
+
+if paid_runs_blocked() or os.getenv("TRUMANWORLD_RUN_LIVE_SDK_TESTS") != "1":
+    pytest.skip("Live SDK diagnostics require explicit local opt-in", allow_module_level=True)
 
 # 检查 SDK 是否可用
 pytest.importorskip("claude_agent_sdk")
@@ -29,8 +27,6 @@ from claude_agent_sdk import (
     query,
 )
 
-LIVE_SDK_TESTS_ENABLED = os.getenv("TRUMANWORLD_RUN_LIVE_SDK_TESTS") == "1"
-LIVE_SDK_SKIP_REASON = "设置 TRUMANWORLD_RUN_LIVE_SDK_TESTS=1 后才运行真实 SDK 集成测试"
 NETWORK_TIMEOUT_SECONDS = 20
 
 
@@ -362,7 +358,6 @@ async def run_long_running_client_test() -> dict[str, Any]:
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-@pytest.mark.skipif(not LIVE_SDK_TESTS_ENABLED, reason=LIVE_SDK_SKIP_REASON)
 async def test_query_latency():
     """测试 query() 的延迟"""
     print("\n=== 测试 query() 延迟 ===")
@@ -380,7 +375,6 @@ async def test_query_latency():
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-@pytest.mark.skipif(not LIVE_SDK_TESTS_ENABLED, reason=LIVE_SDK_SKIP_REASON)
 async def test_client_latency():
     """测试 ClaudeSDKClient 的延迟"""
     print("\n=== 测试 ClaudeSDKClient 延迟 ===")
@@ -398,7 +392,6 @@ async def test_client_latency():
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-@pytest.mark.skipif(not LIVE_SDK_TESTS_ENABLED, reason=LIVE_SDK_SKIP_REASON)
 async def test_compare_latency():
     """对比两种方式的延迟"""
     print("\n=== 延迟对比测试 ===")
@@ -425,7 +418,6 @@ async def test_compare_latency():
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-@pytest.mark.skipif(not LIVE_SDK_TESTS_ENABLED, reason=LIVE_SDK_SKIP_REASON)
 async def test_concurrent_clients():
     """测试并发客户端"""
     print("\n=== 并发客户端测试 ===")
@@ -446,7 +438,6 @@ async def test_concurrent_clients():
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-@pytest.mark.skipif(not LIVE_SDK_TESTS_ENABLED, reason=LIVE_SDK_SKIP_REASON)
 async def test_long_running_stability():
     """测试长时间运行稳定性"""
     print("\n=== 长时间运行稳定性测试 ===")
@@ -462,23 +453,3 @@ async def test_long_running_stability():
         print("\n  错误列表:")
         for e in results["errors"]:
             print(f"    - {e}")
-
-
-if __name__ == "__main__":
-    # 直接运行测试
-    async def main():
-        print("=" * 60)
-        print("Claude SDK Client 稳定性测试")
-        print("=" * 60)
-
-        await test_query_latency()
-        await test_client_latency()
-        await test_compare_latency()
-        await test_concurrent_clients()
-        await test_long_running_stability()
-
-        print("\n" + "=" * 60)
-        print("测试完成")
-        print("=" * 60)
-
-    asyncio.run(main())

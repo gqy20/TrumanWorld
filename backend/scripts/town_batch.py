@@ -15,6 +15,7 @@ import tomllib
 
 import psutil
 
+from scripts.town_api import require_local_run
 from scripts.town_study import ARMS, COST_SCALE, MODEL, audit, read_pool, require
 from scripts.town_trial import trial_dir
 
@@ -231,6 +232,8 @@ def manage(root, args):
     if plan["budget_usd"] and not args.paid:
         emit(state="preview", pending=pending, reason="AI_PAID=1 required")
         return
+    if paid:
+        require_local_run()
     require(
         not any(s["state"] in ("running", "unknown") for s in states.values()),
         "Workers still running",

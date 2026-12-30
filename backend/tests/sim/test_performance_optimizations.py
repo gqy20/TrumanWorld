@@ -218,7 +218,7 @@ async def test_relationship_persistence_batches_queries_and_flushes(db_session):
             actor_agent_id=actor.id,
             target_agent_id=target.id,
             location_id=loc.id,
-            world_time=datetime.now(UTC),
+            world_time=datetime(2026, 3, 2, 9, tzinfo=UTC),
             payload={},
         )
         for index in range(3)

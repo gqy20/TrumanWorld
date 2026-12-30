@@ -67,7 +67,7 @@ async def setup_memories(db_session: AsyncSession):
             summary=f"Long {i}",
             importance=0.8,
             emotional_valence=0.2,
-            consolidated_at=datetime.now(UTC),
+            consolidated_at=datetime(2026, 3, 2, 9, tzinfo=UTC),
         )
         db_session.add(mem)
         long_term_memories.append(mem)
@@ -120,7 +120,7 @@ async def test_consolidate_memory_directly(db_session: AsyncSession, setup_memor
     # Update memory directly to simulate consolidation
     short_mem.memory_category = "long_term"
     short_mem.memory_type = "episodic_long"
-    short_mem.consolidated_at = datetime.now(UTC)
+    short_mem.consolidated_at = datetime(2026, 3, 2, 9, tzinfo=UTC)
 
     await db_session.commit()
     await db_session.refresh(short_mem)

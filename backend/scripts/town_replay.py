@@ -336,7 +336,9 @@ async def replay_choices(args):
 
 async def paid_replay(args):
     import httpx
-    from scripts.town_api import Decisions
+    from scripts.town_api import Decisions, require_local_run
+
+    require_local_run()
 
     if args.controlled or args.without_projects:
         raise ValueError("Use an autonomous town with projects")

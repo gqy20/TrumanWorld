@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID
 import pytest
 from tests.factories import make_event, make_run
 
 
 @pytest.mark.asyncio
 async def test_public_range_is_inclusive_stable_private_and_bounded(client, db_session):
-    run, other = str(uuid4()), str(uuid4())
+    run, other = str(UUID(int=1)), str(UUID(int=2))
     db_session.add_all([make_run(run, current_tick=8), make_run(other, current_tick=8)])
     await db_session.flush()
 
@@ -66,5 +66,5 @@ async def test_public_range_is_inclusive_stable_private_and_bounded(client, db_s
     for args in ((-1, 2), (5, 4), (3, 9), (3, 7, 0), (3, 7, 2001)):
         assert (await query(*args)).status_code == 422
     assert (
-        await client.get(url.replace(run, str(uuid4())) + "?since_tick=0&through_tick=0")
+        await client.get(url.replace(run, str(UUID(int=3))) + "?since_tick=0&through_tick=0")
     ).status_code == 404

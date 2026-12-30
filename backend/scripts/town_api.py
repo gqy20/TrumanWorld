@@ -14,6 +14,18 @@ LIMIT = 5_000_000_000  # nanodollars
 MAX_OUTPUT = 768
 
 
+def paid_runs_blocked():
+    return any(
+        os.getenv(key, "").lower() not in ("", "0", "false")
+        for key in ("CI", "GITHUB_ACTIONS", "TRUMANWORLD_OFFLINE_TESTS")
+    )
+
+
+def require_local_run():
+    if paid_runs_blocked():
+        raise ValueError("Paid experiments are disabled in CI and offline tests")
+
+
 class StudyBudget:
     """One durable account across seed processes. Unreported requests keep their full hold."""
 
