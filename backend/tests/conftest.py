@@ -18,6 +18,7 @@ from app.sim.scheduler import get_scheduler
 @pytest.fixture(autouse=True)
 def isolated_unit_test(request, monkeypatch):
     if request.node.get_closest_marker("integration"):
+        yield
         return
 
     def check_host(host):
