@@ -736,25 +736,39 @@ def trial_metrics(path, model_usage, homes, approvals=None, writer=None):
     return row
 
 
-def audit(root):
-    dirs = sorted(
-        d
-        for d in root.iterdir()
-        if d.is_dir() and ((d / "isolated").exists() or (d / "budget.jsonl").exists())
-    )
-    require(not any((d / "active.lock").exists() for d in dirs), "Study still running")
-    ref = next(root.glob("after-*/isolated/*/0000.json"), None)
-    require(ref is not None, "Need a post-change household roster")
-    homes = household_roster(json.loads(ref.read_bytes()))
-    with closing(
-        sqlite3.connect((root / "budget.sqlite").resolve().as_uri() + "?mode=ro", uri=True)
-    ) as db:
+def read_pool(root):
+    path = root / "budget.sqlite"
+    if not path.exists():
+        require(not any(root.glob("*/budget.jsonl")), "Missing shared budget")
+        return 0, 0, {}
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
         ceiling, used = db.execute("SELECT ceiling,used FROM budget WHERE id=1").fetchone()
         entries = {k: (h, p) for k, h, p in db.execute("SELECT id,held,peak FROM requests")}
     require(
         used == sum(h if p is None else p for h, p in entries.values()) <= ceiling,
         "Study budget does not reconcile",
     )
+    return ceiling, used, entries
+
+
+def audit(root, *, partial=False):
+    dirs = sorted(
+        d
+        for d in root.iterdir()
+        if d.is_dir() and ((d / "isolated").exists() or (d / "budget.jsonl").exists())
+    )
+    locked = [d for d in dirs if (d / "active.lock").exists() or (d / "worker.json").exists()]
+    require(partial or not locked, "Study still running or interrupted. Use AI_PARTIAL=1")
+    require(dirs, "No trials to report")
+    ref = next(root.glob("after-*/isolated/*/0000.json"), None)
+    if ref is None:
+        ref = next(root.glob("offline-*/isolated/*/0000.json"), None)
+    homes = household_roster(json.loads(ref.read_bytes())) if ref else {}
+    ceiling, used, entries = read_pool(root)
+    if partial:
+        root = root / "partial"
+        root.mkdir(exist_ok=True)
     hashes = set()
     tables = []
     with (
@@ -784,6 +798,8 @@ def audit(root):
             ]
         )
         for directory in dirs:
+            if directory in locked:
+                continue
             approvals = {}
             usage = ledger(directory, entries, hashes, writer, approvals)
             table = trial_metrics(directory, usage, homes, approvals, links)
@@ -794,10 +810,13 @@ def audit(root):
                 "included" if table["included"] else "separate",
                 flush=True,
             )
-    require(not entries, "Unexplained study charges")
+    require(not entries or (partial and locked), "Unexplained study charges")
+    omitted = sum(h if p is None else p for h, p in entries.values())
     included = [(r["arm"], r["seed"]) for r in tables if r["included"]]
     require(len(included) == len(set(included)), "Repeated world within the same condition")
-    require(sum(t["peak"] + t["retained"] for t in tables) == used, "Ledger differs from pool")
+    require(
+        sum(t["peak"] + t["retained"] for t in tables) + omitted == used, "Ledger differs from pool"
+    )
     (root / "requests.csv.tmp").replace(root / "requests.csv")
     (root / "actions.csv.tmp").replace(root / "actions.csv")
     fields = dict.fromkeys(k for t in tables for k in t)
@@ -812,6 +831,10 @@ def audit(root):
             )
             sheet.writerow({k: row.get(k, default) for k in fields})
     summary = dict(
+        partial=partial,
+        excluded_locked=[d.name for d in locked],
+        unmatched_requests=len(entries),
+        unmatched_usd=omitted / COST_SCALE,
         model=MODEL,
         budget_usd=ceiling / COST_SCALE,
         bound_usd=used / COST_SCALE,
@@ -859,7 +882,17 @@ def audit(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--study", required=True)
+    parser.add_argument("--partial", action="store_true")
     args = parser.parse_args()
     root = trial_dir(Path(__file__).resolve().parents[2], "study", args.study).parent
     require(bool(args.study), "AI_STUDY required")
-    print(json.dumps(audit(root)))
+    result = audit(root, partial=args.partial)
+    print(
+        json.dumps(
+            {
+                k: v
+                for k, v in result.items()
+                if k not in {"comparisons", "replication", "including_fallback"}
+            }
+        )
+    )

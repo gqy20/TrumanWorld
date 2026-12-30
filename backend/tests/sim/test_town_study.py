@@ -23,6 +23,31 @@ from scripts.town_study import (
 )
 
 
+def test_partial_never_overwrites_final_or_reads_locked_world(tmp_path):
+    from scripts.town_study import audit
+
+    trial = tmp_path / "offline-11"
+    (trial / "isolated").mkdir(parents=True)
+    (trial / "active.lock").touch()
+    (tmp_path / "report.json").write_text("previous")
+    with pytest.raises(ValueError, match="AI_PARTIAL"):
+        audit(tmp_path)
+    result = audit(tmp_path, partial=True)
+    assert result["excluded_locked"] == ["offline-11"] and not result["calls"]
+    assert (tmp_path / "report.json").read_text() == "previous"
+    assert (tmp_path / "partial/report.json").exists()
+
+
+def test_missing_pool_cannot_be_treated_as_offline(tmp_path):
+    from scripts.town_study import read_pool
+
+    assert read_pool(tmp_path) == (0, 0, {})
+    (tmp_path / "after-11").mkdir()
+    (tmp_path / "after-11/budget.jsonl").touch()
+    with pytest.raises(ValueError, match="Missing shared budget"):
+        read_pool(tmp_path)
+
+
 def test_pairing_uses_each_world_once_and_discloses_missing_opportunities():
     rows = [
         (11, dict(y=0, n=1), dict(y=1, n=1)),
