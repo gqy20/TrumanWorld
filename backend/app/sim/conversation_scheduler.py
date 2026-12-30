@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from uuid import uuid4
 
 from app.sim.action_resolver import ActionIntent
+from app.sim.town_civic import cafe_closed
 from app.sim.world import WorldState
 
 MAX_CONVERSATION_TURNS = 6
@@ -58,12 +59,29 @@ class ConversationScheduler:
             if c.phase == "open" and c.last_tick_no >= max(0, world.current_tick - 1)
             for member in c.participant_ids
         }
-        # A first greeting can interrupt ordinary work, but cannot keep a listener captive.
+        # A late shift needs active service on every tick, including the first greeting.
+        shop = world.town_business
+
+        def serving(agent_id):
+            if (
+                not shop
+                or shop.get("closing_shift", {}).get("day") != world.current_time.date().isoformat()
+                or world.current_time.hour < shop["closing_hour"] - 4
+            ):
+                return False
+            worker = world.get_agent(agent_id)
+            return (
+                worker is not None
+                and worker.location_id == worker.workplace_id == shop["location_id"]
+                and not cafe_closed(world, worker.location_id)
+                and not world.has_restriction(agent_id, "work_ban", scope_value="work")
+            )
+
         busy = {
             i.agent_id
             for i in intents
             if i.action_type in ("move", "start_activity", "interrupt_activity")
-            or (i.agent_id in continuing and i.action_type == "work")
+            or (i.action_type == "work" and (i.agent_id in continuing or serving(i.agent_id)))
         }
         for agent_id in busy:
             assignments[agent_id] = ConversationAssignment(

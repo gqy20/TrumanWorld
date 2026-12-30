@@ -457,7 +457,7 @@ def extract_pending_reply(
         actor_agent_id = event.get("actor_agent_id")
         target_agent_id = event.get("target_agent_id")
         tick_no = event.get("tick_no")
-        if not isinstance(tick_no, int):
+        if not isinstance(tick_no, int) or tick_no > current_tick:
             continue
 
         if (
@@ -493,6 +493,10 @@ def extract_pending_reply(
             }
 
     if newest_direct_speech is None or newest_direct_speech["is_closing"]:
+        return None
+    # Event projections can be ordered either way.
+    sender = newest_direct_speech["from_agent_id"]
+    if latest_outgoing_tick_by_target.get(sender, -1) >= newest_direct_speech["tick_no"]:
         return None
 
     newest_direct_speech["priority"] = "high" if newest_direct_speech["is_question"] else "medium"

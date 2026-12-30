@@ -127,7 +127,7 @@ def daily_plan(profile, today, shop=None):
     )
 
 
-def routine(world, agent_id, profile, home, *, memory=None, relationships=None):
+def routine(world, agent_id, profile, home, *, recent_events=(), memory=None, relationships=None):
     actor = world.agents[agent_id]
     now = world.current_time
     start, coffee, leisure, offset = rota(profile, now.date(), world.town_business)
@@ -212,6 +212,34 @@ def routine(world, agent_id, profile, home, *, memory=None, relationships=None):
                 payload["intent_source"] = "direct_reply"
             return ActionIntent(agent_id, "talk", target_agent_id=speaker.id, payload=payload)
         return ActionIntent(agent_id, "rest")
+    if recent_events:
+        from app.sim.runtime_context_utils import extract_pending_reply
+
+        pending = extract_pending_reply(
+            recent_events=recent_events, self_agent_id=agent_id, current_tick=world.current_tick
+        )
+        if pending and pending["message"] in ANSWERS:
+            peer = world.agents.get(pending["from_agent_id"])
+            if (
+                peer
+                and peer.id != agent_id
+                and peer.location_id == target
+                and peer.room_id == actor.room_id
+                and not peer.movement
+                and not (peer.activity and peer.activity.is_active)
+                and not any(
+                    peer.id in c.participant_ids for c in world.active_conversations.values()
+                )
+            ):
+                return ActionIntent(
+                    agent_id,
+                    "talk",
+                    target_agent_id=peer.id,
+                    payload={
+                        "message": ANSWERS[pending["message"]],
+                        "intent_source": "direct_reply",
+                    },
+                )
     if target in (profile["plaza"], profile["shop"]) and minute % 60 < world.tick_minutes:
         busy = {p for chat in world.active_conversations.values() for p in chat.participant_ids}
         peers = sorted(

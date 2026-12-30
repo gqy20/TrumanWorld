@@ -447,6 +447,7 @@ class TickOrchestrator:
                 agent_id,
                 profile,
                 home_location_id,
+                recent_events=recent_events,
                 memory=runtime_ctx.memory_cache if runtime_ctx else None,
                 relationships=relationship_context,
             )
