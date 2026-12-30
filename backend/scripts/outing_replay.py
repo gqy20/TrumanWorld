@@ -12,6 +12,9 @@ from scripts.social_week import offline_settings, start_town
 from scripts.social_matrix import database
 
 
+BRANCHES = (("control", 0), ("outage", 10), ("recovery", 1))
+
+
 async def prepare(engine, autonomous):
     from app.sim.growth import latest_growth
     from app.sim.social import outing
@@ -25,7 +28,9 @@ async def prepare(engine, autonomous):
         pair = [run.id + "-" + key for key in ("alice", "neighbor")]
         for owner in pair:
             agent = await db.get(Agent, owner)
-            agent.current_location_id = places["home"]
+            # The fixture needs two flatmates. A visitor in the lobby cannot hear a resident.
+            agent.current_location_id = agent.home_location_id = places["home"]
+            agent.profile = {**agent.profile, "home_room": "unit-01"}
         run.current_tick = 55
         await db.commit()
         key = run.id
@@ -170,7 +175,6 @@ async def replay(engine, fixture, label, duration, output):
         ]
         assert blocked == [f["tick"] for f in frames if f["tick"] < initial + duration]
         assert all(departure not in blocked for departure, _ in moves) or relocated
-        print(label, cp.digest[:12], moves, meeting.tick_no, blocked, flush=True)
         if output:
             directory = output / label
             directory.mkdir(parents=True, exist_ok=False)
@@ -179,6 +183,8 @@ async def replay(engine, fixture, label, duration, output):
                     json.dumps(frame, ensure_ascii=False), encoding="utf-8"
                 )
 
+        return frames, people, moves, meeting.tick_no, blocked
+
 
 async def main(output, autonomous):
     from app.store import models  # noqa: F401
@@ -186,8 +192,9 @@ async def main(output, autonomous):
     engine = await database()
     try:
         fixture = await prepare(engine, autonomous)
-        for label, duration in (("control", 0), ("outage", 10), ("recovery", 1)):
-            await replay(engine, fixture, label, duration, output)
+        for label, duration in BRANCHES:
+            _, _, moves, tick, blocked = await replay(engine, fixture, label, duration, output)
+            print(label, fixture[0].digest[:12], moves, tick, blocked, flush=True)
     finally:
         await engine.dispose()
 
