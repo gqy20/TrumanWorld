@@ -233,9 +233,11 @@ async def benchmark():
         async with AsyncSession(engine, expire_on_commit=False) as db:
             knowledge = await provenance(db)
 
+        hours, staffing = await late_hours(engine)
         return dict(
             reunion=await reunion(engine),
-            late_hours=await late_hours(engine),
+            late_hours=hours,
+            staffing=staffing,
             knowledge=knowledge,
             seed=source["world_seed"],
             tick_minutes=source["tick_minutes"],
@@ -265,6 +267,8 @@ def show(report):
         row = report["reunion"][key]
         outcome = "提起旧话题" if row["revisited"] else "开启新话题"
         print(f"  {label}  {row['turns']} 句  {outcome}  双向信任合计变化 {row['trust_delta']:+g}")
+    staff = report["staffing"]
+    print(f"\n次日自然排班  |  21 点普通店员到岗 {staff['working']} 人，领薪 {staff['paid']} 人")
     print("\n提前一小时打烊  |  每格一票  + 赞成  - 反对  . 弃权")
     for key, label in (("quiet", "两晚无成交"), ("late_customer", "晚间一笔单")):
         row = report["late_hours"][key]

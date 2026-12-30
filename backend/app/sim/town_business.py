@@ -228,6 +228,7 @@ async def _settle(ctx, shop):
             and next_visit.get(a.id, 0) <= ctx.tick
         }
         open_now = workers and not cafe_closed(ctx.world, location)
+        ctx.counter_available = bool(open_now and shop["stock"] > len(orders))
         if open_now and "meal_sales" in shop:
             shop["meal_shift"] = ctx.tick
         queue = (

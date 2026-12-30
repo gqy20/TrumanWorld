@@ -97,9 +97,10 @@ async def vote(ctx):
     await advance(ctx)
 
 
-async def evening(ctx, day, *, purchase=False, outage=False):
+async def evening(ctx, day, *, purchase=False, outage=False, unavailable=False):
     hour = ctx.business["closing_hour"] - 1
     for minute in range(0, 60, 5):
+        ctx.counter_available = not (unavailable and minute == 45)
         ctx.tick += 1
         ctx.world.current_time = datetime(2026, 1, day, hour, minute)
         if minute == 15 and purchase:
@@ -141,10 +142,24 @@ async def test_late_shift_review_is_separate_and_only_changes_hours_after_majori
 
 
 @pytest.mark.asyncio
+async def test_unavailable_counter_does_not_count_as_an_empty_evening(town):
+    town.business["wages"] = 100
+    await advance(town)
+    await vote(town)
+    await evening(town, 2, unavailable=True)
+    await evening(town, 3)
+    assert town.state["hours_review"]["nights"] == 1
+    assert len(town.state["issues"]) == 1
+    await evening(town, 4)
+    assert len(town.state["issues"]) == 2
+
+
+@pytest.mark.asyncio
 async def test_partial_hours_do_not_count_and_half_the_town_cannot_revoke(town):
     town.business["wages"] = 100
     await advance(town)
     await vote(town)
+    town.counter_available = True
     for minute in (0, 5, 5, 15, 55):
         town.tick += 1
         town.world.current_time = datetime(2026, 1, 2, 21, minute)

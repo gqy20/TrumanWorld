@@ -93,6 +93,54 @@ async def test_order_holds_quote_until_delivery_and_refunds_interruption(town):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "staff,stock,reserved,available",
+    [(False, 5, 0, False), (True, 0, 0, False), (True, 1, 1, False), (True, 1, 0, True)],
+)
+async def test_counter_proof_requires_active_work_and_unreserved_stock(
+    town, staff, stock, reserved, available
+):
+    town.business["stock"] = stock
+    if reserved:
+        town.business["orders"] = {"held": {"owner": "customer", "price": 150}}
+    if staff:
+        event(town, "work", "barista")
+    await advance(town)
+    assert town.counter_available is available
+
+
+@pytest.mark.asyncio
+async def test_scheduled_closer_supplies_all_twelve_five_minute_slots(town):
+    from app.sim import town_civic
+    from app.sim.town_population import assign_closing_shift, routine
+
+    profile = dict(
+        tier="ordinary",
+        number=13,
+        workplace_location_id="cafe",
+        cafe="cafe",
+        plaza="plaza",
+        shop="mall",
+    )
+    town.agents = [SimpleNamespace(id="barista", profile=profile)]
+    town.business["closing_hour"] = 22
+    town.state["issues"] = [dict(status="passed")]
+    assign_closing_shift(town)
+    for minute in range(0, 60, 5):
+        town.world.current_time = datetime(2026, 1, 1, 21, minute)
+        town.world.current_tick = town.tick
+        intent = routine(town.world, "barista", profile, "home")
+        assert intent.action_type == "work"
+        event(town, intent.action_type, "barista")
+        await advance(town)
+        assert town.counter_available
+        await town_civic.advance(town)
+        town.tick += 1
+    assert town.state["hours_review"]["nights"] == 1
+    assert town.business["wages"] == 60 * town.state["contracts"][0]["amount"]
+
+
+@pytest.mark.asyncio
 async def test_actual_work_pays_once_and_restocks_from_shop_cash(town):
     shop = town.business
     shop.update(stock=4, price=180)

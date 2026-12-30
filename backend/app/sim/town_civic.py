@@ -57,7 +57,7 @@ def _reviewer(ctx, blocked):
             return None
         if review.get("day") != day:
             review.update(day=day, minutes=0, customers=[])
-        if shop["location_id"] in blocked:
+        if shop["location_id"] in blocked or not ctx.counter_available:
             review["minutes"] = -1
             return None
         if now.minute != review["minutes"]:
@@ -245,6 +245,10 @@ async def advance(ctx: TownTick, *, blocked=()):
             base = ctx.state["hours_review"]["base"]
             shop["closing_hour"] = max(base, shop["closing_hour"] - 1)
             ctx.state["hours_review"] = {"base": base}
+            if ctx.world.current_time.hour < 11:
+                from app.sim.town_population import assign_closing_shift
+
+                assign_closing_shift(ctx)
         else:
             shop["closing_hour"] += ctx.state["extension_hours"]
         issue["status"] = "passed"

@@ -359,6 +359,62 @@ def link_decision(category, event, previous_tick, role, approvals):
     return request
 
 
+class CafeHours:
+    """Measure what was observable during the last extended hour, independently of votes."""
+
+    def __init__(self, initial):
+        self.previous = initial["businesses"][0]
+        self.base = self.previous["closing_hour"]
+        self.windows = defaultdict(Counter)
+
+    def observe(self, frame, now):
+        town = frame["town_society"]
+        shop = town["businesses"][0]
+        previous, self.previous = self.previous, shop
+        close = shop["closing_hour"]
+        if close <= self.base or now.hour != close - 1 or previous["closing_hour"] != close:
+            return
+        window = self.windows[now.date(), close]
+        window["slots"] += 1
+        window["sold"] += shop["served"] - previous["served"]
+        window["empty"] += previous["stock"] == 0
+        staff = {
+            c["to_id"]
+            for c in town["contracts"]
+            if c["kind"] == "employment" and c["from_id"] == shop["id"] and c["status"] == "active"
+        }
+        window["staffed"] += any(
+            e["tick_no"] == frame["tick"]
+            and e["event_type"] == "work"
+            and e["location_id"] == shop["location_id"]
+            and e["actor_agent_id"] in staff
+            for e in frame["recent_events"]
+        )
+        window["present"] += any(
+            a["id"] not in staff
+            and a["current_location_id"] == shop["location_id"]
+            and not a["movement"]
+            for a in frame["agents"]
+        )
+
+    def summary(self, town):
+        windows = [w for w in self.windows.values() if w["slots"] == 12]
+        issues = town["issues"]
+        reviews = issues[1:]
+        return dict(
+            extended=int(bool(issues) and issues[0]["status"] == "passed"),
+            late_windows=len(windows),
+            late_unstaffed=sum(not w["staffed"] for w in windows),
+            late_no_visitors=sum(not w["present"] for w in windows),
+            late_stockout=sum(w["empty"] > 0 for w in windows),
+            late_sales=sum(w["sold"] for w in windows),
+            reviews=len(reviews),
+            shortened=sum(i["status"] == "passed" for i in reviews),
+            retained=sum(i["status"] == "rejected" for i in reviews),
+            closing_hour=town["businesses"][0]["closing_hour"],
+        )
+
+
 def public_counts(folder, result, homes, approvals=None, writer=None):
     frames = sorted(folder.glob("[0-9]*.json"))
     first = json.loads(frames[0].read_bytes())
@@ -382,6 +438,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
     total = Counter()
     digest = sha256()
     contacts = Contacts()
+    cafe = CafeHours(first["town_society"])
     dialogs = defaultdict(list)
     outside = set()
     outings = {}
@@ -425,6 +482,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
                     expected = run + "-" + unit
                 require(actor_state.get("room_id") == expected, f"Wrong unit at {file}")
         contacts.observe(frame)
+        cafe.observe(frame, now)
         for shop in society["businesses"]:
             require(
                 shop["balance"]
@@ -591,6 +649,12 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
         **{prefix + k: total[prefix + k] for prefix in ("", "outside_") for k in LONG_CHATS},
         **contacts.summary(),
         **contacts.summary("outside_"),
+        **contacts.interruptions(),
+        **contacts.interruptions("outside_"),
+        **contacts.continuity(
+            now.date(), {k for k, v in roles.items() if v.startswith("resident-")}
+        ),
+        **cafe.summary(society),
     )
 
 
@@ -655,6 +719,12 @@ def comparisons(records, seeds=SEEDS):
         ("outside_opened", "outside_contacts"),
         ("outside_answered", "outside_opened"),
         ("outside_third_turn", "outside_answered"),
+        ("outside_left_before_reply", "outside_opened"),
+        ("outside_left_before_third", "outside_answered"),
+        ("outside_reopened", "outside_opened"),
+        ("reunited", "topic_pairs"),
+        ("revisited", "reunited"),
+        ("topic_completed", "revisited"),
         ("outside_repeats", "outside_opportunities"),
         ("outside_three_plus", None),
         *((prefix + k, None) for prefix in ("", "outside_") for k in LONG_CHATS),
@@ -747,7 +817,7 @@ def trial_metrics(path, model_usage, homes, approvals=None, writer=None):
         summary_sha256=sha256(summaries[0].read_bytes()).hexdigest(),
     )
     row.update(decisions(result))
-    if sample == "separate" or row["ticks"] != 1440:
+    if row["ticks"] != 1440 or (sample == "separate" and arm != "offline"):
         return row
     row.update(focus(result))
     require(
