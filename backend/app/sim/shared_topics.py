@@ -32,6 +32,21 @@ ANSWERS = {
     QUESTIONS["广场"]: "我觉得要是多几张长椅就好了。",
 }
 
+# Acknowledgements close a known exchange. Never echo arbitrary player or model text.
+FOLLOW_UP = {
+    ANSWERS[QUESTIONS["咖啡"]]: "我也偏爱果香，下回留意一下浅烘的豆子。",
+    ANSWERS[QUESTIONS["喷泉"]]: "那我傍晚去看看水面上的光。",
+    ANSWERS[QUESTIONS["散步"]]: "树荫下确实凉快，午后走那边正好。",
+    ANSWERS[QUESTIONS["海边"]]: "我也喜欢，听着浪声很容易忘了时间。",
+    ANSWERS[QUESTIONS["晚饭"]]: "我喜欢蛋黄嫩一点，边上也要脆。",
+    ANSWERS[QUESTIONS["工作"]]: "我懂，想通的那一刻特别痛快。",
+    ANSWERS[QUESTIONS["天气"]]: "小风天正好晒晒衣服。",
+    ANSWERS[QUESTIONS["广场"]]: "我也觉得，尤其是树下缺几个座位。",
+    "我想先看看价格。": "好，先看看菜单再决定。",
+    "我想找个空位歇一会儿。": "好，你先坐，我在附近转转。",
+    "我还在挑，得看预算。": "慢慢挑，多比两家也好。",
+}
+
 
 def shared_pair(event):
     actor, peer = event.actor_agent_id, event.target_agent_id

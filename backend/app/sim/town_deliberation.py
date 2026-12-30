@@ -68,7 +68,8 @@ async def consult(frame, ask, seen):
                 decision=choices[choice],
                 source="llm",
             )
-    for issue in town["issues"]:
+    # The original extension prompt and its votes do not apply to a rollback.
+    for issue in town["issues"][:1]:
         if issue["status"] != "open" or issue["id"] in seen:
             continue
         seen.add(issue["id"])
@@ -118,6 +119,6 @@ def apply(ctx, previous_tick):
         return
     if "projects" in ctx.state:
         ctx.state.setdefault("space_advice", {}).update(advice["space"])
-    for issue in ctx.state["issues"]:
+    for issue in ctx.state["issues"][:1]:
         if issue["status"] == "open" and issue["id"] == advice.get("issue"):
             ctx.state["negotiation"] = {"hours": advice["hours"], "votes": advice["votes"]}

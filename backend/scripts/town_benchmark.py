@@ -1,5 +1,6 @@
-"""Offline INT-025. Never serialize frames, memory contents or checkpoint rows."""
+"""Offline social benchmarks. Never serialize frames, memory contents or checkpoint rows."""
 
+import argparse
 import asyncio
 import json
 
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from scripts.outing_replay import BRANCHES, prepare, replay
 from scripts.social_matrix import database
 from scripts.social_week import offline_settings, start_town
+from scripts.town_cases import late_hours, reunion
 
 
 async def caches(db, key, pair):
@@ -230,7 +232,10 @@ async def benchmark():
             ]
         async with AsyncSession(engine, expire_on_commit=False) as db:
             knowledge = await provenance(db)
+
         return dict(
+            reunion=await reunion(engine),
+            late_hours=await late_hours(engine),
             knowledge=knowledge,
             seed=source["world_seed"],
             tick_minutes=source["tick_minutes"],
@@ -244,6 +249,40 @@ async def benchmark():
         await engine.dispose()
 
 
+def show(report):
+    print("离线固定场景  |  赴约时间相对正常场景的变化")
+    for key, label in (("control", "正常供电"), ("outage", "持续停电"), ("recovery", "短暂停电")):
+        row = report["branches"][key]
+        print(f"  {label}  {row['site']:<8} {row['delay_minutes']:+3} 分钟")
+    checks = report["knowledge"]
+    print(f"\n信息来源检查  {sum(checks.values())}/{len(checks)} 通过")
+    print("\n次日重逢  |  同一对居民，同一地点")
+    for key, label in (
+        ("blind", "关闭话题记忆"),
+        ("no_follow_up", "关闭第三句  "),
+        ("recall", "两项都启用  "),
+    ):
+        row = report["reunion"][key]
+        outcome = "提起旧话题" if row["revisited"] else "开启新话题"
+        print(f"  {label}  {row['turns']} 句  {outcome}  双向信任合计变化 {row['trust_delta']:+g}")
+    print("\n提前一小时打烊  |  每格一票  + 赞成  - 反对  . 弃权")
+    for key, label in (("quiet", "两晚无成交"), ("late_customer", "晚间一笔单")):
+        row = report["late_hours"][key]
+        yes, no, abstain = row["support"], row["oppose"], row["abstain"]
+        bar = "+" * yes + "-" * no + "." * abstain
+        print(
+            f"  {label}  {bar}  {yes:2}/{no:2}/{abstain:2}  {row['closing_hour']}:00 打烊"
+            f"  下一次 21:00 成交 {row['served_at_21']} 笔"
+        )
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--view", action="store_true", help="Display the results as a text chart")
+    args = parser.parse_args()
     offline_settings()
-    print(json.dumps(asyncio.run(benchmark()), indent=2, allow_nan=False))
+    report = asyncio.run(benchmark())
+    if args.view:
+        show(report)
+    else:
+        print(json.dumps(report, indent=2, allow_nan=False))

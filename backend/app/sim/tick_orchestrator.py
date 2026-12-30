@@ -442,7 +442,14 @@ class TickOrchestrator:
         if profile.get("tier") == "ordinary":
             from app.sim.town_population import routine
 
-            return routine(world, agent_id, profile, home_location_id)
+            return routine(
+                world,
+                agent_id,
+                profile,
+                home_location_id,
+                memory=runtime_ctx.memory_cache if runtime_ctx else None,
+                relationships=relationship_context,
+            )
         nearby_agent_id = (
             find_recent_conversation_partner(
                 world,

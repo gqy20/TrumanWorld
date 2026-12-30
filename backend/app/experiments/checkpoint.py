@@ -78,9 +78,12 @@ async def fork(engine, checkpoint: Checkpoint, *, label: str) -> Branch:
     old = parent["id"]
     new = uuid4()
     ids = {old: str(new)}
-    if parent["metadata"].get("town_society"):
+    if town := parent["metadata"].get("town_society"):
         for suffix in ("-shop", "-office-business", "-shop-hours"):
             ids[old + suffix] = str(new) + suffix
+        for issue in town.get("issues", []):
+            if issue["id"].startswith(old + "-shop-hours-"):
+                ids[issue["id"]] = str(new) + issue["id"][len(old) :]
     for table in TABLES:
         if table is RUN:
             continue

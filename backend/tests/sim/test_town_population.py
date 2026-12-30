@@ -93,3 +93,56 @@ def test_short_reply_only_once_to_present_speaker():
     chat.turn_count = 1
     actors["b"].location_id = "away"
     assert routine(world, "a", profile, "home").action_type == "rest"
+
+
+def test_yesterday_topic_prefers_trusted_present_partner_and_ends_after_third_turn():
+    from app.agent.memory_cache import MemoryCache
+    from app.sim.shared_topics import ANSWERS, FOLLOW_UP, QUESTIONS
+    from app.sim.world import ActiveConversationState
+
+    now = datetime(2026, 3, 3, 19)
+    number = next(i for i in range(24) if rota({"number": i}, now.date())[3] == 0)
+    profile = dict(number=number, workplace_location_id=None, cafe="cafe", plaza="p", shop="p")
+    actors = {k: AgentState(id=k, name=k, location_id="p") for k in "abcd"}
+    world = WorldState(current_time=now, agents=actors)
+    memory = MemoryCache(
+        dict(
+            shared_topics=[
+                dict(day="2026-03-03", related_agent_id=k, content="咖啡", location_id="p", name=k)
+                for k in "bcd"
+            ]
+        )
+    )
+    actors["d"].location_id = "away"
+
+    def decide():
+        return routine(
+            world,
+            "a",
+            profile,
+            "home",
+            memory=memory,
+            relationships={"d": {"trust": 1.0}, "c": {"trust": 0.8}},
+        )
+
+    opening = decide()
+    assert opening.target_agent_id == "c" and opening.payload["message"] == QUESTIONS["咖啡"]
+    chat = ActiveConversationState(
+        id="chat",
+        location_id="p",
+        participant_ids=["a", "c"],
+        active_speaker_id="c",
+        last_tick_no=2,
+        last_message_summary=ANSWERS[QUESTIONS["咖啡"]],
+        turn_count=2,
+    )
+    world.active_conversations["chat"] = chat
+    assert decide().payload["message"] == FOLLOW_UP[chat.last_message_summary]
+    chat.participant_ids.append("b")
+    assert decide().action_type == "rest"
+    chat.participant_ids.pop()
+    chat.turn_count = 3
+    assert decide().action_type == "rest"
+    world.active_conversations.clear()
+    world.current_time += timedelta(days=1, minutes=5)
+    assert decide().payload.get("intent_source") != "shared_topic"
