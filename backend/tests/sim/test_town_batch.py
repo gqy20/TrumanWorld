@@ -123,6 +123,7 @@ def test_budget_retains_unreported_requests_and_partial_audit(tmp_path):
         pool.hold(123)
         assert batch.budget(tmp_path)["held_usd"] == 123 / 1e9
         report = audit(tmp_path, partial=True)
+        assert report["model"] == batch.MODEL
         assert report["unmatched_requests"] == 1
         verify(tmp_path, partial=True)
         report["bound_usd"] = 0

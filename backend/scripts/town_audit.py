@@ -100,13 +100,24 @@ def check_continuity(row):
         check(0 <= int(row[prefix + "left_before_third"]) <= answered - third, row["trial"])
     for k in ("late_unstaffed", "late_no_visitors", "late_stockout"):
         series("late_windows", k)
+    attendance = ""
+    if "late_staffed_slots" in row:
+        windows, full = series("late_windows", "late_full_shifts")
+        part = windows - full - int(row["late_unstaffed"])
+        slots = int(row["late_staffed_slots"])
+        check(part >= 0 and part <= slots - full * 12 <= part * 11, (row["trial"], "staff"))
+        attendance = f"  值班 {slots}/{12 * windows} 步  全勤 {full} 晚" if windows else ""
     extended, reviews, passed, rejected, close = (
         int(row[k]) for k in ("extended", "reviews", "shortened", "retained", "closing_hour")
     )
     check(
-        extended in (0, 1) and 0 <= reviews <= 2 * extended
-        and 0 <= passed <= reviews and 0 <= rejected <= 1 and passed + rejected <= reviews
-        and 21 <= close <= 21 + 2 * extended - passed and int(row["late_sales"]) >= 0,
+        extended in (0, 1)
+        and 0 <= reviews <= 2 * extended
+        and 0 <= passed <= reviews
+        and 0 <= rejected <= 1
+        and passed + rejected <= reviews
+        and 21 <= close <= 21 + 2 * extended - passed
+        and int(row["late_sales"]) >= 0,
         (row["trial"], "cafe"),
     )
     if row["sample"] == "separate":
@@ -117,9 +128,9 @@ def check_continuity(row):
             f"{row['outside_third_turn']}  未答/未接第三句即分开 "
             f"{row['outside_left_before_reply']}/{row['outside_left_before_third']}"
             f"  重开 {row['outside_reopened']}\n"
-            f"  末小时 {row['late_windows']} 晚  无值班 {row['late_unstaffed']}"
-            f"  无顾客在场 {row['late_no_visitors']}  曾缺货 {row['late_stockout']}"
-            f"  成交 {row['late_sales']}  复议/通过/否决 {reviews}/{passed}/{rejected}"
+            f"  末小时 {row['late_windows']} 晚{attendance}  无值班 {row['late_unstaffed']}"
+            f"  未见非店员 {row['late_no_visitors']} 晚  曾缺货 {row['late_stockout']} 晚\n"
+            f"  末小时成交 {row['late_sales']} 笔  复议/通过/否决 {reviews}/{passed}/{rejected}"
             f"  {close}:00 打烊"
         )
 

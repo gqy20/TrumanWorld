@@ -404,6 +404,8 @@ class CafeHours:
         return dict(
             extended=int(bool(issues) and issues[0]["status"] == "passed"),
             late_windows=len(windows),
+            late_staffed_slots=sum(w["staffed"] for w in windows),
+            late_full_shifts=sum(w["staffed"] == 12 for w in windows),
             late_unstaffed=sum(not w["staffed"] for w in windows),
             late_no_visitors=sum(not w["present"] for w in windows),
             late_stockout=sum(w["empty"] > 0 for w in windows),
@@ -951,7 +953,7 @@ def audit(root, *, partial=False):
         excluded_locked=[d.name for d in locked],
         unmatched_requests=len(entries),
         unmatched_usd=omitted / COST_SCALE,
-        model=MODEL,
+        model=MODEL if ceiling else "offline",
         budget_usd=ceiling / COST_SCALE,
         bound_usd=used / COST_SCALE,
         estimate_usd=sum(t["estimate"] for t in tables) / COST_SCALE,

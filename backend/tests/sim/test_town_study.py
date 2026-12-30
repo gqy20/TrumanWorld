@@ -136,6 +136,8 @@ def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sa
     assert cafe.summary(town) == dict(
         extended=1,
         late_windows=2,
+        late_staffed_slots=1,
+        late_full_shifts=0,
         late_unstaffed=1,
         late_no_visitors=1,
         late_stockout=1,
@@ -171,6 +173,9 @@ def test_independent_five_day_world_has_public_metrics_without_entering_paired_s
     monkeypatch.setattr(town_study, "public_counts", lambda *_: dict(frames=1021, reunited=7))
     row = trial_metrics(trial, dict(calls=0, accepted=0, skipped=0, valid_nights=0), {})
     assert row["reunited"] == 7 and row["sample"] == "separate" and not row["included"]
+    report = town_study.audit(tmp_path)
+    assert report["model"] == "offline" and report["calls"] == 0
+    assert report["separate"] == ["offline-307"]
 
 
 def test_audit_rejects_impossible_contact_and_vote_results():
@@ -197,6 +202,8 @@ def test_audit_rejects_impossible_contact_and_vote_results():
         "outside_left_before_reply",
         "reviews",
         "late_stockout",
+        "late_staffed_slots",
+        "late_full_shifts",
     ):
         with pytest.raises(ValueError):
             check_continuity(dict(row, **{key: 1}))
