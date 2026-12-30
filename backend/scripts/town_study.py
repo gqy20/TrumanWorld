@@ -124,7 +124,8 @@ def ledger(directory, remaining, hashes, writer, approvals=None):
             stamp.utcoffset() == timedelta(0)
             and (
                 request["topic"] in SITES
-                or request["topic"] in {"reactor", "planner", "reflector", "hours", "ballot"}
+                or request["topic"]
+                in {"reactor", "planner", "reflector", "hours", "ballot", "petition", "review_vote"}
             )
             and type(request["tick"]) is int
             and (
@@ -349,6 +350,9 @@ def link_decision(category, event, previous_tick, role, approvals):
         "talk": "talk",
         "partner": "talk",
         "wording": "talk",
+        "resume": "talk",
+        "invite": "talk",
+        "report": "talk",
         "rest": "rest",
         "start_activity": "start_activity",
     }[category]
@@ -366,11 +370,25 @@ class CafeHours:
         self.previous = initial["businesses"][0]
         self.base = self.previous["closing_hour"]
         self.windows = defaultdict(Counter)
+        self.model_motions = set()
+        self.model_votes = set()
 
     def observe(self, frame, now):
         town = frame["town_society"]
         shop = town["businesses"][0]
         previous, self.previous = self.previous, shop
+        if len(town["issues"]) > 1:
+            review = town["issues"][-1]
+            for e in frame["recent_events"]:
+                if e["tick_no"] != frame["tick"] or e["event_type"] != "town_issue":
+                    continue
+                p = e["payload"]
+                if p["source"] != "llm" or p["issue_id"] != review["id"]:
+                    continue
+                if p["action"] == "propose":
+                    self.model_motions.add(review["id"])
+                elif p["action"] == "ballot":
+                    self.model_votes.add((review["id"], e["actor_agent_id"]))
         close = shop["closing_hour"]
         if close <= self.base or now.hour != close - 1 or previous["closing_hour"] != close:
             return
@@ -415,7 +433,9 @@ class CafeHours:
             late_sales=sum(w["sold"] for w in windows),
             reviews=len(reviews),
             shortened=sum(i["status"] == "passed" for i in reviews),
-            retained=sum(i["status"] == "rejected" for i in reviews),
+            reviews_rejected=sum(i["status"] == "rejected" for i in reviews),
+            model_motions=len(self.model_motions),
+            model_review_votes=len(self.model_votes),
             closing_hour=town["businesses"][0]["closing_hour"],
         )
 
@@ -730,6 +750,9 @@ def comparisons(records, seeds=SEEDS):
         ("reunited", "topic_pairs"),
         ("revisited", "reunited"),
         ("topic_completed", "revisited"),
+        ("keyword_revisited", "reunited"),
+        ("keyword_replies", "keyword_revisited"),
+        ("keyword_third", "keyword_replies"),
         ("outside_repeats", "outside_opportunities"),
         ("outside_three_plus", None),
         *((prefix + k, None) for prefix in ("", "outside_") for k in LONG_CHATS),

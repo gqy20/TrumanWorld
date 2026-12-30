@@ -149,6 +149,14 @@ def eligible_peers(world: RuntimeWorldContext, primary: str) -> list[str]:
     return peers
 
 
+def invitation_blocker(relation):
+    if relation.get("trust", 0) < 0.4:
+        return "low_trust"
+    if relation.get("relationship_level") not in ("family", "close_friend", "friend"):
+        return "unfamiliar"
+    return None
+
+
 def joint_goal(
     world: RuntimeWorldContext, peers: list[str], primary: str, *, invite_ready: bool
 ) -> Goal:
@@ -159,13 +167,10 @@ def joint_goal(
             if peer == primary
             else world.get("peer_relationships", {}).get(peer, {})
         )
-        familiar = relation.get("relationship_level") in ("family", "close_friend", "friend")
-        trusted = relation.get("trust", 0) >= 0.4
-        can_invite = invite_ready and familiar and trusted
-        if can_invite:
-            trace("invite_eligible")
-        elif invite_ready:
-            trace("low_trust" if not trusted else "unfamiliar")
+        blocker = invitation_blocker(relation)
+        can_invite = invite_ready and not blocker
+        if invite_ready:
+            trace(blocker or "invite_eligible")
         context = {**world, "nearby_relationship": relation}
         ranked = rank_goals(context, peer, can_invite=can_invite)
         candidates.append(ranked[0])

@@ -111,9 +111,18 @@ def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sa
     town = dict(
         businesses=[shop],
         contracts=[dict(kind="employment", from_id="shop", to_id="a", status="active")],
-        issues=[dict(status="passed"), dict(status="rejected")],
+        issues=[dict(status="passed"), dict(id="review", status="rejected")],
     )
     frame = dict(town_society=town, agents=[], recent_events=[], tick=0)
+    frame["recent_events"] = [
+        dict(
+            tick_no=0,
+            event_type="town_issue",
+            actor_agent_id="a",
+            payload=dict(issue_id=key, action=action, source="llm"),
+        )
+        for key, action in (("original", "ballot"), ("review", "propose"), ("review", "ballot"))
+    ]
     cafe.observe(frame, datetime(2026, 1, 1, 20, 55))
     for day in (1, 2, 3):
         for minute in range(0, 60, 5):
@@ -155,7 +164,9 @@ def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sa
         late_sales=1,
         reviews=1,
         shortened=0,
-        retained=1,
+        reviews_rejected=1,
+        model_motions=1,
+        model_review_votes=1,
         closing_hour=22,
     )
 
@@ -206,9 +217,15 @@ def test_audit_rejects_impossible_contact_and_vote_results():
         **CafeHours(town).summary(town),
     )
     assert "offline-307" in check_continuity(row)
-    assert not check_continuity(dict(row, sample="primary"))
+    assert "关键词" in check_continuity(dict(row, sample="primary", retained=24000))
+    legacy = {k: v for k, v in row.items() if not k.startswith("keyword_")}
+    legacy["retained"] = legacy.pop("reviews_rejected")
+    assert "offline-307" in check_continuity(legacy)
     for key in (
         "reunited",
+        "keyword_replies",
+        "reviews_rejected",
+        "model_review_votes",
         "ordinary_pairs",
         "outside_left_before_reply",
         "reviews",
@@ -219,6 +236,21 @@ def test_audit_rejects_impossible_contact_and_vote_results():
     ):
         with pytest.raises(ValueError):
             check_continuity(dict(row, **{key: 1}))
+
+
+def test_cost_per_link_counts_action_requests_only_and_requires_settlement():
+    from collections import Counter
+
+    from scripts.town_audit import model_cost
+
+    data = Counter()
+    assert model_cost(data) == "离线"
+    data.update(calls=4, accepted=3, estimate=1000000, reactor_cost=600000)
+    assert "无可用估算" in model_cost(data)
+    data["links"] = 2
+    assert "$0.000300" in model_cost(data)
+    data["retained"] = 24000
+    assert "无可用估算" in model_cost(data)
 
 
 def test_clock_allows_delayed_sleep_but_no_gaps_in_waking_hours():

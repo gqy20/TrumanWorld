@@ -219,8 +219,17 @@ class TownBackend(HeuristicAgentBackend):
         base = await super().decide_action(invocation, runtime_ctx)
         world = invocation.context.get("world", {})
         tick = getattr(runtime_ctx, "tick_no", None)
-        from scripts.town_choices import Change, direct_question, options, protected, visit_arrival
+        from scripts.town_choices import (
+            Change,
+            REPORTS,
+            SOCIAL_CHOICES,
+            direct_question,
+            options,
+            protected,
+            visit_arrival,
+        )
         from app.sim.shared_topics import QUESTIONS
+        from app.sim.social import INVITE, TOMORROW
 
         key = (getattr(runtime_ctx, "run_id", None), invocation.agent_id)
         question = None
@@ -252,10 +261,8 @@ class TownBackend(HeuristicAgentBackend):
             return base
         self.brain.offers.update(
             {
-                "visit"
-                if code in visits
-                else "walk"
-                if code.startswith("walk")
+                code.rstrip("0123456789")
+                if code.startswith(("walk", "visit", *SOCIAL_CHOICES))
                 else result.action_type
                 for code, result in results.items()
                 if code != "keep"
@@ -320,6 +327,8 @@ class TownBackend(HeuristicAgentBackend):
                     )
                 if question and "？" in msg:
                     return reject("counter_question")
+                if msg in REPORTS or msg in (INVITE, TOMORROW):
+                    return reject("reserved_message")
                 known = world.get("shared_topics", {}).get(action.target_agent_id, {}).get("topic")
                 if "昨天" in msg and (known not in QUESTIONS or known not in msg):
                     return reject("unsupported_recall")
@@ -344,6 +353,8 @@ class TownBackend(HeuristicAgentBackend):
                 self.brain.last_walk[key] = (elapsed, decision.target_location_id, peer)
             elif action == "start_activity":
                 self.brain.last_activity[key] = elapsed
+            elif selection and selection.startswith(SOCIAL_CHOICES):
+                kind = selection.rstrip("0123456789")
             elif action == "talk" and base.action_type == "talk":
                 kind = "wording" if peer == base.target_agent_id else "partner"
             self.brain.action_changes.setdefault(tick, []).append(

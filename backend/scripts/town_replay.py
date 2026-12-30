@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -96,6 +97,7 @@ async def capture(
     isolated=False,
 ):
     from app.sim.town_deliberation import consult, pending
+    from app.store.models import SimulationRun
 
     seen = set()
     from app.api.routes.runs import create_run
@@ -118,7 +120,6 @@ async def capture(
             key = str(created.id)
             if controlled or without_projects:
                 from copy import deepcopy
-                from app.store.models import SimulationRun
 
                 run = await db.get(SimulationRun, key)
                 meta = deepcopy(run.metadata_json)
@@ -134,8 +135,21 @@ async def capture(
             data = None
             for step in range(steps + 1):
                 if step:
+                    observation = None
+                    if ask and data:
+                        now = datetime.fromisoformat(data["world_time"])
+                        close = data["town_society"]["businesses"][0]["closing_hour"]
+                        if close > 21 and now.hour == close - 1 and now.minute + tick_minutes == 60:
+                            run = await db.get(SimulationRun, key)
+                            review = run.metadata_json["town_society"].get("hours_review", {})
+                            if review.get("nights") == 2 and "petition" not in review:
+                                observation = dict(day=review["day"], buyers=len(review["buyers"]))
                     await db.commit()
-                    advice = await consult(data, ask, seen) if ask and data else None
+                    advice = (
+                        await consult(data, ask, seen, observation=observation)
+                        if ask and data
+                        else None
+                    )
                     token = pending.set(advice)
                     try:
                         if isolated:

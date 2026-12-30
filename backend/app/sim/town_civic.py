@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from app.sim.town_deliberation import VOTES
+from app.sim.town_deliberation import REVIEW_VOTES, VOTES
 
 from app.scenario.runtime.fact_resolver import active_effect_location_ids
 
@@ -52,7 +52,8 @@ def _reviewer(ctx, blocked):
     now = ctx.world.current_time
     day = now.date().isoformat()
     step = ctx.run.tick_minutes
-    if review.get("nights", 0) < 2:
+    required = 3 if review.get("petition") == "observe" and not shop["arrears"] else 2
+    if review.get("nights", 0) < required:
         if now.hour != shop["closing_hour"] - 1 or 60 % step:
             return None
         if review.get("day") != day:
@@ -105,7 +106,7 @@ def _review_position(ctx, resident):
     if ctx.world.agents[key].workplace_id or key in ctx.state["cafe_buyers"]:
         if buyers:
             return "oppose", "保留下班后仍有人使用的时段"
-        return "support", "两晚都没有成交，赞成缩短晚班"
+        return "support", "观察期内末小时没有成交，赞成缩短晚班"
     return "abstain", "没有晚间消费或工作需求"
 
 
@@ -211,10 +212,12 @@ async def advance(ctx: TownTick, *, blocked=()):
             if not reviewing and issue["status"] == "voting"
             else {}
         )
+        motion = reviewing and action == "propose" and ctx.state["hours_review"].get("petition")
+        review_votes = issue.pop("review_votes", {}) if reviewing and action == "vote" else {}
         emit(
             action,
             issue["proposer_id"] if action != "vote" else None,
-            source="llm" if negotiation else "heuristic",
+            source="llm" if negotiation or motion else "heuristic",
         )
         issue.update(support=0, oppose=0, abstain=0, positions=[])
         for resident in ctx.residents.values():
@@ -224,10 +227,11 @@ async def advance(ctx: TownTick, *, blocked=()):
                 stance, reason = _position(
                     ctx, resident, ctx.state["extension_hours"], voting=issue["status"] == "voting"
                 )
-            vote = negotiation.get("votes", {}).get(resident["id"])
+            vote = (review_votes if reviewing else negotiation.get("votes", {})).get(resident["id"])
+            choices = REVIEW_VOTES if reviewing else VOTES
             source = "heuristic"
-            if vote in VOTES and not shop["arrears"] and shop["stock"]:
-                stance, reason, source = vote, VOTES[vote], "llm"
+            if vote in choices and not shop["arrears"] and shop["stock"]:
+                stance, reason, source = vote, choices[vote], "llm"
             issue[stance] += 1
             issue["positions"].append(dict(id=resident["id"], stance=stance, reason=reason))
             emit(

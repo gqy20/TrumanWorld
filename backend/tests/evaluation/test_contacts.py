@@ -138,6 +138,15 @@ def test_continuity_needs_the_same_pair_day_room_and_specific_alternating_lines(
     # A third participant disqualifies the thread even if two people spoke first.
     tracker.observe(frame(16, dict(say(16, "b", "today"), target_agent_id="c"), day=2))
     assert result()["revisited"] == 0
+    talk(17, "b", "昨天说的咖啡是哪里买的？", 2, "unrelated")
+    talk(18, "a", "早安！昨天约好一起散步，咱们出发吧。", 2, "appointment")
+    assert result()["keyword_revisited"] == 0
+    talk(19, "b", "昨天说的海边，今天还去吗？", 2, "free")
+    talk(20, "a", "我想去。", 2, "elsewhere")
+    assert result()["keyword_revisited"] == 1 and not result()["keyword_replies"]
+    talk(21, "a", "好呀。", 2, "free")
+    talk(22, "b", "下午见。", 2, "free")
+    assert result()["keyword_third"] == 1 and not result()["revisited"]
 
 
 def test_reopened_chat_does_not_turn_a_stale_reply_into_immediate_separation():

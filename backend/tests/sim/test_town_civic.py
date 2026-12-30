@@ -142,6 +142,75 @@ async def test_late_shift_review_is_separate_and_only_changes_hours_after_majori
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("motion", ["observe", "shorten"])
+async def test_model_can_wait_one_more_full_shift_but_only_residents_can_change_hours(town, motion):
+    from app.sim.town_deliberation import apply, consult, pending
+
+    town.business["wages"] = 100
+    await advance(town)
+    await vote(town)
+    first = town.state["issues"][0]
+    review = town.state["hours_review"]
+    review.update(nights=2, day="2026-01-03", buyers=[])
+    town.world.current_time = datetime(2026, 1, 4, 6)
+    seen, calls = set(), []
+
+    async def ask(tick, key, role, facts, choices):
+        if key not in ("petition", "review_vote"):
+            return None
+        calls.append(key)
+        assert all(name not in str(facts) for name in town.residents)
+        return motion if key == "petition" else "oppose"
+
+    frame = dict(town_society=town.state, tick=town.tick, run=dict(id=town.run.id))
+    observed = dict(day=review["day"], buyers=0)
+    advice = await consult(frame, ask, seen, observation=observed)
+    assert "petition" not in await consult(frame, ask, seen, observation=observed)
+    token = pending.set(advice)
+    try:
+        apply(town, town.tick - 1)
+        assert "petition" not in review
+        apply(town, town.tick)
+    finally:
+        pending.reset(token)
+    assert review["petition"] == motion
+    await advance(town)
+    if motion == "observe":
+        await evening(town, 4, unavailable=True)
+        assert town.state["issues"] == [first]
+        await evening(town, 5)
+        assert review["nights"] == 3
+    assert len(town.state["issues"]) == 2
+    assert town.business["closing_hour"] == 22
+    frame["tick"] = town.tick
+    ballots = await consult(frame, ask, seen)
+    assert calls == ["petition", "review_vote", "review_vote"]
+    issue_id, votes = ballots["review"]
+    votes["neighbor"] = "support"
+    token = pending.set(ballots)
+    try:
+        ballots["review"] = ("other-world", votes)
+        apply(town, town.tick)
+        assert "review_votes" not in town.state["issues"][-1]
+        ballots["review"] = (issue_id, votes)
+        apply(town, town.tick)
+    finally:
+        pending.reset(token)
+    await vote(town)
+    outcome = town.state["issues"][-1]
+    assert outcome["oppose"] == 2 and outcome["abstain"] == 1
+    assert outcome["status"] == "rejected" and town.business["closing_hour"] == 22
+    assert "review_votes" not in outcome
+    assert (
+        sum(
+            e.payload.get("action") == "ballot" and e.payload.get("source") == "llm"
+            for e in town.events
+        )
+        == 2
+    )
+
+
+@pytest.mark.asyncio
 async def test_unavailable_counter_does_not_count_as_an_empty_evening(town):
     town.business["wages"] = 100
     await advance(town)
