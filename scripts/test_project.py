@@ -81,6 +81,7 @@ class MakeTests(unittest.TestCase):
         self.assertEqual(report["mode"], "offline")
         self.assertEqual(report["invitation"], "autonomous")
         self.assertEqual(report["fork_tick"], 144)
+        self.assertEqual(report["staffing"], dict(working=1, paid=1, observed=1))
         reunion = report["reunion"]
         for key, count, revisited, completed in (
             ("blind", 3, False, False),
