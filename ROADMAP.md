@@ -8,7 +8,7 @@
 
 源码版支持[真实模型试玩](docs/engineering/UNREAL_AUTOMATION.md#居民-ai-实验)，发行包仍离线。[跨日对照](docs/engineering/INTEGRATION_TESTING.md#居民-ai-跨日对照)中，混合组的台词种类更多，重复问候仍然常见。
 
-- **核实交谈下降的原因**　[四组阶段结果](docs/engineering/INTEGRATION_TESTING.md#跨日四组阶段结果)显示住宅外长对话也减少。按相遇、开口、接话、第三句和隔日续谈逐步排查，区分相遇减少与接话失败。
+- **核实双人交谈下降的原因**　[住宅外分段结果](docs/engineering/INTEGRATION_TESTING.md#跨日四组阶段结果)显示同场机会增多，双人长会话减少。按同一对居民核对每段同场的开聊次数、未答前离场、换地点和会话重开，再单独改变一项规则做对照。
 - **再验证计划与行动**　将休息、独自散步、拜访和赴约分开，核对出发、抵达、实际接触与中断。用 UE 回放同一对居民从约定到次日见面的公开事件。
 - **复核可重复性**　保留中断账本，单列旧锁场次。按[预设方案](docs/experiments/AGENT_TRIALS.md#补充复核)用[批量实验命令](docs/engineering/UNREAL_AUTOMATION.md#批量实验)分开复核高频调用和未参与调试的新种子。
 
