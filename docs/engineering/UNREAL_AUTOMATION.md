@@ -120,7 +120,8 @@ make town-audit AI_STUDY=continuity-v2
 未纳入原配对方案的五日 `offline-种子` 样本保留为 `separate`，审计按场展示，不参加配对均值。核对以下两组公开证据。
 
 - `topic_pairs → reunited → revisited → topic_answers → topic_completed` 以一对居民和一个日期为单位。同一会话只有这两人且双方都在同场时说过话，其中有公开话题，才计入分母。只取有完整次日的样本。次日先查同场，再查相同话题的固定问句、对应答复和回应。后两句须在同一会话按步交替。只看两名普通居民时，前三项对应 `ordinary_pairs`、`ordinary_reunited` 和 `ordinary_revisited`。自由措辞的续谈可能漏计，原有宽松指标 `continued` 和 `replied` 仍保留。
-- `late_windows` 统计延时后末小时有 12 帧的晚数。`late_unstaffed` 为全程未见在职店员工作，`late_no_visitors` 为全程未见非店员静止在场，`late_stockout` 为至少一步开始时库存为零，三项可以重叠。`late_sales` 取已服务笔数增量。公开帧不显示未交付的预订，不能单靠这些计数判定哪晚满足复议资格。`reviews`、`shortened`、`retained` 按议题历史统计复议次数及通过、否决次数，进行中的复议只计入第一项。
+- `late_windows` 统计延时后末小时有 12 帧的晚数。`late_staffed_slots` 是至少有一名在职店员实际工作的步数，`late_full_shifts` 是 12 步均有店员工作的晚数。`late_unstaffed` 为全程未见在职店员工作，`late_no_visitors` 为全程未见非店员静止在场，`late_stockout` 为至少一步开始时库存为零，三项可以重叠。`late_sales` 取已服务笔数增量。公开帧不显示未交付的预订，不能单靠这些计数判定哪晚满足复议资格。`reviews`、`shortened`、`retained` 按议题历史统计复议次数及通过、否决次数，进行中的复议只计入第一项。
+- `late_listening_slots` 是末小时没有店员工作、同时有在职店员在店内聆听的步数。多人同时听只计一步。公开事件不能证明店员当时原本打算做什么。
 
 `report.json` 比较同场段数和相邻阶段转化率的配对差，分母为零时单列缺失种子。`outside_` 排除两栋住宅，适合跨分户版本比较。旧帧缺少房号时只能按当时的地点粒度统计。同场不保证居民看见对方或愿意交流。原有 `three_plus` 仍统计三句以上双向会话，与这里按同场段统计的交替发言口径不同。
 
