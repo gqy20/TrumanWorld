@@ -41,7 +41,9 @@ Two residents agree to meet in the square. Start three copies of the same mornin
 |---|---|---|
 | 06:15 in the square | 06:20 in the square | 06:25 at the café |
 
-With Python 3.13, uv and GNU Make, run `make backend-install` and then `make town-benchmark` from the repository root. This fixed-seed, offline scenario checks each resident’s recall against public dialogue and arrival events. A separate test checks repeated reports from the same source and withdrawn evidence. No UE installation, PostgreSQL server or API key is required.
+With Python 3.13, uv and GNU Make, run `make backend-install` and then `make town-benchmark-view` from the repository root. Use `make town-benchmark` for JSON. The checks run offline without UE, PostgreSQL or an API key.
+
+Two [controlled 30-resident scenarios](docs/engineering/INTEGRATION_TESTING.md#续谈与营业复议-int-026) test what changes downstream. Does a conversation pick up yesterday’s topic even when the number of turns stays the same? Can a single late customer change the outcome of a vote on café hours? The second test reloads both towns and attempts the same 9 pm counter purchase in each.
 
 [World branches](backend/app/experiments/checkpoint.py) · [Evidence tracking](backend/app/sim/knowledge.py) · [Benchmark](backend/scripts/town_benchmark.py) · [30-resident comparisons and limitations](docs/engineering/INTEGRATION_TESTING.md#跨日四组阶段结果)
 

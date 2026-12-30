@@ -41,7 +41,9 @@
 |---|---|---|
 | 06:15 在广场见面 | 06:20 恢复原约 | 06:25 改在咖啡馆见面 |
 
-在仓库根目录运行 `make town-benchmark`。安装好 [后端依赖](docs/engineering/UNREAL_AUTOMATION.md#离线社会行为基准) 后，无需 UE、PostgreSQL 或 API 密钥。这个固定种子的离线案例会核对双方记忆、公开对话和到达记录。另有独立用例检查同源转述和来源撤回。
+在仓库根目录运行 `make town-benchmark-view` 查看对照图，或用 `make town-benchmark` 输出 JSON。安装好[后端依赖](docs/engineering/UNREAL_AUTOMATION.md#离线社会行为基准)后，无需 UE、PostgreSQL 或 API 密钥。
+
+另两组[30 人固定场景](docs/engineering/INTEGRATION_TESTING.md#续谈与营业复议-int-026)分别改变居民能否提起昨日话题，以及咖啡馆延时后有没有晚间顾客。第一组检查相同的三句对话是否真的接续了旧话题。第二组跟踪店员提议、居民表决，以及读档后同一位顾客在 21 点能否买到咖啡。
 
 [世界分支](backend/app/experiments/checkpoint.py) · [记忆来源](backend/app/sim/knowledge.py) · [复现实验](backend/scripts/town_benchmark.py) · [30 人跨日对照与局限](docs/engineering/INTEGRATION_TESTING.md#跨日四组阶段结果)
 

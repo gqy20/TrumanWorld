@@ -24,7 +24,7 @@ quality: backend-lock-check backend-lint backend-format-check backend-typecheck 
 docs-check: ## 检查本地文档链接、标题锚点和首页可达性
 	$(PY) scripts/check_docs.py
 
-ENGINEERING_FILES := scripts/check_docs.py scripts/test_docs.py scripts/project.py scripts/test_cluster.py scripts/test_project.py scripts/dev_services.py scripts/database_tasks.py tools/unreal/hud_video.py tools/unreal/test_hud_video.py tools/unreal/play.py backend/scripts/town_batch.py backend/scripts/town_audit.py backend/scripts/town_study.py backend/scripts/town_benchmark.py backend/scripts/outing_replay.py
+ENGINEERING_FILES := scripts/check_docs.py scripts/test_docs.py scripts/project.py scripts/test_cluster.py scripts/test_project.py scripts/dev_services.py scripts/database_tasks.py tools/unreal/hud_video.py tools/unreal/test_hud_video.py tools/unreal/play.py backend/scripts/town_batch.py backend/scripts/town_audit.py backend/scripts/town_study.py backend/scripts/town_benchmark.py backend/scripts/town_cases.py backend/scripts/outing_replay.py
 
 engineering-test: docs-check ## 工程命令回归
 	uv run --project $(BACKEND_DIR) --frozen ruff check $(ENGINEERING_FILES)

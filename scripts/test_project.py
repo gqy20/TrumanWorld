@@ -38,6 +38,7 @@ class MakeTests(unittest.TestCase):
             "ue-test-guide",
             "town-trial",
             "town-benchmark",
+            "town-benchmark-view",
             "town-report",
             "town-plan",
             "town-batch",
@@ -71,12 +72,39 @@ class MakeTests(unittest.TestCase):
             self.assertIn(cmd, plan.stdout)
 
     def test_offline_benchmark_checks_actual_recall_and_paired_outcomes(self):
+        view = self.run_make("-n", "town-benchmark-view")
+        self.assertEqual(view.returncode, 0, view.stderr)
+        self.assertIn("scripts.town_benchmark --view", view.stdout)
         result = self.run_make("town-benchmark", "AI_MODE=full")
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["mode"], "offline")
         self.assertEqual(report["invitation"], "autonomous")
         self.assertEqual(report["fork_tick"], 144)
+        reunion = report["reunion"]
+        for key, count, revisited, completed in (
+            ("blind", 3, False, False),
+            ("no_follow_up", 2, True, False),
+            ("recall", 3, True, True),
+        ):
+            row = reunion[key]
+            self.assertTrue(row["alternating"])
+            self.assertEqual(
+                (row["turns"], row["revisited"], row["completed"]),
+                (count, revisited, completed),
+            )
+        self.assertGreater(reunion["recall"]["trust_delta"], reunion["no_follow_up"]["trust_delta"])
+        self.assertEqual(reunion["recall"]["trust_delta"], reunion["blind"]["trust_delta"])
+        for key, votes, status, closing, served in (
+            ("quiet", (17, 0, 13), "passed", 21, 0),
+            ("late_customer", (3, 14, 13), "rejected", 22, 1),
+        ):
+            row = report["late_hours"][key]
+            self.assertEqual((row["support"], row["oppose"], row["abstain"]), votes)
+            self.assertEqual(
+                (row["status"], row["closing_hour"], row["served_at_21"]),
+                (status, closing, served),
+            )
         self.assertEqual(
             report["knowledge"],
             dict(
