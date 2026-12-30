@@ -82,6 +82,48 @@ def paired(group, seeds, table):
     return lines
 
 
+def check_continuity(row):
+    def series(*keys):
+        values = [int(row[k]) for k in keys]
+        check(values == sorted(values, reverse=True) and values[-1] >= 0, (row["trial"], keys))
+        return values
+
+    pairs = series("topic_pairs", "reunited", "revisited", "topic_answers", "topic_completed")
+    regular = series("ordinary_pairs", "ordinary_reunited", "ordinary_revisited")
+    check(all(a >= b for a, b in zip(pairs[:3], regular, strict=True)), row["trial"])
+    for prefix in ("", "outside_"):
+        opened, answered, third = series(
+            prefix + "opened", prefix + "answered", prefix + "third_turn"
+        )
+        series(prefix + "opened", prefix + "reopened")
+        check(0 <= int(row[prefix + "left_before_reply"]) <= opened - answered, row["trial"])
+        check(0 <= int(row[prefix + "left_before_third"]) <= answered - third, row["trial"])
+    for k in ("late_unstaffed", "late_no_visitors", "late_stockout"):
+        series("late_windows", k)
+    extended, reviews, passed, rejected, close = (
+        int(row[k]) for k in ("extended", "reviews", "shortened", "retained", "closing_hour")
+    )
+    check(
+        extended in (0, 1) and 0 <= reviews <= 2 * extended
+        and 0 <= passed <= reviews and 0 <= rejected <= 1 and passed + rejected <= reviews
+        and 21 <= close <= 21 + 2 * extended - passed and int(row["late_sales"]) >= 0,
+        (row["trial"], "cafe"),
+    )
+    if row["sample"] == "separate":
+        return (
+            f"{row['trial']}  昨日话题/重逢/续谈/答复/第三句 {'/'.join(map(str, pairs))}"
+            f"  普通居民前三级 {'/'.join(map(str, regular))}\n"
+            f"  住宅外 开口/答复/第三句 {row['outside_opened']}/{row['outside_answered']}/"
+            f"{row['outside_third_turn']}  未答/未接第三句即分开 "
+            f"{row['outside_left_before_reply']}/{row['outside_left_before_third']}"
+            f"  重开 {row['outside_reopened']}\n"
+            f"  末小时 {row['late_windows']} 晚  无值班 {row['late_unstaffed']}"
+            f"  无顾客在场 {row['late_no_visitors']}  曾缺货 {row['late_stockout']}"
+            f"  成交 {row['late_sales']}  复议/通过/否决 {reviews}/{passed}/{rejected}"
+            f"  {close}:00 打烊"
+        )
+
+
 def verify(root, partial=False):
     folder = root / "partial" if partial else root
     ceiling, used, pool = read_pool(root)
@@ -89,6 +131,7 @@ def verify(root, partial=False):
     check(report["partial"] == partial, "report type")
     data = list(rows(folder, "seeds.csv"))
     table = {r["trial"]: r for r in data}
+    separate = []
     check(len(table) == len(data), "duplicate trial")
     totals = defaultdict(Counter)
     digests = set()
@@ -177,6 +220,9 @@ def verify(root, partial=False):
                     stages == sorted(stages, reverse=True) and stages[-1] >= 0,
                     (name, prefix, "contacts"),
                 )
+        if count(r, "frames") and "topic_pairs" in r:
+            if line := check_continuity(r):
+                separate.append(line)
         if r["sample"] != "separate" and count(r, "frames") and r["arm"] != "before":
             for k in (
                 "walk",
@@ -233,6 +279,9 @@ def verify(root, partial=False):
             SEEDS,
             {k: r for k, r in table.items() if count(r, "frames") and r["sample"] == "primary"},
         )
+    if separate:
+        print("独立五日场次（不计入配对均值）")
+        print(*separate, sep="\n")
     for sample, lines in (("primary", primary), ("replication", replication)):
         if lines:
             print(f"{'Partial' if partial else 'Final'} {sample} paired means (pp = percentage points)")

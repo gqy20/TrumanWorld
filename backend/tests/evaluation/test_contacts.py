@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app.experiments.contacts import Contacts
@@ -84,3 +86,64 @@ def test_outside_contacts_do_not_count_apartments():
     assert tracker.summary("outside_") == dict(
         outside_contacts=1, outside_opened=1, outside_answered=0, outside_third_turn=0
     )
+
+
+def test_immediate_separation_requires_adjacent_frames_and_no_repeated_opening_count():
+    tracker = Contacts()
+    tracker.observe(frame(1, say(1, "a")))
+    tracker.observe(frame(2, moving=True))
+    tracker.observe(frame(3, say(3, "a")))
+    tracker.observe(frame(4, say(4, "a", "two")))
+    tracker.observe(frame(5, say(5, "a", "three")))
+    tracker.observe(frame(6, say(6, "b", "three")))
+    tracker.observe(frame(7, rooms=("home/1", "home/2")))
+    tracker.observe(frame(8, say(8, "b")))
+    tracker.observe(frame(10, moving=True))
+    tracker.observe(frame(11, say(11, "b")))
+    tracker.observe(frame(12, day=2))
+    assert tracker.interruptions() == dict(reopened=1, left_before_reply=1, left_before_third=1)
+
+
+def test_continuity_needs_the_same_pair_day_room_and_specific_alternating_lines():
+    from app.sim.shared_topics import ANSWERS, FOLLOW_UP, QUESTIONS
+
+    tracker = Contacts()
+    question = QUESTIONS["海边"]
+    answer = ANSWERS[question]
+
+    def talk(tick, actor, line, day=1, chat="one", **options):
+        event = say(tick, actor, chat)
+        event["payload"]["message"] = line
+        tracker.observe(frame(tick, event, day=day, **options))
+
+    def result():
+        return tracker.continuity(date(2026, 1, 4), {"a", "b"})
+
+    talk(1, "a", "去海边散步吗？")
+    talk(2, "b", "好呀")
+    talk(3, "a", "海边", chat="two")
+    talk(4, "b", "行", chat="two")
+    talk(10, "a", question, 2, "remote", moving=True)
+    assert result()["topic_pairs"] == 1 and not result()["reunited"]
+    talk(11, "a", QUESTIONS["咖啡"], 2, "wrong")
+    assert result()["reunited"] == 1 and not result()["revisited"]
+    talk(12, "b", question, 2, "today")
+    talk(13, "a", answer, 2, "other")
+    assert result()["revisited"] == 1 and not result()["topic_answers"]
+    talk(14, "a", answer, 2, "today")
+    talk(15, "b", FOLLOW_UP[answer], 2, "today")
+    assert set(result().values()) == {1}
+    assert not any(tracker.continuity(date(2026, 1, 2), {"a", "b"}).values())
+    assert not tracker.continuity(date(2026, 1, 4), {"a"})["ordinary_pairs"]
+    # A third participant disqualifies the thread even if two people spoke first.
+    tracker.observe(frame(16, dict(say(16, "b", "today"), target_agent_id="c"), day=2))
+    assert result()["revisited"] == 0
+
+
+def test_reopened_chat_does_not_turn_a_stale_reply_into_immediate_separation():
+    tracker = Contacts()
+    tracker.observe(frame(1, say(1, "a")))
+    tracker.observe(frame(2, say(2, "b")))
+    tracker.observe(frame(3, say(3, "b", "new")))
+    tracker.observe(frame(4, moving=True))
+    assert tracker.interruptions() == dict(reopened=1, left_before_reply=0, left_before_third=0)

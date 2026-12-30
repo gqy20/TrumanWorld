@@ -8,6 +8,7 @@ import json
 import pytest
 
 from scripts.town_study import (
+    CafeHours,
     MODEL,
     CONFIRM,
     REUNION,
@@ -102,6 +103,103 @@ def test_only_preceding_day_dialogues_can_support_a_followup():
         "k": [(1, "b", "a", "昨天聊过喷泉。")],
     }
     assert topic_counts(dialogs) == dict(continued=1, replied=1)
+
+
+def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sales():
+    cafe = CafeHours({"businesses": [dict(closing_hour=21)]})
+    shop = dict(id="shop", location_id="cafe", served=0, stock=5, closing_hour=22)
+    town = dict(
+        businesses=[shop],
+        contracts=[dict(kind="employment", from_id="shop", to_id="a", status="active")],
+        issues=[dict(status="passed"), dict(status="rejected")],
+    )
+    frame = dict(town_society=town, agents=[], recent_events=[], tick=0)
+    cafe.observe(frame, datetime(2026, 1, 1, 20, 55))
+    for day in (1, 2, 3):
+        for minute in range(0, 60, 5):
+            frame["tick"] += 1
+            frame["agents"] = [dict(id="a", current_location_id="cafe", movement=None)]
+            if day == 2 and minute == 5:
+                frame["recent_events"] = [
+                    dict(
+                        tick_no=frame["tick"],
+                        event_type="work",
+                        actor_agent_id="a",
+                        location_id="cafe",
+                    )
+                ]
+                frame["agents"].append(dict(id="b", current_location_id="cafe", movement=None))
+                town["businesses"] = [dict(shop, served=1, stock=0)]
+            if day == 3 and minute == 15:
+                break
+            cafe.observe(frame, datetime(2026, 1, day, 21, minute))
+    assert cafe.summary(town) == dict(
+        extended=1,
+        late_windows=2,
+        late_unstaffed=1,
+        late_no_visitors=1,
+        late_stockout=1,
+        late_sales=1,
+        reviews=1,
+        shortened=0,
+        retained=1,
+        closing_hour=22,
+    )
+
+
+def test_independent_five_day_world_has_public_metrics_without_entering_paired_samples(
+    tmp_path, monkeypatch
+):
+    from scripts import town_study
+
+    trial = tmp_path / "offline-307"
+    folder = trial / "isolated" / "offline-1440-seed307"
+    folder.mkdir(parents=True)
+    (folder / "0000.json").write_text("{}")
+    result = dict(
+        seed=307,
+        tick=1440,
+        mode="offline",
+        focus_hint=False,
+        elapsed_s=100,
+        usage={"requests": 0},
+        memories=[],
+        action_outcomes={},
+    )
+    folder.with_suffix(".json").write_text(json.dumps(result))
+    monkeypatch.setattr(town_study, "household_roster", lambda _: {})
+    monkeypatch.setattr(town_study, "public_counts", lambda *_: dict(frames=1021, reunited=7))
+    row = trial_metrics(trial, dict(calls=0, accepted=0, skipped=0, valid_nights=0), {})
+    assert row["reunited"] == 7 and row["sample"] == "separate" and not row["included"]
+
+
+def test_audit_rejects_impossible_contact_and_vote_results():
+    from app.experiments.contacts import Contacts
+    from scripts.town_audit import check_continuity
+
+    tracker = Contacts()
+    town = dict(issues=[], businesses=[dict(closing_hour=21)])
+    row = dict(
+        trial="offline-307",
+        sample="separate",
+        **tracker.summary(),
+        **tracker.summary("outside_"),
+        **tracker.interruptions(),
+        **tracker.interruptions("outside_"),
+        **tracker.continuity(datetime(2026, 1, 6).date(), set()),
+        **CafeHours(town).summary(town),
+    )
+    assert "offline-307" in check_continuity(row)
+    assert not check_continuity(dict(row, sample="primary"))
+    for key in (
+        "reunited",
+        "ordinary_pairs",
+        "outside_left_before_reply",
+        "reviews",
+        "late_stockout",
+    ):
+        with pytest.raises(ValueError):
+            check_continuity(dict(row, **{key: 1}))
 
 
 def test_clock_allows_delayed_sleep_but_no_gaps_in_waking_hours():
