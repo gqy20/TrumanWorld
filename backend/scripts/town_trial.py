@@ -279,6 +279,7 @@ async def run(output, mode, steps, seed, budget_usd, *, shared=False, use_focus=
     temporary.write_text(json.dumps(result, indent=2), encoding="utf8")
     temporary.replace(folder.with_suffix(".json"))
     result.pop("public_matches")
+    result.pop("memories")
     print(json.dumps(result))
 
 

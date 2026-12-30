@@ -230,7 +230,7 @@ def focus(result):
                 groups[key] += counts[key]
                 groups[f"{goal}_{key}"] += counts[key]
     return {
-        prefix + key: groups[prefix + key]
+        ("focus_" if prefix else "") + prefix + key: groups[prefix + key]
         for prefix in ("", "wander_", "socialize_", "rest_")
         for key in ("plans", "scheduled", "observed")
     }
@@ -636,9 +636,9 @@ def comparisons(records, seeds=SEEDS):
                 ("scheduled", "plans"),
                 ("observed", "plans"),
                 ("observed", "scheduled"),
-                ("wander_observed", "wander_plans"),
-                ("socialize_observed", "socialize_plans"),
-                ("rest_observed", "rest_plans"),
+                ("focus_wander_observed", "focus_wander_plans"),
+                ("focus_socialize_observed", "focus_socialize_plans"),
+                ("focus_rest_observed", "focus_rest_plans"),
             ],
         ),
     }

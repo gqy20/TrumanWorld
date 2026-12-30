@@ -100,6 +100,26 @@ def test_public_event_can_only_link_once_to_correct_tick_resident_and_accepted_a
         link_decision("walk", event, 5, "a", approvals)
 
 
+def test_planned_rest_never_overwrites_a_model_action_receipt():
+    from scripts.town_study import focus
+
+    sample = dict(
+        action_outcomes={},
+        usage={"changes": {"rest": 1}},
+        receipts={"rest": dict(chosen=1, observed=1)},
+        memories=[
+            dict(
+                type="daily_plan",
+                tier="core",
+                focus={"rest": dict(plans=3, scheduled=3, observed=3)},
+            )
+        ],
+    )
+    row = decisions(sample) | focus(sample)
+    assert row["rest_observed"] == 1
+    assert row["focus_rest_observed"] == 3
+
+
 def test_action_receipts_cannot_claim_extra_completions_or_lost_choices():
     action = dict(chosen=1, observed=1, completed=1)
     sample = dict(
