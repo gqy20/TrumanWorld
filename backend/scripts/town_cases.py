@@ -116,11 +116,13 @@ async def reunion(engine):
 async def late_hours(engine):
     """Control arrivals, then probe the revised hours with the same counter order."""
     from app.experiments.checkpoint import capture, fork
+    from app.experiments.replay import run_trial
     from app.scenario.factory import create_scenario
     from app.sim import town_business
     from app.sim.town import TownTick, review_jobs
     from app.sim.town_civic import advance
     from app.sim.world_loader import load_tick_data
+    from app.store.models import Event
 
     async def load(db, key):
         data = await load_tick_data(
@@ -162,6 +164,37 @@ async def late_hours(engine):
         await ctx.save()
         await db.commit()
     checkpoint = await capture(engine, key)
+    # Let the scheduler, travel, work resolver and payroll run without staged attendance.
+    trial = await run_trial(engine, checkpoint, version="staffing", steps=22, until_tick=27)
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        ctx = await load(db, trial.run_id)
+        events = list(
+            await db.scalars(
+                select(Event).where(
+                    Event.run_id == trial.run_id,
+                    Event.tick_no == 27,
+                    Event.location_id == ctx.business["location_id"],
+                    Event.visibility == "public",
+                )
+            )
+        )
+        workers = {
+            e.actor_agent_id
+            for e in events
+            if e.event_type == "work" and ctx.residents[e.actor_agent_id]["tier"] == "ordinary"
+        }
+        paid = {
+            e.actor_agent_id
+            for e in events
+            if e.event_type == "town_business"
+            and e.payload.get("action") == "wage"
+            and e.payload.get("amount", 0) > 0
+        }
+        staffing = dict(
+            working=len(workers),
+            paid=len(workers & paid),
+            observed=ctx.state["hours_review"].get("nights", 0),
+        )
     results = {}
     for label, purchase in (("quiet", False), ("late_customer", True)):
         branch = await fork(engine, checkpoint, label=label)
@@ -190,4 +223,4 @@ async def late_hours(engine):
                 status=review["status"],
                 closing_hour=ctx.business["closing_hour"],
             )
-    return results
+    return results, staffing
