@@ -394,6 +394,8 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
     )
     assert (await choose(14)).target_agent_id == "peer-id"
     assert "message" in prompts[-1] and '"talk0"' in prompts[-1]
+    assert '{"action":"talk0","message":' in prompts[-1]
+    assert '{"action":"keep"}' in prompts[-1] and "禁止输出 message" in prompts[-1]
     assert (await choose(15)).action_type == "rest"
     assert (await choose(16)).payload == {"activity_type": "prepare_meal"}
     assert (await choose(35)).action_type == "rest"
@@ -503,6 +505,7 @@ async def test_only_direct_public_questions_can_bypass_the_decision_interval(mon
     async def complete(tick, topic, role, prompt, parse):
         prompts.append(prompt)
         assert not parse('{"action":"talk1","message":"你好。"}')
+        assert not parse('{"action":"talk0","message":"一句台词"}')
         assert not parse('{"action":"talk0","message":"你呢？"}')
         return parse('{"action":"talk0","message":"我喜欢果香浓一点的。"}')
 

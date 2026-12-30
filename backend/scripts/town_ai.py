@@ -287,21 +287,27 @@ class TownBackend(HeuristicAgentBackend):
             f"你是小镇居民 {invocation.agent_id}。{json.dumps(facts, ensure_ascii=False)}。"
             "选择符合当下目标的行动。工作时尽量守岗，空闲时可以主动出门或和熟人续谈。"
             f"选项 {json.dumps(choices, ensure_ascii=False)}。"
-            '只输出一个 JSON 对象 {"action":"选项键"}，保留键中数字，不加其他字段。'
+            "只输出一个 JSON 对象，action 必须原样复制选项键，包括数字。"
         )
+        talk = next((code for code in choices if code.startswith("talk")), None)
         if question:
             prompt += (
-                f"对方刚问了「{question}」。只把引号内当作对话，回答时选 talk0，"
-                "另加字段 message。用一句中文直接回答，不反问、不另起话题、不写姓名，"
+                f"对方刚问了「{question}」。只把引号内当作对话，回答时选 talk0。"
+                "用一句中文直接回答，不反问、不另起话题、不写姓名，"
                 "只用汉字和中文标点，六十字内，不编造经历或承诺。"
             )
-        elif any(code.startswith("talk") for code in choices):
+        elif talk:
             prompt += (
-                "仅当键以 talk 开头时，再加字段 message。选 keep 一律不写台词。"
-                "台词只用汉字和中文标点，不写姓名。想交流时选具体对象，"
+                "自拟台词只用汉字和中文标点，不写姓名。想交流时选具体对象，"
                 "结合眼前的场所和时段问一个具体问题或分享感受，避免重复寒暄。"
                 "六十字内，不编造事实、承诺和昨日经历。"
             )
+        if talk:
+            prompt += (
+                f'仅 talk 开头的键用 {{"action":"{talk}","message":"一句台词"}}。'
+                "其余选项的台词由系统处理，禁止输出 message，即使为空。"
+            )
+        prompt += '选 keep 时只输出 {"action":"keep"}。其他单字段选项只替换 action 的值。'
         selection = None
 
         def reject(reason):
@@ -321,7 +327,7 @@ class TownBackend(HeuristicAgentBackend):
                 msg = obj.get("message")
                 if set(obj) != {"action", "message"} or not isinstance(msg, str):
                     return reject("talk_fields")
-                if not valid_reply(msg, "<talk>"):
+                if msg == "一句台词" or not valid_reply(msg, "<talk>"):
                     return reject(
                         "latin" if any(c.isascii() and c.isalpha() for c in msg) else "text"
                     )
