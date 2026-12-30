@@ -40,7 +40,10 @@ def test_worker_identity_and_abandoned_locks(tmp_path):
         (path / "worker.json").write_text('{"pid":99999999,"started":0}')
         assert batch.state(path)["state"] == "interrupted"
     (path / "active.lock").touch()
+    (path / "isolated/hybrid-1440-seed11").mkdir(parents=True)
+    (path / "isolated/hybrid-1440-seed11/0425.json").touch()
     assert batch.state(path)["state"] == "locked"
+    assert batch.state(path)["tick"] == 425
     assert (path / "active.lock").exists()
 
 
@@ -61,6 +64,18 @@ def test_stop_drains_current_and_never_starts_next(tmp_path, monkeypatch):
         batch.controller(tmp_path),
     ):
         pass
+
+
+def test_circuit_breaker_pauses_queue_without_replaying(tmp_path, monkeypatch):
+    def fake_run(command, **kwargs):
+        assert command[command.index("--focus") + 1] == "blind"
+        return Namespace(returncode=0)
+
+    monkeypatch.setattr(batch.subprocess, "run", fake_run)
+    monkeypatch.setattr(batch, "state", lambda _: {"fallback": True})
+    assert batch.dispatch(tmp_path, OFFLINE | {"budget_usd": 1}, ["blind-11", "blind-23"])
+    assert (tmp_path / "stop.request").exists()
+    assert not (tmp_path / "blind-23").exists()
 
 
 def test_paid_preview_has_no_side_effects(tmp_path, monkeypatch):

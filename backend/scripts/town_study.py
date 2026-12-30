@@ -756,7 +756,11 @@ def audit(root, *, partial=False):
     dirs = sorted(
         d
         for d in root.iterdir()
-        if d.is_dir() and ((d / "isolated").exists() or (d / "budget.jsonl").exists())
+        if d.is_dir()
+        and any(
+            (d / field).exists()
+            for field in ("isolated", "budget.jsonl", "active.lock", "worker.json")
+        )
     )
     locked = [d for d in dirs if (d / "active.lock").exists() or (d / "worker.json").exists()]
     require(partial or not locked, "Study still running or interrupted. Use AI_PARTIAL=1")
@@ -881,7 +885,9 @@ def audit(root, *, partial=False):
             dict(r, included=True) for r in tables if r.get("frames") and r["sample"] == "primary"
         ]
         summary["including_fallback"] = comparisons(all_worlds)
-    (root / "report.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
+    temp = root / "report.json.tmp"
+    temp.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
+    temp.replace(root / "report.json")
     return summary
 
 

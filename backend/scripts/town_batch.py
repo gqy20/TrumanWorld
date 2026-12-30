@@ -55,23 +55,31 @@ def validate(plan):
 def state(path):
     if not path.exists():
         return {"state": "pending"}
+
+    def progress(status, **fields):
+        tick = max(
+            (int(p.stem) for p in (path / "isolated").glob("*/[0-9][0-9][0-9][0-9].json")),
+            default=None,
+        )
+        return dict(state=status, tick=tick, **fields)
+
     worker = path / "worker.json"
     if worker.exists():
         try:
             info = json.loads(worker.read_bytes())
             process = psutil.Process(info["pid"])
             if process.create_time() == info["started"] and process.is_running():
-                return dict(
-                    state="running", pid=process.pid, seconds=int(time.time() - info["started"])
+                return progress(
+                    "running", pid=process.pid, seconds=int(time.time() - info["started"])
                 )
         except (FileNotFoundError, psutil.NoSuchProcess):
             pass
         except (psutil.AccessDenied, KeyError, ValueError, TypeError):
             return {"state": "unknown"}
         if worker.exists():
-            return {"state": "interrupted"}
+            return progress("interrupted")
     if (path / "active.lock").exists():
-        return {"state": "locked"}
+        return progress("locked")
     summaries = list((path / "isolated").glob("*.json"))
     if len(summaries) == 1:
         result = json.loads(summaries[0].read_bytes())
@@ -82,8 +90,8 @@ def state(path):
             fallback=bool(result["usage"].get("skipped")),
         )
     if list((path / "isolated").glob("*/1440.json")):
-        return {"state": "frames_only"}
-    return {"state": "interrupted"}
+        return {"state": "frames_only", "tick": 1440}
+    return progress("interrupted")
 
 
 def budget(root):
@@ -142,6 +150,9 @@ def run_one(root, plan, name):
         result = subprocess.run(
             command, cwd=ROOT / "backend", stdout=stream, stderr=subprocess.STDOUT
         )
+    if not result.returncode and state(path).get("fallback"):
+        (root / "stop.request").touch()
+        emit(trial=name, state="draining", reason="budget or circuit breaker")
     emit(trial=name, exit_code=result.returncode)
     return result.returncode
 
@@ -265,10 +276,7 @@ def manage(root, args):
         partial = (
             not ok
             or (root / "stop.request").exists()
-            or any(
-                (root / name).exists() and state(root / name)["state"] != "completed"
-                for name in names
-            )
+            or any(state(root / name)["state"] != "completed" for name in names)
         )
         partial = partial or any(root.glob("*/active.lock")) or any(root.glob("*/worker.json"))
         if not any(root.glob("*/isolated")):

@@ -27,7 +27,7 @@ def test_partial_never_overwrites_final_or_reads_locked_world(tmp_path):
     from scripts.town_study import audit
 
     trial = tmp_path / "offline-11"
-    (trial / "isolated").mkdir(parents=True)
+    trial.mkdir()
     (trial / "active.lock").touch()
     (tmp_path / "report.json").write_text("previous")
     with pytest.raises(ValueError, match="AI_PARTIAL"):
