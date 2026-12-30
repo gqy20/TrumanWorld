@@ -3,13 +3,15 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
 import re
 import sqlite3
 from time import perf_counter
+
+import psutil
 
 from scripts.social_week import offline_settings
 
@@ -20,6 +22,19 @@ def trial_dir(root, name, study=""):
             raise ValueError("Use a simple experiment name")
     base = root / "build" / "town-ai"
     return base / "studies" / study / name if study else base / name
+
+
+@contextmanager
+def registered(output):
+    output.mkdir(parents=True, exist_ok=True)
+    worker = output / "worker.json"
+    proc = psutil.Process()
+    with worker.open("x", encoding="utf8") as f:
+        json.dump({"pid": proc.pid, "started": proc.create_time()}, f)
+    try:
+        yield
+    finally:
+        worker.unlink()
 
 
 def summarize(folder, action_changes=None):
@@ -260,7 +275,9 @@ async def run(output, mode, steps, seed, budget_usd, *, shared=False, use_focus=
         usage={"requests": 0} if mode == "offline" else brain.usage,
         **summarize(folder, None if mode == "offline" else brain.action_changes),
     )
-    (folder.with_suffix(".json")).write_text(json.dumps(result, indent=2), encoding="utf8")
+    temporary = folder.with_suffix(".tmp")
+    temporary.write_text(json.dumps(result, indent=2), encoding="utf8")
+    temporary.replace(folder.with_suffix(".json"))
     result.pop("public_matches")
     print(json.dumps(result))
 
@@ -277,14 +294,16 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.study and args.budget_usd > 5:
         parser.error("Single trial budgets cannot exceed 5 USD")
-    asyncio.run(
-        run(
-            trial_dir(Path(__file__).resolve().parents[2], args.trial, args.study),
-            args.mode,
-            args.steps,
-            args.seed,
-            args.budget_usd,
-            shared=bool(args.study),
-            use_focus=args.focus == "on",
+    output = trial_dir(Path(__file__).resolve().parents[2], args.trial, args.study)
+    with registered(output) if args.study else nullcontext():
+        asyncio.run(
+            run(
+                output,
+                args.mode,
+                args.steps,
+                args.seed,
+                args.budget_usd,
+                shared=bool(args.study),
+                use_focus=args.focus == "on",
+            )
         )
-    )

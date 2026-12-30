@@ -761,9 +761,15 @@ def audit(root, *, partial=False):
     locked = [d for d in dirs if (d / "active.lock").exists() or (d / "worker.json").exists()]
     require(partial or not locked, "Study still running or interrupted. Use AI_PARTIAL=1")
     require(dirs, "No trials to report")
-    ref = next(root.glob("after-*/isolated/*/0000.json"), None)
-    if ref is None:
-        ref = next(root.glob("offline-*/isolated/*/0000.json"), None)
+    ref = next(
+        (
+            frame
+            for d in dirs
+            if d not in locked and d.name.partition("-")[0] in {"after", "offline", "blind", "full"}
+            for frame in (d / "isolated").glob("*/0000.json")
+        ),
+        None,
+    )
     homes = household_roster(json.loads(ref.read_bytes())) if ref else {}
     ceiling, used, entries = read_pool(root)
     if partial:

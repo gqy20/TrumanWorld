@@ -1,0 +1,224 @@
+"""Independently check exported comparisons, event links, source digests and costs."""
+
+import argparse
+import csv
+from hashlib import sha256
+import json
+import math
+import random
+import statistics
+from collections import Counter, defaultdict
+from datetime import datetime
+from pathlib import Path
+
+from scripts.town_study import SEEDS, REPLICATION, read_pool
+from scripts.town_trial import trial_dir
+
+
+def check(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def rows(folder, name):
+    with (folder / name).open(encoding="utf-8-sig", newline="") as stream:
+        yield from csv.DictReader(stream)
+
+
+def count(row, key):
+    return int(row.get(key) or 0)
+
+
+def paired(group, seeds, table):
+    for name, stats in group.items():
+        right, left = name.split("_minus_")
+        for metric, summary in stats.items():
+            num, _, den = metric.partition("/")
+            values, omitted = [], []
+            for seed in seeds:
+                a = table.get(f"{left}-{seed}")
+                b = table.get(f"{right}-{seed}")
+                if not a or not b or (den and (not count(a, den) or not count(b, den))):
+                    omitted.append(seed)
+                    continue
+                if den:
+                    change = 100 * count(b, num) / count(b, den) - 100 * count(a, num) / count(
+                        a, den
+                    )
+                else:
+                    change = count(b, num) - count(a, num)
+                values.append(change)
+            n = len(values)
+            check(n == summary["n"] and omitted == summary["omitted"], metric)
+            if not n:
+                continue
+            up = sum(v > 0 for v in values)
+            down = sum(v < 0 for v in values)
+            size = up + down
+            p = min(
+                1,
+                sum(math.comb(size, j) for j in range(min(up, down) + 1)) * 2 / 2**size,
+            )
+            check(
+                [up, down, n - size, round(p, 6)]
+                == [summary[k] for k in ("higher", "lower", "ties", "sign_p")],
+                metric,
+            )
+            check(round(statistics.mean(values), 4) == summary["mean"], metric)
+            rng = random.Random(42)
+            draws = sorted(sum(rng.choices(values, k=n)) / n for _ in range(20000))
+            check(summary["ci95"] == [round(draws[j], 4) for j in (500, 19499)], metric)
+
+
+def verify(root, partial=False):
+    folder = root / "partial" if partial else root
+    ceiling, used, pool = read_pool(root)
+    report = json.loads((folder / "report.json").read_text(encoding="utf8"))
+    check(report["partial"] == partial, "report type")
+    data = list(rows(folder, "seeds.csv"))
+    table = {r["trial"]: r for r in data}
+    check(len(table) == len(data), "duplicate trial")
+    totals = defaultdict(Counter)
+    digests = set()
+    requests = {}
+    for r in rows(folder, "requests.csv"):
+        name, key = r["trial"], r["request"]
+        check(name in table and key not in requests, key)
+        check(int(key) in pool, "unknown request")
+        held, charge = pool.pop(int(key))
+        check(charge is None if not r["input"] else charge is not None, key)
+        check((held if charge is None else charge) == int(r["bound_nusd"]), key)
+        requests[key] = r
+        t = totals[name]
+        t["calls"] += 1
+        t["accepted"] += int(r["accepted"])
+        t["transport"] += r["status"] == "transport"
+        t["unknown"] += r["status"] == "unknown"
+        if r["response_hash"]:
+            digests.add(r["response_hash"])
+            t["digests"] += 1
+        if r["input"] == "":
+            check(r["accepted"] == "0" and int(r["bound_nusd"]) > 0, key)
+            t["retained"] += int(r["bound_nusd"])
+            continue
+        t["metered"] += 1
+        t["rejected"] += r["accepted"] == "0"
+        for k in ("input", "output", "written", "cached"):
+            t[k] += int(r[k])
+        peak = (
+            300 * (int(r["input"]) + int(r["written"]))
+            + 6 * int(r["cached"])
+            + 1200 * int(r["output"])
+        )
+        when = datetime.fromisoformat(r["utc"])
+        rush = when.weekday() < 5 and when.hour in (1, 2, 3, 6, 7, 8, 9)
+        price = peak if rush else peak // 2
+        check(peak == int(r["bound_nusd"]) and price == int(r["estimate_nusd"]), key)
+        t["estimate"] += price
+        t["peak"] += peak
+    linked, events = set(), set()
+    for a in rows(folder, "actions.csv"):
+        key = a["request"]
+        r = requests[key]
+        check(
+            r["trial"] == a["trial"] and r["accepted"] == "1" and r["topic"] == "reactor",
+            key,
+        )
+        check(0 <= int(r["tick"]) < int(a["event_tick"]) <= 1440, key)
+        check(key not in linked and a["event_id"] not in events, key)
+        linked.add(key)
+        events.add(a["event_id"])
+        totals[a["trial"]][a["kind"] + "_observed"] += 1
+        totals[a["trial"]][a["kind"] + "_verbatim"] += int(a["verbatim"])
+    for name, r in table.items():
+        source = root / name
+        check(trial_dir(root, name).name == name, "unexpected trial path")
+        ledger = source / "budget.jsonl"
+        digest = sha256(ledger.read_bytes()).hexdigest() if ledger.exists() else ""
+        check(digest == r["ledger_sha256"], name)
+        if r.get("summary_sha256"):
+            summaries = list((source / "isolated").glob("*.json"))
+            check(
+                len(summaries) == 1
+                and sha256(summaries[0].read_bytes()).hexdigest() == r["summary_sha256"],
+                name,
+            )
+        for k in set(totals[name]) | {
+            "calls",
+            "accepted",
+            "estimate",
+            "peak",
+            "retained",
+        }:
+            check(count(r, k) == totals[name][k], (name, k))
+        if r["sample"] != "separate" and count(r, "frames") and r["arm"] != "before":
+            for k in (
+                "walk",
+                "visit",
+                "talk",
+                "rest",
+                "partner",
+                "wording",
+                "start_activity",
+            ):
+                check(
+                    count(r, k + "_observed") == totals[name][k + "_observed"],
+                    (name, k),
+                )
+    all_counts = sum(totals.values(), Counter())
+    for k in (
+        "calls",
+        "accepted",
+        "metered",
+        "rejected",
+        "transport",
+        "digests",
+        "unknown",
+        "input",
+        "output",
+        "cached",
+        "written",
+    ):
+        check(report[k] == all_counts[k], k)
+    check(len(digests) == report["unique_ids"], "IDs")
+    check(all_counts["estimate"] / 1e9 == report["estimate_usd"], "estimate")
+    if not partial:
+        check(
+            not pool and not report["excluded_locked"] and not report["unmatched_requests"],
+            "incomplete audit",
+        )
+        check(used / 1e9 == report["bound_usd"], "budget drift")
+    check(report["unmatched_requests"] <= len(pool), "unmatched count")
+    check(
+        (all_counts["peak"] + all_counts["retained"] + round(report["unmatched_usd"] * 1e9)) / 1e9
+        == report["bound_usd"]
+        <= report["budget_usd"]
+        == ceiling / 1e9,
+        "budget",
+    )
+    included = {k: r for k, r in table.items() if r["included"] == "True"}
+    for r in included.values():
+        check(count(r, "ticks") == 1440 and not count(r, "skipped"), r["trial"])
+    paired(report["comparisons"], SEEDS, included)
+    paired(report["replication"], REPLICATION, included)
+    if "including_fallback" in report:
+        paired(
+            report["including_fallback"],
+            SEEDS,
+            {k: r for k, r in table.items() if count(r, "frames") and r["sample"] == "primary"},
+        )
+    print(
+        f"OK: {len(data)} trials, {len(requests)} requests, {len(linked)} links, paired estimates and budget."
+    )
+    print(
+        "This verifies internal consistency. Provider invoices and private frames are outside this check."
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--study", required=True)
+    parser.add_argument("--partial", action="store_true")
+    args = parser.parse_args()
+    check(args.study, "AI_STUDY required")
+    verify(trial_dir(Path(__file__).resolve().parents[2], "study", args.study).parent, args.partial)
