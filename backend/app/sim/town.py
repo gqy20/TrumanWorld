@@ -83,6 +83,7 @@ def seed_town(run, agents, locations):
         "town_society": dict(
             residents=residents,
             businesses=businesses,
+            hours_review={"base": shop["closing_hour"]},
             issues=[],
             contracts=jobs,
             organizations=[],

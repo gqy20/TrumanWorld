@@ -90,6 +90,97 @@ async def test_conditions_at_vote_can_defeat_extension(town, change):
     assert issue["status"] == "rejected" and town.business["closing_hour"] == 21
 
 
+async def vote(ctx):
+    ctx.tick += 2
+    await advance(ctx)
+    ctx.tick += 2
+    await advance(ctx)
+
+
+async def evening(ctx, day, *, purchase=False, outage=False):
+    hour = ctx.business["closing_hour"] - 1
+    for minute in range(0, 60, 5):
+        ctx.tick += 1
+        ctx.world.current_time = datetime(2026, 1, day, hour, minute)
+        if minute == 15 and purchase:
+            ctx.emit(
+                "town_business", action="sale", business_id=ctx.business["id"], actor="customer"
+            )
+        await advance(ctx, blocked={"cafe"} if outage and minute == 30 else set())
+    ctx.tick += 1
+    ctx.world.current_time = datetime(2026, 1, day + 1, 6)
+    await advance(ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("purchase", [True, False])
+async def test_late_shift_review_is_separate_and_only_changes_hours_after_majority(town, purchase):
+    town.business["wages"] = 100
+    await advance(town)
+    await vote(town)
+    (first,) = town.state["issues"]
+    assert first["status"] == "passed"
+    await evening(town, 2, outage=True)
+    await evening(town, 3, purchase=purchase)
+    assert town.state["hours_review"]["nights"] == 1
+    town.state["contracts"][0]["status"] = "fulfilled"
+    await evening(town, 4)
+    assert len(town.state["issues"]) == 1
+    town.state["contracts"][0]["status"] = "active"
+    await advance(town)
+    review = town.state["issues"][-1]
+    assert review["id"] != first["id"] and review["proposer_id"] == "barista"
+    assert town.business["closing_hour"] == 22
+    town.state["negotiation"] = dict(hours=2, votes={k: "oppose" for k in town.residents})
+    await vote(town)
+    await advance(town)
+    assert review["status"] == ("rejected" if purchase else "passed")
+    assert town.business["closing_hour"] == (22 if purchase else 21)
+    assert first["status"] == "passed"
+    assert sum(e.payload["action"] == "resolve" for e in town.events) == 2
+
+
+@pytest.mark.asyncio
+async def test_partial_hours_do_not_count_and_half_the_town_cannot_revoke(town):
+    town.business["wages"] = 100
+    await advance(town)
+    await vote(town)
+    for minute in (0, 5, 5, 15, 55):
+        town.tick += 1
+        town.world.current_time = datetime(2026, 1, 2, 21, minute)
+        await advance(town)
+    await evening(town, 3)
+    assert len(town.state["issues"]) == 1
+    assert town.state["hours_review"]["nights"] == 1
+    town.world.agents["staff"].workplace_id = None
+    await evening(town, 4)
+    await vote(town)
+    review = town.state["issues"][-1]
+    assert review["support"] == review["abstain"] == 2
+    assert review["status"] == "rejected" and town.business["closing_hour"] == 22
+
+
+@pytest.mark.asyncio
+async def test_two_hour_mandate_can_be_reduced_in_steps_but_old_towns_are_unchanged(town):
+    town.business["wages"] = 100
+    await advance(town)
+    town.state["negotiation"] = dict(hours=2, votes={"barista": "support"})
+    await vote(town)
+    assert town.business["closing_hour"] == 23
+    for day, hour in ((2, 22), (4, 21)):
+        await evening(town, day)
+        await evening(town, day + 1)
+        await vote(town)
+        assert town.business["closing_hour"] == hour
+    await evening(town, 6)
+    assert len({i["id"] for i in town.state["issues"]}) == 3
+    del town.state["hours_review"]
+    town.business["closing_hour"] = 22
+    await evening(town, 7)
+    await evening(town, 8)
+    assert len(town.state["issues"]) == 3
+
+
 def context(world):
     return build_agent_world_context(
         world=world,

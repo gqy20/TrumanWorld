@@ -183,7 +183,7 @@ class PersistenceManager:
                 paid = await ctx.refresh_residents()
                 await town_business.settle_meals(ctx, paid)
                 town_deliberation.apply(ctx, new_tick - result.tick_delta)
-                await town_civic.advance(ctx)
+                await town_civic.advance(ctx, blocked=blocked)
                 await town_org.advance(ctx)
                 await ctx.refresh_cash()
                 await play_plans.settle(ctx, blocked)

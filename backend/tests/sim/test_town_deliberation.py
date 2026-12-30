@@ -88,6 +88,14 @@ async def test_decision_scope_and_negotiation():
         apply(ctx, 1)
         assert town["space_advice"]["terrace"]["site"] == 1
         assert town["negotiation"] == dict(hours=1, votes={"a": "support", "b": "support"})
+        town.pop("negotiation")
+        town["issues"][0]["status"] = "passed"
+        town["issues"].append(dict(id="review", status="open", proposer_id="b"))
+        advice["issue"] = "review"
+        apply(ctx, 1)
+        assert "negotiation" not in town
+        follow_up = await consult(dict(town_society=town, tick=2, run=dict(id="r")), ask, set())
+        assert not follow_up.get("issue") and not follow_up["votes"]
     finally:
         pending.reset(token)
 

@@ -1,4 +1,4 @@
-"""Resident deliberation on the first extension of cafe hours."""
+"""Resident votes on cafe hours and the renewal of late shifts."""
 
 from __future__ import annotations
 
@@ -41,9 +41,78 @@ def _position(ctx, resident, hours, *, voting):
     return "abstain", "暂无晚间到店需求"
 
 
-async def advance(ctx: TownTick):
+def _reviewer(ctx, blocked):
+    """Count only complete, powered final hours. Old towns have no trial mandate."""
+    from app.sim.town import employment
+
+    review = ctx.state.get("hours_review")
+    shop = ctx.business
+    if not review or shop["closing_hour"] <= review["base"]:
+        return None
+    now = ctx.world.current_time
+    day = now.date().isoformat()
+    step = ctx.run.tick_minutes
+    if review.get("nights", 0) < 2:
+        if now.hour != shop["closing_hour"] - 1 or 60 % step:
+            return None
+        if review.get("day") != day:
+            review.update(day=day, minutes=0, customers=[])
+        if shop["location_id"] in blocked:
+            review["minutes"] = -1
+            return None
+        if now.minute != review["minutes"]:
+            return None
+        review["minutes"] += step
+        for event in ctx.events:
+            if (
+                event.event_type == "town_business"
+                and event.run_id == ctx.run.id
+                and event.tick_no == ctx.tick
+                and event.payload.get("action") == "sale"
+                and event.payload.get("business_id") == shop["id"]
+                and event.actor_agent_id in ctx.residents
+                and event.actor_agent_id not in review["customers"]
+            ):
+                review["customers"].append(event.actor_agent_id)
+        if review["minutes"] == 60:
+            review["nights"] = review.get("nights", 0) + 1
+            review["buyers"] = sorted(set(review.get("buyers", [])) | set(review["customers"]))
+        return None
+    if day == review["day"]:
+        return None
+    return next(
+        (
+            key
+            for key in sorted(ctx.residents)
+            if employment(ctx, shop["id"], key)
+            and ctx.world.agents[key].workplace_id == shop["location_id"]
+        ),
+        None,
+    )
+
+
+def _review_position(ctx, resident):
+    from app.sim.town import employment
+
+    key = resident["id"]
+    if ctx.business["arrears"]:
+        return "support", "欠薪期间先恢复休息时间"
+    if employment(ctx, ctx.business["id"], key):
+        return "support", "缩短晚班，留出休息时间"
+    buyers = ctx.state["hours_review"]["buyers"]
+    if key in buyers:
+        return "oppose", "我在这个时段买过咖啡"
+    if ctx.world.agents[key].workplace_id or key in ctx.state["cafe_buyers"]:
+        if buyers:
+            return "oppose", "保留下班后仍有人使用的时段"
+        return "support", "两晚都没有成交，赞成缩短晚班"
+    return "abstain", "没有晚间消费或工作需求"
+
+
+async def advance(ctx: TownTick, *, blocked=()):
     shop = ctx.business
     issues = ctx.state["issues"]
+    reviewing = len(issues) > 1
     if not issues:
         # Living costs also increase spent, so only settled sales identify cafe customers.
         buyers = ctx.state.setdefault("cafe_buyers", [])
@@ -82,18 +151,35 @@ async def advance(ctx: TownTick):
         action = "propose"
     else:
         issue = issues[-1]
-        if issue["status"] in ("passed", "rejected"):
+        if issue["status"] == "rejected":
             return
-        if issue["status"] == "open" and ctx.tick >= issue["deadline"] - 2:
+        if issue["status"] == "passed":
+            proposer = _reviewer(ctx, blocked)
+            if not proposer:
+                return
+            hour = shop["closing_hour"] - 1
+            issue = dict(
+                id=f"{shop['id']}-hours-{hour}",
+                title=f"复议晚班，改为 {hour}:00 打烊",
+                proposer_id=proposer,
+                status="open",
+                deadline=ctx.tick + 4,
+                result="",
+                positions=[],
+            )
+            issues.append(issue)
+            reviewing = True
+            action = "propose"
+        elif issue["status"] == "open" and ctx.tick >= issue["deadline"] - 2:
             issue["status"] = "voting"
             action = "vote"
             proposal = ctx.state.get("negotiation")
-            if proposal:
+            if not reviewing and proposal:
                 if proposal["hours"] == 1:
                     ctx.state["extension_hours"] = 1
                     issue["title"] = "咖啡馆延长营业一小时"
                     action = "amend"
-            elif any(
+            elif not reviewing and any(
                 p["stance"] == "oppose"
                 and ctx.world.agents[p["id"]].workplace_id == shop["location_id"]
                 for p in issue["positions"]
@@ -120,7 +206,11 @@ async def advance(ctx: TownTick):
         )
 
     if action != "resolve":
-        negotiation = ctx.state.get("negotiation", {}) if issue["status"] == "voting" else {}
+        negotiation = (
+            ctx.state.get("negotiation", {})
+            if not reviewing and issue["status"] == "voting"
+            else {}
+        )
         emit(
             action,
             issue["proposer_id"] if action != "vote" else None,
@@ -128,9 +218,12 @@ async def advance(ctx: TownTick):
         )
         issue.update(support=0, oppose=0, abstain=0, positions=[])
         for resident in ctx.residents.values():
-            stance, reason = _position(
-                ctx, resident, ctx.state["extension_hours"], voting=issue["status"] == "voting"
-            )
+            if reviewing:
+                stance, reason = _review_position(ctx, resident)
+            else:
+                stance, reason = _position(
+                    ctx, resident, ctx.state["extension_hours"], voting=issue["status"] == "voting"
+                )
             vote = negotiation.get("votes", {}).get(resident["id"])
             source = "heuristic"
             if vote in VOTES and not shop["arrears"] and shop["stock"]:
@@ -146,8 +239,14 @@ async def advance(ctx: TownTick):
         if ctx.tick < issue["deadline"]:
             return
 
-    if issue["support"] * 2 > len(issue["positions"]):
-        shop["closing_hour"] += ctx.state["extension_hours"]
+    ctx.state.pop("negotiation", None)
+    if issue["support"] * 2 > len(ctx.residents):
+        if reviewing:
+            base = ctx.state["hours_review"]["base"]
+            shop["closing_hour"] = max(base, shop["closing_hour"] - 1)
+            ctx.state["hours_review"] = {"base": base}
+        else:
+            shop["closing_hour"] += ctx.state["extension_hours"]
         issue["status"] = "passed"
         issue["result"] = f"通过，营业至 {shop['closing_hour']}:00"
     else:
