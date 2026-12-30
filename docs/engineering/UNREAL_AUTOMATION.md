@@ -62,6 +62,7 @@ make town-benchmark
 
 - `reunion` 固定昨晚的公开问答和次日见面条件。分别关闭普通居民话题记忆、关闭第三句回应、启用两项规则。核对交替发言、是否重提旧话题、是否接完三句，以及双方对彼此的信任值增量之和。
 - `late_hours` 从同一份延时授权分支，控制店员到岗和顾客到店。核对两晚的柜台结算、提前打烊票数、读档后的营业时间和下次 21 点的实际成交。
+- `staffing` 从同一份授权另开分支，按一小时一步推进，让居民自行通勤和值班。检查次日 21 点普通店员的公开工作和工资记录，以及实际计入的观察晚数。
 
 [赴约](INTEGRATION_TESTING.md#离线社会行为基准-int-025)与[续谈和复议](INTEGRATION_TESTING.md#续谈与营业复议-int-026)由 `make engineering-test` 回归。单例适合查行为变化，跨种子比较见下方批量实验。
 
@@ -104,6 +105,22 @@ make town-audit AI_STUDY=demo01
 已有阶段报告时，直接运行 `make town-audit AI_STUDY=crossday-v2 AI_PARTIAL=1` 查看核验后的配对均值。首次生成或统计口径更新时先运行 `make town-report AI_STUDY=crossday-v2 AI_PARTIAL=1`。正式报告去掉 `AI_PARTIAL=1`。主组和复核组分开显示，`n` 是该项有效配对数，箭头从对照组指向实验组，括号内为后者减前者，`pp` 表示百分点。无有效配对的指标不打印，缺失种子保留在报告中。
 
 完整五日世界的 `seeds.csv` 为每个世界记录四个计数。`contacts` 是两名静止居民在同一地点、同一房间连续同场的段数，换日、跳帧、移动或分开会结束一段。`opened` 要求本段有带会话编号的定向发言，`answered` 要求对方在后续步同一会话回复，`third_turn` 还要求首位说话人再接一句。同一段各阶段最多各计一次，滚动窗口中的旧发言不重复计入。
+
+`left_before_reply` 和 `left_before_third` 分别要求开口或回复后的下一帧就结束同场，且当天没有跳帧。换日、同场保持数步后才离开都不计。`reopened` 表示同一对居民连续同场期间用了多个会话编号，每段最多计一次。它们是可观察的现象，不能据此断定交谈中断的原因。
+
+**五日独立样本**　使用[离线计划](../../experiments/continuity.toml)，已有同名实验时换一个新的 `AI_STUDY`。两场各 1440 步，只用本机。已有场次仅更新统计时只运行最后两条命令。
+
+```sh
+make town-plan AI_STUDY=continuity-v2 AI_PLAN=continuity
+make town-batch AI_STUDY=continuity-v2 AI_PLAN=continuity
+make town-report AI_STUDY=continuity-v2
+make town-audit AI_STUDY=continuity-v2
+```
+
+未纳入原配对方案的五日 `offline-种子` 样本保留为 `separate`，审计按场展示，不参加配对均值。核对以下两组公开证据。
+
+- `topic_pairs → reunited → revisited → topic_answers → topic_completed` 以一对居民和一个日期为单位。同一会话只有这两人且双方都在同场时说过话，其中有公开话题，才计入分母。只取有完整次日的样本。次日先查同场，再查相同话题的固定问句、对应答复和回应。后两句须在同一会话按步交替。只看两名普通居民时，前三项对应 `ordinary_pairs`、`ordinary_reunited` 和 `ordinary_revisited`。自由措辞的续谈可能漏计，原有宽松指标 `continued` 和 `replied` 仍保留。
+- `late_windows` 统计延时后末小时有 12 帧的晚数。`late_unstaffed` 为全程未见在职店员工作，`late_no_visitors` 为全程未见非店员静止在场，`late_stockout` 为至少一步开始时库存为零，三项可以重叠。`late_sales` 取已服务笔数增量。公开帧不显示未交付的预订，不能单靠这些计数判定哪晚满足复议资格。`reviews`、`shortened`、`retained` 按议题历史统计复议次数及通过、否决次数，进行中的复议只计入第一项。
 
 `report.json` 比较同场段数和相邻阶段转化率的配对差，分母为零时单列缺失种子。`outside_` 排除两栋住宅，适合跨分户版本比较。旧帧缺少房号时只能按当时的地点粒度统计。同场不保证居民看见对方或愿意交流。原有 `three_plus` 仍统计三句以上双向会话，与这里按同场段统计的交替发言口径不同。
 

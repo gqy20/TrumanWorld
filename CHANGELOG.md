@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 五日独立离线实验新增自然重逢、续谈、中断及晚间经营统计。咖啡馆获准延时后，次日起调整普通店员的班次。柜台无人值班或没有可售库存的时段不计入[营业复议](docs/product/FEATURE_TOWN_SOCIETY.md#咖啡馆营业时间复议)。
+
 - 普通居民可找熟人续谈昨日话题并接第三句。新镇店员可依据两晚成交记录提议缩短晚班，表决历史随存档保留。`make town-benchmark-view` 展示[谈话、信任和营业复议对照](docs/engineering/INTEGRATION_TESTING.md#续谈与营业复议-int-026)。
 
 - 新增 [离线社会行为基准](docs/engineering/UNREAL_AUTOMATION.md#离线社会行为基准)。`make town-benchmark` 复现隔夜赴约与停电改约，核对信息来源。五日对照增加同场、开口、回复、第三句的分段统计。
