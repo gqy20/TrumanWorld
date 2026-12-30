@@ -1,11 +1,59 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from app.sim.tick_orchestrator import TickOrchestrator
-from app.sim.town_population import daily_plan, routine, rota
+from app.sim.town_population import assign_closing_shift, daily_plan, routine, rota
 from app.sim.world import AgentState, LocationState, WorldState
+
+
+@pytest.mark.parametrize("closing", [22, 23])
+def test_late_shift_replaces_daytime_work_and_expires_with_the_contract(closing):
+    profile = dict(
+        tier="ordinary",
+        number=13,
+        workplace_location_id="cafe",
+        cafe="cafe",
+        plaza="plaza",
+        shop="mall",
+    )
+    barista = SimpleNamespace(id="a", profile=profile)
+    shop = dict(id="store", location_id="cafe", closing_hour=closing, price=150)
+    job = dict(kind="employment", from_id="store", to_id="a", status="active", due=10)
+    now = datetime(2026, 3, 3, 6)
+    person = AgentState(id="a", name="Mia", location_id="home", workplace_id="cafe")
+    world = WorldState(
+        current_time=now,
+        agents={"a": person},
+        town_business=shop,
+        locations={key: LocationState(id=key, name=key) for key in ("home", "cafe")},
+    )
+    ctx = SimpleNamespace(
+        agents=[barista],
+        world=world,
+        tick=1,
+        business=shop,
+        state=dict(contracts=[job], hours_review={"base": 21}),
+    )
+    assign_closing_shift(ctx)
+    assert f"{closing - 4}:00–{closing}:00" in barista.current_plan["evening"]
+    world.current_time = now.replace(hour=12)
+    assert routine(world, "a", profile, "home").action_type == "rest"
+    world.current_time = now.replace(hour=closing - 4)
+    assert routine(world, "a", profile, "home").target_location_id == "cafe"
+    person.location_id = "cafe"
+    world.current_time = now.replace(hour=closing - 1)
+    assert routine(world, "a", profile, "home").action_type == "work"
+    world.current_time = now.replace(hour=closing)
+    assert routine(world, "a", profile, "home").target_location_id == "home"
+    world.current_time = now + timedelta(days=1)
+    assert rota(profile, world.current_time.date(), shop)[0] == 11
+    ctx.tick = 11
+    assign_closing_shift(ctx)
+    assert "closing_shift" not in shop
+    assert barista.current_plan == daily_plan(profile, world.current_time.date())
 
 
 @pytest.mark.asyncio

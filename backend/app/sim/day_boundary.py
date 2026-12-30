@@ -373,7 +373,7 @@ async def run_morning_planning(
         if (agent.profile or {}).get("tier") == "ordinary":
             from app.sim.town_population import daily_plan
 
-            return agent.id, agent.name, daily_plan(agent.profile, today)
+            return agent.id, agent.name, daily_plan(agent.profile, today, world.town_business)
         config_id = (agent.profile or {}).get("agent_config_id") or agent.id
         yesterday_execution = yesterday_execution_by_agent.get(agent.id, "")
 

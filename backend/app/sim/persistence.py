@@ -175,11 +175,12 @@ class PersistenceManager:
                 previous = world.current_time - timedelta(
                     minutes=result.tick_delta * world.tick_minutes
                 )
-                if (
-                    previous.date() < world.current_time.date()
-                    and get_settings().agent_learning_enabled
-                ):
-                    await remember_topics(self.session, run_id, world.current_time, new_tick)
+                if previous.date() < world.current_time.date():
+                    from app.sim.town_population import assign_closing_shift
+
+                    assign_closing_shift(ctx)
+                    if get_settings().agent_learning_enabled:
+                        await remember_topics(self.session, run_id, world.current_time, new_tick)
                 paid = await ctx.refresh_residents()
                 await town_business.settle_meals(ctx, paid)
                 town_deliberation.apply(ctx, new_tick - result.tick_delta)

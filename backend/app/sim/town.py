@@ -157,6 +157,7 @@ class TownTick:
     events: list[Event]
     world: WorldState
     state: dict
+    counter_available: bool = False
 
     @property
     def business(self):

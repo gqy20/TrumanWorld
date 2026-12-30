@@ -73,16 +73,44 @@ def populate(run, agents, locations):
         )
 
 
-def rota(profile, today):
+def assign_closing_shift(ctx):
+    """Move the later regular shift, without adding a second shift or hiring a worker."""
+    from app.sim.town import employment
+
+    review = ctx.state.get("hours_review")
+    if not review:
+        return
+    shop = ctx.business
+    old = shop.pop("closing_shift", None)
+    today = ctx.world.current_time.date()
+    for agent in ctx.agents:
+        profile = agent.profile or {}
+        if (
+            profile.get("tier") != "ordinary"
+            or profile.get("workplace_location_id") != shop["location_id"]
+            or rota(profile, today)[0] != 11
+        ):
+            continue
+        if shop["closing_hour"] > review["base"] and employment(ctx, shop["id"], agent.id):
+            shop["closing_shift"] = dict(day=today.isoformat(), number=profile["number"])
+        if old or "closing_shift" in shop:
+            agent.current_plan = daily_plan(profile, today, shop)
+        break
+
+
+def rota(profile, today, shop=None):
     i = profile["number"]
     start = 7 + (i % 3) * 4
     coffee = (12 if start == 7 else 8 if start == 11 else 13) + (i + today.toordinal()) % 2
     leisure = "plaza" if (i + today.toordinal()) % 3 else "shop"
+    shift = (shop or {}).get("closing_shift")
+    if shift and shift["day"] == today.isoformat() and shift["number"] == i:
+        return shop["closing_hour"] - 4, coffee, leisure, 0
     return start, coffee, leisure, 5 * ((i * 7 + today.toordinal()) % 6)
 
 
-def daily_plan(profile, today):
-    start, coffee, leisure, offset = rota(profile, today)
+def daily_plan(profile, today, shop=None):
+    start, coffee, leisure, offset = rota(profile, today, shop)
     shift = (
         f"{start:02}:{offset:02}–{start + 4:02}:{offset:02} 上班"
         if profile["workplace_location_id"]
@@ -90,6 +118,8 @@ def daily_plan(profile, today):
     )
     if profile["workplace_location_id"] != profile["cafe"]:
         shift += f"，{coffee:02}:{offset:02} 考虑喝咖啡"
+    if start >= 17:
+        return dict(morning="在家休息", daytime="晚班前休息", evening=shift + "，随后回家")
     return dict(
         morning="在家休息，按班表出门",
         daytime=shift,
@@ -100,7 +130,7 @@ def daily_plan(profile, today):
 def routine(world, agent_id, profile, home, *, memory=None, relationships=None):
     actor = world.agents[agent_id]
     now = world.current_time
-    start, coffee, leisure, offset = rota(profile, now.date())
+    start, coffee, leisure, offset = rota(profile, now.date(), world.town_business)
     # Round down to the simulation step, so coarse replays do not lose the first hour.
     minute = now.hour * 60 + now.minute - offset // world.tick_minutes * world.tick_minutes
     hour = minute // 60
