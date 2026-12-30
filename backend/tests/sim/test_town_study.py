@@ -63,6 +63,20 @@ def test_pairing_uses_each_world_once_and_discloses_missing_opportunities():
     assert paired([(11, None, None)], "missing") == {"n": 0, "omitted": [11]}
 
 
+def test_audit_displays_only_paired_worlds_and_distinguishes_percentage_points():
+    from scripts.town_audit import paired as audit_pairs
+
+    left, right = dict(y=1, n=4), dict(y=2, n=4)
+    missing = dict(y=0, n=0)
+    pairs = [(11, left, right), (23, left, missing)]
+    group = {"after_minus_before": {"y/n": paired(pairs, "y", "n"), "y": paired(pairs, "y")}}
+    table = {"before-11": left, "after-11": right, "before-23": left, "after-23": missing}
+    title, rate, count = audit_pairs(group, [11, 23], table)
+    assert title == "before -> after"
+    assert "n= 1" in rate and "25.00%" in rate and "50.00%" in rate and "(+25.00 pp)" in rate
+    assert "n= 2" in count and "(+0.00)" in count
+
+
 def test_long_chat_separates_an_answer_from_an_actual_return_turn():
     a, b = (0, "a", "b", "first"), (0, "b", "a", "reply")
     assert long_chat_kind([a, b, a]) == "alternating"
