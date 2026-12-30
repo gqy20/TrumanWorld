@@ -264,6 +264,9 @@ make kill-ports APPLY=1  # 仅通知当前工作树托管的服务退出
 ## 变更检查
 
 - 涉及事务时覆盖失败回滚和 seed 提交失败。场景更新区分事务内 `apply_*` 与独立提交的 `persist_*`。
-- 后端跨模块变更运行 `make backend-test`，快照或桥接变更加跑 `make contracts-check`。PostgreSQL 和真实 SDK 单独执行集成测试。
+- 后端跨模块变更运行 `make backend-test`，快照或桥接变更加跑 `make contracts-check`。常规 `make backend-integration-test` 只跑数据库等非付费集成，不加载真实 SDK 诊断。
+- 日期和计费断言固定业务时钟，过期测试手动推进时间。pytest 与 Jest 每个单测重置随机序列，独立随机生成器显式传种子。并发数据库名保留唯一标识。
+- 第三方请求用 `httpx.MockTransport`、假 SDK 或模拟的 `fetch`。后端单测拦截外部网络解析和连接，保留回环地址。Jest 调用未模拟的 `fetch` 会报错。
+- 真实 SDK 诊断仅限本地 `make backend-live-sdk-test AI_PAID=1`，可能产生费用，不计入小镇实验共享预算。CI 与常规测试禁用真实 SDK 和付费小镇实验。
 - 页面流程放在 `frontend/app/__tests__/`，组件测试就近放在 `__tests__/`。Phaser 投影和状态同步放在 `frontend/components/phaser/__tests__/`，页面测试可模拟绘制运行时。
 - 测试文件接近千行时按行为主题拆分。提交约定见[贡献指南](../../CONTRIBUTING.md)。

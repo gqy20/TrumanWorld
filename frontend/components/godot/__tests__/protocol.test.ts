@@ -5,6 +5,9 @@ import {
 } from "../protocol";
 
 describe("Godot protocol", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
   test("creates a versioned host envelope", () => {
     const envelope = createGodotEnvelope("initialize", "run-1", 3, { map_id: "map-1" });
 
@@ -12,6 +15,7 @@ describe("Godot protocol", () => {
       protocol_version: GODOT_PROTOCOL_VERSION,
       run_id: "run-1",
       sequence: 3,
+      sent_at: "2026-03-02T09:00:00.000Z",
       type: "initialize",
       payload: { map_id: "map-1" },
     });

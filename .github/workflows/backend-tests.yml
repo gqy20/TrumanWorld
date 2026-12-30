@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "experiments/**"
       - "contracts/**"
       - "frontend/public/world/**"
       - "tools/unreal/**"
@@ -20,6 +21,7 @@ on:
     branches: [main]
     paths:
       - "backend/**"
+      - "experiments/**"
       - "contracts/**"
       - "frontend/public/world/**"
       - "tools/unreal/**"
@@ -32,6 +34,10 @@ on:
       - "scripts/**"
       - ".github/workflows/backend-tests.yml"
   workflow_dispatch:
+
+env:
+  TRUMANWORLD_OFFLINE_TESTS: "1"
+  TRUMANWORLD_RUN_LIVE_SDK_TESTS: "0"
 
 concurrency:
   group: backend-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

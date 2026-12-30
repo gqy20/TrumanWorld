@@ -36,6 +36,19 @@ format: ## 格式化后端代码与测试
 	$(BACKEND_RUN) ruff format app tests
 
 backend-test backend-test-ci backend-integration-test: export TRUMANWORLD_LLM_API_KEY := $(BACKEND_TEST_ENV)
+backend-test backend-test-ci backend-integration-test engineering-test ue-tools-test contracts-check: override export TRUMANWORLD_OFFLINE_TESTS := 1
+backend-test backend-test-ci backend-integration-test: override export TRUMANWORLD_RUN_LIVE_SDK_TESTS := 0
+
+.PHONY: backend-live-sdk-test
+backend-live-sdk-test: ## 仅本地真实 SDK 诊断，显式 AI_PAID=1，可能产生费用
+ifneq ($(origin AI_PAID):$(AI_PAID),command line:1)
+	$(error Live SDK tests require AI_PAID=1 on the command line)
+else ifneq ($(strip $(CI)$(GITHUB_ACTIONS)$(TRUMANWORLD_OFFLINE_TESTS)),)
+	$(error Live SDK tests are disabled in CI and offline tests)
+else
+	$(BACKEND_RUN) python -X utf8 -m pytest -q tests/integration/test_sdk_initialize.py tests/integration/test_sdk_stability.py
+endif
+backend-live-sdk-test: export TRUMANWORLD_RUN_LIVE_SDK_TESTS := 1
 
 backend-test: ## 运行后端非集成测试
 	$(BACKEND_RUN) python -X utf8 -m pytest -m "not integration" $(PYTEST_ARGS)
@@ -45,7 +58,7 @@ backend-test-ci: ## 运行后端测试并生成覆盖率 XML
 
 backend-integration-test: export TRUMANWORLD_TEST_POSTGRES_URL ?= $(DATABASE_URL)
 backend-integration-test: ## 在指定 PostgreSQL 服务上创建临时库并运行集成测试
-	$(BACKEND_RUN) python -X utf8 -m pytest -m integration
+	$(BACKEND_RUN) python -X utf8 -m pytest -m integration --ignore=tests/integration/test_sdk_initialize.py --ignore=tests/integration/test_sdk_stability.py
 
 benchmark-reactor-pool: ## 测量后端反应池性能
 	$(BACKEND_RUN) python -X utf8 scripts/benchmark_reactor_pooling.py --base-url http://127.0.0.1:$(BACKEND_PORT)/api --ticks 10 --seed-demo

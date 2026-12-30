@@ -499,7 +499,9 @@ describe('API', () => {
 describe('getSystemMetrics', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.useFakeTimers()
   })
+  afterEach(() => jest.useRealTimers())
 
   it('sums labeled series instead of requiring an exact label set', async () => {
     const metricsText = [
@@ -521,6 +523,7 @@ describe('getSystemMetrics', () => {
 
     const metrics = await getSystemMetrics()
     expect(metrics).not.toBeNull()
+    expect(metrics?.scrapedAt).toBe(Date.UTC(2026, 2, 2, 9))
     expect(metrics?.processResidentMemoryBytes).toBe(123456)
     expect(metrics?.tickTotal.inlineSuccess).toBe(23)
     expect(metrics?.llmCallTotal).toBe(141)

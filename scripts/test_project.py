@@ -30,6 +30,7 @@ class MakeTests(unittest.TestCase):
             "doctor",
             "docs-check",
             "backend-test",
+            "backend-live-sdk-test",
             "ue-build",
             "ue-showcase",
             "ue-benchmark",
@@ -67,6 +68,17 @@ class MakeTests(unittest.TestCase):
             "frontend build",
         ):
             self.assertIn(cmd, plan.stdout)
+
+    def test_real_sdk_is_not_part_of_ci_or_ordinary_integration(self):
+        checks = self.run_make("-n", "ci")
+        self.assertEqual(checks.returncode, 0, checks.stderr)
+        self.assertIn("--ignore=tests/integration/test_sdk_stability.py", checks.stdout)
+        self.assertIn("--ignore=tests/integration/test_sdk_initialize.py", checks.stdout)
+        self.assertNotIn("scripts.town_trial", checks.stdout)
+        for flags in (("AI_PAID=0",), ("AI_PAID=1", "CI=true")):
+            blocked = self.run_make("-n", "backend-live-sdk-test", *flags)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn("Live SDK tests", blocked.stderr)
 
     def test_study_commands_require_explicit_paid_switch(self):
         actions = ("plan", "batch", "status", "budget", "stop", "resume")

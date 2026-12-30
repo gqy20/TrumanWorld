@@ -8,6 +8,7 @@ const createJestConfig = nextJest({
 const config: Config = {
   displayName: "trumanworld-frontend",
   testEnvironment: "jsdom",
+  fakeTimers: { now: Date.UTC(2026, 2, 2, 9) },
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",

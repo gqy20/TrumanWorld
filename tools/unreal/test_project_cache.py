@@ -2,7 +2,6 @@ import os
 import shutil
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +13,9 @@ class CacheTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.object(cache, "ROOT", self.root))
+        self.now = 1_750_000_000
+        clock = self.enterContext(patch.object(cache, "time"))
+        clock.time.return_value = self.now
         self.run_dir = self.root / cache.RUNS["packaged"] / "run-1"
         self.run_dir.mkdir(parents=True)
 
@@ -21,7 +23,7 @@ class CacheTest(unittest.TestCase):
         file = self.root / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(b"cache")
-        then = time.time() - 30 * 86400
+        then = self.now - 30 * 86400
         os.utime(file, (then, then))
         return file
 

@@ -33,6 +33,8 @@ For frontend dependency and script workflows, use `pnpm` in `frontend/`. For fro
 Python targets 3.13+, uses 4-space indentation, and is formatted by Ruff with a 100-character line limit. Keep backend modules `snake_case`, classes `PascalCase`, and constants `UPPER_SNAKE_CASE`. TypeScript/React code in `frontend/` uses 2-space indentation, component names in `PascalCase`, and route files following Next.js App Router conventions such as `app/page.tsx` and `app/layout.tsx`.
 
 ## Testing Guidelines
+
+Pin wall clocks for date-dependent assertions and advance the clock explicitly. Seed randomized tests per case. Use mock transports or fake SDKs for third-party calls. Never load real model credentials or run paid diagnostics in normal tests or CI. Keep integration database identifiers unique and use monotonic time for real deadlines.
 Backend tests use `pytest` with `pytest-asyncio`; name files `test_*.py` and keep test names behavior-focused, for example `test_get_agent_returns_404_when_agent_missing`. Add tests alongside backend changes, especially for API endpoints, repositories, and simulation behavior. Frontend tests use Jest + @testing-library/react; test files live in `__tests__/` directories alongside source modules. Run `make frontend-test` after UI changes.
 
 ## Commit & Pull Request Guidelines
