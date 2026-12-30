@@ -30,11 +30,13 @@ def count(row, key):
 
 
 def paired(group, seeds, table):
+    lines = []
     for name, stats in group.items():
         right, left = name.split("_minus_")
+        heading = f"{left} -> {right}"
         for metric, summary in stats.items():
             num, _, den = metric.partition("/")
-            values, omitted = [], []
+            values, omitted, baseline, treatment = [], [], [], []
             for seed in seeds:
                 a = table.get(f"{left}-{seed}")
                 b = table.get(f"{right}-{seed}")
@@ -42,12 +44,12 @@ def paired(group, seeds, table):
                     omitted.append(seed)
                     continue
                 if den:
-                    change = 100 * count(b, num) / count(b, den) - 100 * count(a, num) / count(
-                        a, den
-                    )
+                    baseline.append(100 * count(a, num) / count(a, den))
+                    treatment.append(100 * count(b, num) / count(b, den))
                 else:
-                    change = count(b, num) - count(a, num)
-                values.append(change)
+                    baseline.append(count(a, num))
+                    treatment.append(count(b, num))
+                values.append(treatment[-1] - baseline[-1])
             n = len(values)
             check(n == summary["n"] and omitted == summary["omitted"], metric)
             if not n:
@@ -68,6 +70,16 @@ def paired(group, seeds, table):
             rng = random.Random(42)
             draws = sorted(sum(rng.choices(values, k=n)) / n for _ in range(20000))
             check(summary["ci95"] == [round(draws[j], 4) for j in (500, 19499)], metric)
+            if heading:
+                lines.append(heading)
+                heading = None
+            unit = "%" if den else ""
+            lines.append(
+                f"  {metric:<36} n={n:2}  {statistics.mean(baseline):7.2f}{unit}"
+                f" -> {statistics.mean(treatment):7.2f}{unit}"
+                f"  ({summary['mean']:+.2f}{' pp' if den else ''})"
+            )
+    return lines
 
 
 def verify(root, partial=False):
@@ -213,14 +225,18 @@ def verify(root, partial=False):
     included = {k: r for k, r in table.items() if r["included"] == "True"}
     for r in included.values():
         check(count(r, "ticks") == 1440 and not count(r, "skipped"), r["trial"])
-    paired(report["comparisons"], SEEDS, included)
-    paired(report["replication"], REPLICATION, included)
+    primary = paired(report["comparisons"], SEEDS, included)
+    replication = paired(report["replication"], REPLICATION, included)
     if "including_fallback" in report:
         paired(
             report["including_fallback"],
             SEEDS,
             {k: r for k, r in table.items() if count(r, "frames") and r["sample"] == "primary"},
         )
+    for sample, lines in (("primary", primary), ("replication", replication)):
+        if lines:
+            print(f"{'Partial' if partial else 'Final'} {sample} paired means (pp = percentage points)")
+            print(*lines, sep="\n")
     print(
         f"OK: {len(data)} trials, {len(requests)} requests, {len(linked)} links, paired estimates and budget."
     )
