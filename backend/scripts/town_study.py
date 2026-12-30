@@ -15,6 +15,7 @@ from statistics import mean
 from uuid import UUID
 
 from app.agent.replanning import CAFE_MEETING
+from app.experiments.contacts import Contacts
 from app.sim.shared_topics import QUESTIONS
 from app.sim.social import CONFIRM, REUNION, TOMORROW
 from app.sim.town_deliberation import SITES
@@ -364,6 +365,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
     linked, quotes = Counter(), Counter()
     total = Counter()
     digest = sha256()
+    contacts = Contacts()
     dialogs = defaultdict(list)
     outside = set()
     outings = {}
@@ -406,6 +408,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
                 ):
                     expected = run + "-" + unit
                 require(actor_state.get("room_id") == expected, f"Wrong unit at {file}")
+        contacts.observe(frame)
         for shop in society["businesses"]:
             require(
                 shop["balance"]
@@ -564,6 +567,8 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
         **{f"work_{actor}": workers_at[actor] for actor in ("alice", "truman", "friend", "spouse")},
         **outing_counts(outings.values(), start, now),
         **topic_counts(dialogs),
+        **contacts.summary(),
+        **contacts.summary("outside_"),
     )
 
 
@@ -620,6 +625,14 @@ def comparisons(records, seeds=SEEDS):
         ("three_plus", None),
         ("two_way", None),
         ("three_plus", "conversations"),
+        ("contacts", None),
+        ("opened", "contacts"),
+        ("answered", "opened"),
+        ("third_turn", "answered"),
+        ("outside_contacts", None),
+        ("outside_opened", "outside_contacts"),
+        ("outside_answered", "outside_opened"),
+        ("outside_third_turn", "outside_answered"),
         ("outside_repeats", "outside_opportunities"),
         ("outside_three_plus", None),
         ("continued", None),
