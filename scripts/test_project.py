@@ -1,5 +1,7 @@
 """Make surface regressions, independent of UE, Docker and a configured database."""
 
+import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -35,6 +37,13 @@ class MakeTests(unittest.TestCase):
             "ue-test-guide",
             "town-trial",
             "town-report",
+            "town-plan",
+            "town-batch",
+            "town-status",
+            "town-budget",
+            "town-stop",
+            "town-resume",
+            "town-audit",
             "ue-ai-play",
             "ue-ai-check",
             "ue-device-check",
@@ -58,6 +67,36 @@ class MakeTests(unittest.TestCase):
             "frontend build",
         ):
             self.assertIn(cmd, plan.stdout)
+
+    def test_study_commands_require_explicit_paid_switch(self):
+        actions = ("plan", "batch", "status", "budget", "stop", "resume")
+        plan = self.run_make("-n", *("town-" + a for a in actions), "AI_STUDY=demo")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        for action in actions:
+            self.assertIn(f'scripts.town_batch {action} --study "demo"', plan.stdout)
+        self.assertNotIn("--paid", plan.stdout)
+        self.assertNotIn("powershell", plan.stdout.lower())
+        with patch.dict(os.environ, {"AI_PAID": "1"}):
+            inherited = self.run_make("-n", "town-batch", "AI_STUDY=demo")
+            self.assertNotIn("--paid", inherited.stdout)
+        for target in ("town-batch", "town-resume"):
+            paid = self.run_make("-n", target, "AI_STUDY=demo", "AI_PAID=1")
+            self.assertIn("--paid", paid.stdout)
+        partial = self.run_make("-n", "town-report", "town-audit", "AI_PARTIAL=1")
+        self.assertEqual(partial.stdout.count("--partial"), 2)
+
+    def test_shipped_plans_are_valid_and_read_only(self):
+        for name, worlds in (
+            ("smoke", 3),
+            ("crossday-v2", 48),
+            ("crossday-stress", 4),
+            ("crossday-replication", 36),
+        ):
+            plan = self.run_make("town-plan", "AI_STUDY=ci-read-only", f"AI_PLAN={name}")
+            self.assertEqual(plan.returncode, 0, plan.stderr)
+            row = json.loads(plan.stdout.splitlines()[-1])
+            self.assertEqual(row["worlds"], worlds)
+            self.assertEqual(row["plan"]["budget_usd"], 0 if name == "smoke" else 10)
 
     def test_town_trials_default_to_offline(self):
         plan = self.run_make("-n", "town-trial", "ue-ai-play", "ue-ai-check")

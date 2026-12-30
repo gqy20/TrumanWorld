@@ -166,6 +166,8 @@ curl -X POST "$api/runs/RUN_ID/start"
 
 在仓库根运行 `make` 或 `make help` 查看分组命令。使用原生 GNU Make 4.4，Windows 无需 Git Bash。根 Makefile 定义共享变量，`make/*.mk` 按功能维护入口，Python 负责任务执行与进程管理。新增目标需声明 `.PHONY`，在目标行尾用 `##` 写用途，并更新回归检查。
 
+[居民批量实验](UNREAL_AUTOMATION.md#批量实验)统一使用 `make town-*`。单次排障可检查进程和日志，重复的调度、核账和统计放入有测试的项目代码。
+
 | 目的 | 命令和条件 |
 |---|---|
 | 开发环境 | `make doctor` 列出基础工具版本，`make ue-doctor` 检查 UE 5.9 与编译器 |

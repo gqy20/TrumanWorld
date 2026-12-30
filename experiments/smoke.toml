@@ -1,0 +1,6 @@
+model = "offline"
+steps = 1
+seeds = [11, 23, 37]
+groups = ["offline"]
+concurrency = 2
+budget_usd = 0

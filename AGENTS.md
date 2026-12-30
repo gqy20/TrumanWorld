@@ -8,6 +8,8 @@ Use `uv` for Python environments, dependencies, and commands. The Python project
 
 Run `make help` from the repo root. Use existing Make targets for routine builds, runs, tests and final acceptance. Use lower-level commands for diagnostics, dependency updates or tasks without a target. Add repeatable workflows in `make/*.mk` with a phony target, inline `##` help, a regression check and matching documentation. Keep recipes usable from native Windows GNU Make and Linux. Reuse the same targets in CI.
 
+Manage studies with the `town-*` targets in `make/experiments.mk`. Keep orchestration in tested Python code. Do not replace the scheduler, status, budget, reporting or audit targets with PowerShell loops or inline scripts. Preview paid runs with `make town-plan`. Preserve interrupted trials, locks and unsettled reservations. See [batch studies](docs/engineering/UNREAL_AUTOMATION.md#批量实验).
+
 - `make ue-build`, `make ue-play`, `make ue-test`, `make ue-showcase`: build, play, test or record the editor demo.
 - `make acceptance-local`: run CI and UE verification against a temporary PostgreSQL cluster. Set `PG_BIN` if necessary. See [development](docs/engineering/DEVELOPMENT.md).
 

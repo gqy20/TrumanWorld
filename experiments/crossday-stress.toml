@@ -1,0 +1,6 @@
+model = "deepseek/deepseek-v4.1-flash"
+steps = 1440
+seeds = [11, 67, 127, 197]
+groups = ["full"]
+concurrency = 2
+budget_usd = 10

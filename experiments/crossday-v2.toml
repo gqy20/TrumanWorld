@@ -1,0 +1,7 @@
+# Historical baseline worlds are read-only. Never recreate them with current rules.
+model = "deepseek/deepseek-v4.1-flash"
+steps = 1440
+seeds = [11, 23, 37, 53, 67, 83, 97, 109, 127, 149, 173, 197]
+groups = ["before", "after", "blind", "offline"]
+concurrency = 4
+budget_usd = 10

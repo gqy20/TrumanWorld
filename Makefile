@@ -36,5 +36,5 @@ install: backend-install frontend-install sync-agent-logos ## 安装开发依赖
 sync-agent-logos: ## 同步居民图标
 	@$(BOOT) logos
 
-include make/frontend.mk make/assets.mk make/unreal.mk make/cache.mk make/quality.mk make/package.mk
+include make/frontend.mk make/assets.mk make/experiments.mk make/unreal.mk make/cache.mk make/quality.mk make/package.mk
 include make/database.mk make/backend.mk make/dev.mk

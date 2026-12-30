@@ -57,6 +57,26 @@ make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
 
 若已保存第 1440 步但缺少汇总，报告按 `frames_only` 标记，只复核公开事件和用量。未保存的决策字段留空，该场不进入配对比较。
 
+### 批量实验
+
+从仓库根目录执行。以下例子运行三个离线世界，最多两个并发，每个只推进一步，结束时自动生成报告。再次试跑请换一个新的研究名。
+
+```sh
+make town-plan AI_STUDY=demo01 AI_PLAN=smoke
+make town-batch AI_STUDY=demo01 AI_PLAN=smoke
+make town-status AI_STUDY=demo01
+make town-budget AI_STUDY=demo01
+make town-audit AI_STUDY=demo01
+```
+
+研究名 `AI_STUDY` 决定存档和共享预算。方案名 `AI_PLAN` 对应 [experiments](../../experiments/) 下的 TOML，默认读上次保存的方案，首次使用时默认与研究同名。批次记录 Git 版本、模型、步数、种子、分组、并发和美元上限。续跑同一方案时校验版本和配置。每场的 `run.log` 与数据保存在同一目录。
+
+- **预览**　`make town-plan AI_STUDY=crossday-v2` 只读。含付费组的批次和续跑默认只预览，必须在命令行显式加 `AI_PAID=1` 才执行。批量预算从方案读取，显式传入 `AI_BUDGET_USD` 时必须与方案一致。单场 `town-trial` 仍由 `AI_MODE` 控制收费。
+- **分组**　`before` 只读取历史记录。主组、`crossday-stress` 和 `crossday-replication` 应沿用同一个研究名，以 `town-resume AI_PLAN=方案名` 切换到不重叠的场次，共用原预算。新建研究会建立另一份预算。
+- **暂停**　`make town-stop AI_STUDY=demo01` 停止派发，正在运行的世界会继续完成并可能产生费用。若某场结束时发现预算不足或网络熔断导致咨询跳过，自动暂停派发。关闭终端会丢失内存中的模拟状态。
+- **恢复**　`make town-resume AI_STUDY=demo01` 只派发未启动场次。进程号与启动时间不符标为 `interrupted`，旧空锁标为 `locked`。已有目录不重用，未结算请求保留预留。
+- **阶段报告**　`make town-report town-audit AI_STUDY=crossday-v2 AI_PARTIAL=1` 写入并检查 `partial/`，跳过持锁场次，单列未匹配笔数和金额。全部退出后去掉 `AI_PARTIAL` 生成和核对正式报告。审计检查源文件摘要、请求用量、行动编号和配对统计。计划类别列使用 `focus_` 前缀，避免与即时行动回执重名。
+
 ## 人物生成前置条件
 
 安装 uv、同步 backend 项目环境及 Blender 5.2。CLI 优先使用 `BLENDER` 指定的完整 exe 路径，其次查找 `.tools/blender/blender.exe` 和用户目录 `.local/bin/blender-5.2*/blender.exe`。`characters` 只写入 Saved/Automation/characters 和生成资产目录，不改动旧 Godot 模型或 LFS 指针。首次创建沙盒先执行 check。
