@@ -15,6 +15,7 @@ from scripts.town_study import (
     decisions,
     ledger,
     link_decision,
+    long_chat_kind,
     next_frame,
     outing_counts,
     paired,
@@ -60,6 +61,16 @@ def test_pairing_uses_each_world_once_and_discloses_missing_opportunities():
     assert r["higher"] == 1 and r["ties"] == 1 and r["lower"] == 0
     assert r["mean"] == 50 and r["ci95"] == [0, 100] and r["sign_p"] == 1
     assert paired([(11, None, None)], "missing") == {"n": 0, "omitted": [11]}
+
+
+def test_long_chat_separates_an_answer_from_an_actual_return_turn():
+    a, b = (0, "a", "b", "first"), (0, "b", "a", "reply")
+    assert long_chat_kind([a, b, a]) == "alternating"
+    assert long_chat_kind([b, b, a, a, b]) == "alternating"
+    assert long_chat_kind([a, b, b]) == "single_switch"
+    assert long_chat_kind([a, a, b]) == "single_switch"
+    assert long_chat_kind([a, b, (0, "b", "c", "other")]) == "multiparty"
+    assert long_chat_kind([a, b, (0, "a", None, "unknown")]) == "unaddressed"
 
 
 def test_only_preceding_day_dialogues_can_support_a_followup():

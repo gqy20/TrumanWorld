@@ -6,6 +6,7 @@ from contextlib import closing
 import csv
 from datetime import datetime, timedelta
 from hashlib import sha256
+from itertools import pairwise
 import json
 from math import comb
 from pathlib import Path
@@ -280,6 +281,21 @@ def outing_counts(speech, start, end):
     return dict(confirmed=confirmed, due=due, met=met)
 
 
+LONG_CHATS = ("alternating", "single_switch", "multiparty", "unaddressed")
+
+
+def long_chat_kind(turns):
+    """Partition the existing three-plus metric in public speech order."""
+    if any(not a or not b or a == b for _, a, b, _ in turns):
+        return "unaddressed"
+    if len({person for _, a, b, _ in turns for person in (a, b)}) > 2:
+        return "multiparty"
+    speakers = (a for _, a, _, _ in turns)
+    if sum(a != b for a, b in pairwise(speakers)) >= 2:
+        return "alternating"
+    return "single_switch"
+
+
 def topic_counts(dialogues):
     # The public feed omits private learning records. Verify two speakers in the same conversation.
     sources, reviews, answered = set(), set(), set()
@@ -516,8 +532,13 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
     for chat, turns in dialogs.items():
         if len({r[1] for r in turns}) > 1:
             total["two_way"] += 1
-            total["three_plus"] += len(turns) >= 3
-            total["outside_three_plus"] += chat in outside and len(turns) >= 3
+            if len(turns) >= 3:
+                kind = long_chat_kind(turns)
+                total["three_plus"] += 1
+                total[kind] += 1
+                if chat in outside:
+                    total["outside_three_plus"] += 1
+                    total["outside_" + kind] += 1
     require(total["unthreaded"] == result.get("unthreaded", 0), "Unthreaded speech mismatch")
     verify = result["dialogue"]
     require(
@@ -567,6 +588,7 @@ def public_counts(folder, result, homes, approvals=None, writer=None):
         **{f"work_{actor}": workers_at[actor] for actor in ("alice", "truman", "friend", "spouse")},
         **outing_counts(outings.values(), start, now),
         **topic_counts(dialogs),
+        **{prefix + k: total[prefix + k] for prefix in ("", "outside_") for k in LONG_CHATS},
         **contacts.summary(),
         **contacts.summary("outside_"),
     )
@@ -635,6 +657,7 @@ def comparisons(records, seeds=SEEDS):
         ("outside_third_turn", "outside_answered"),
         ("outside_repeats", "outside_opportunities"),
         ("outside_three_plus", None),
+        *((prefix + k, None) for prefix in ("", "outside_") for k in LONG_CHATS),
         ("continued", None),
         ("replied", None),
         ("worker_days", "worker_days_possible"),

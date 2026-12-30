@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from scripts.town_study import SEEDS, REPLICATION, read_pool
+from scripts.town_study import LONG_CHATS, SEEDS, REPLICATION, read_pool
 from scripts.town_trial import trial_dir
 
 
@@ -151,6 +151,20 @@ def verify(root, partial=False):
             "retained",
         }:
             check(count(r, k) == totals[name][k], (name, k))
+        if count(r, "frames") and "alternating" in r:
+            for prefix in ("", "outside_"):
+                check(
+                    sum(count(r, prefix + k) for k in LONG_CHATS)
+                    == count(r, prefix + "three_plus"),
+                    (name, prefix, "three_plus"),
+                )
+                stages = [
+                    count(r, prefix + k) for k in ("contacts", "opened", "answered", "third_turn")
+                ]
+                check(
+                    stages == sorted(stages, reverse=True) and stages[-1] >= 0,
+                    (name, prefix, "contacts"),
+                )
         if r["sample"] != "separate" and count(r, "frames") and r["arm"] != "before":
             for k in (
                 "walk",
