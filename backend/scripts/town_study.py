@@ -383,13 +383,15 @@ class CafeHours:
             for c in town["contracts"]
             if c["kind"] == "employment" and c["from_id"] == shop["id"] and c["status"] == "active"
         }
-        window["staffed"] += any(
-            e["tick_no"] == frame["tick"]
-            and e["event_type"] == "work"
+        actions = {
+            e["event_type"]
+            for e in frame["recent_events"]
+            if e["tick_no"] == frame["tick"]
             and e["location_id"] == shop["location_id"]
             and e["actor_agent_id"] in staff
-            for e in frame["recent_events"]
-        )
+        }
+        window["staffed"] += "work" in actions
+        window["listening"] += "work" not in actions and "listen" in actions
         window["present"] += any(
             a["id"] not in staff
             and a["current_location_id"] == shop["location_id"]
@@ -405,6 +407,7 @@ class CafeHours:
             extended=int(bool(issues) and issues[0]["status"] == "passed"),
             late_windows=len(windows),
             late_staffed_slots=sum(w["staffed"] for w in windows),
+            late_listening_slots=sum(w["listening"] for w in windows),
             late_full_shifts=sum(w["staffed"] == 12 for w in windows),
             late_unstaffed=sum(not w["staffed"] for w in windows),
             late_no_visitors=sum(not w["present"] for w in windows),

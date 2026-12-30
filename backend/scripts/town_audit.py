@@ -107,6 +107,10 @@ def check_continuity(row):
         slots = int(row["late_staffed_slots"])
         check(part >= 0 and part <= slots - full * 12 <= part * 11, (row["trial"], "staff"))
         attendance = f"  值班 {slots}/{12 * windows} 步  全勤 {full} 晚" if windows else ""
+        if "late_listening_slots" in row:
+            listening = int(row["late_listening_slots"])
+            check(0 <= listening <= 12 * windows - slots, (row["trial"], "listening"))
+            attendance += f"  无值班且有店员聆听 {listening} 步"
     extended, reviews, passed, rejected, close = (
         int(row[k]) for k in ("extended", "reviews", "shortened", "retained", "closing_hour")
     )

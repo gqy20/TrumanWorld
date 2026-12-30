@@ -119,6 +119,15 @@ def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sa
         for minute in range(0, 60, 5):
             frame["tick"] += 1
             frame["agents"] = [dict(id="a", current_location_id="cafe", movement=None)]
+            if day == 2 and minute == 0:
+                frame["recent_events"] = [
+                    dict(
+                        tick_no=frame["tick"],
+                        event_type="listen",
+                        actor_agent_id="a",
+                        location_id="cafe",
+                    )
+                ]
             if day == 2 and minute == 5:
                 frame["recent_events"] = [
                     dict(
@@ -128,6 +137,7 @@ def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sa
                         location_id="cafe",
                     )
                 ]
+                frame["recent_events"].append(dict(frame["recent_events"][0], event_type="listen"))
                 frame["agents"].append(dict(id="b", current_location_id="cafe", movement=None))
                 town["businesses"] = [dict(shop, served=1, stock=0)]
             if day == 3 and minute == 15:
@@ -137,6 +147,7 @@ def test_cafe_observation_separates_absent_workers_visitors_and_stockout_from_sa
         extended=1,
         late_windows=2,
         late_staffed_slots=1,
+        late_listening_slots=1,
         late_full_shifts=0,
         late_unstaffed=1,
         late_no_visitors=1,
@@ -203,6 +214,7 @@ def test_audit_rejects_impossible_contact_and_vote_results():
         "reviews",
         "late_stockout",
         "late_staffed_slots",
+        "late_listening_slots",
         "late_full_shifts",
     ):
         with pytest.raises(ValueError):
