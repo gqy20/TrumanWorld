@@ -37,6 +37,7 @@ class MakeTests(unittest.TestCase):
             "ue-test-retry",
             "ue-test-guide",
             "town-trial",
+            "town-benchmark",
             "town-report",
             "town-plan",
             "town-batch",
@@ -68,6 +69,45 @@ class MakeTests(unittest.TestCase):
             "frontend build",
         ):
             self.assertIn(cmd, plan.stdout)
+
+    def test_offline_benchmark_checks_actual_recall_and_paired_outcomes(self):
+        result = self.run_make("town-benchmark", "AI_MODE=full")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["mode"], "offline")
+        self.assertEqual(report["invitation"], "autonomous")
+        self.assertEqual(report["fork_tick"], 144)
+        self.assertEqual(
+            report["knowledge"],
+            dict(
+                firsthand=True,
+                relay=True,
+                no_echo=True,
+                same_source_not_amplified=True,
+                revocation_propagates=True,
+            ),
+        )
+        memory = report["morning"]
+        self.assertLess(memory["invitation_tick"], memory["confirmation_tick"])
+        self.assertLess(memory["confirmation_tick"], report["fork_tick"])
+        for key in ("heard_recalled", "plans", "shared_topics"):
+            self.assertEqual(memory[key], 2)
+        for arm, site, delay in (
+            ("control", "plaza", 0),
+            ("outage", "cafe", 10),
+            ("recovery", "plaza", 5),
+        ):
+            row = report["branches"][arm]
+            self.assertEqual((row["site"], row["delay_minutes"]), (site, delay))
+            self.assertEqual(row["fulfilled_recalled"], 2)
+            self.assertLessEqual(row["departure_tick"], row["arrival_tick"])
+            self.assertLess(row["arrival_tick"], row["meeting_tick"])
+            self.assertTrue(
+                row["contacts"] >= row["opened"] >= row["answered"] >= row["third_turn"]
+            )
+            self.assertGreater(row["answered"], 0)
+        for field in ("payload", "message", "agent_id", "source_event_id", "memory_id"):
+            self.assertNotIn(field, result.stdout)
 
     def test_real_sdk_is_not_part_of_ci_or_ordinary_integration(self):
         checks = self.run_make("-n", "ci")

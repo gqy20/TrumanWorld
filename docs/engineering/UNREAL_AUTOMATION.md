@@ -43,6 +43,24 @@ make ue-ai-play AI_TRIAL=example AI_MODE=hybrid
 - 同一实验目录共用 `budget.jsonl`，按请求上限预留，累计最多 5 美元，不自动重试。`town-trial` 可用 `AI_BUDGET_USD=3` 将本次运行适用的累计预留上限调低（1–5 的整数，含同一账本已有预留）。运行结束看 `usage.json` 的累计统计和 `last_session`。缺少用量的请求仅计预留，估算不等于账单。更换实验名会另开预算，需另行确认。保留账本，不要并发运行同一付费实验。
 - `prior_reflections_used` 只统计读到昨晚偏好且通过校验的次日计划，`prior_focus_scheduled` 统计其中真正排入该活动的计划。查看 `memories` 的 `focus` 汇总，`observed` 只计计划写入后本人在对应时段的公开休息、发言或散步赴约记录，每人每天至多计一次。散步计带约定编号的重逢，或同一人主动散步后有同一移动编号和目的地的到达。通勤和拜访不计。匹配不能证明因果或全程完成。
 
+### 离线社会行为基准
+
+只需 Python 3.13、uv 和 GNU Make 4.4。在仓库根目录运行，首次同步依赖需要联网。
+
+```sh
+make doctor
+make backend-install
+make town-benchmark
+```
+
+命令使用内存 SQLite 和启发式决策，忽略批次、模型与付费选项。标准输出为一份 JSON，不保存世界、私人记忆、提示词或原始对话。可反复运行，无需清理旧数据。已有玩家存档和研究账本均不参与。
+
+- `morning` 核对两人从对方听到的话能否按来源找回、是否保留同一份公开邀约、是否记住昨日共同话题。每项分母为两人。
+- `branches` 从同一份清晨快照分支。出发和到达取两位居民中较晚的一步。会面需有同一邀约下的公开发言、双方到场和履约记录。`fulfilled_recalled` 核对履约后双方决策缓存中的日期、对象、地点和时间。延迟相对正常组计算。
+- `knowledge` 是独立的受控工作消息实验。固定信任关系，核对亲历、转述、禁止回传、同一来源经多条路径送达时不增强信念，以及上游转述转为私密后下游无法继续引用。
+
+[固定案例与限制](INTEGRATION_TESTING.md#离线社会行为基准-int-025)由 `make engineering-test` 回归。单例适合查行为变化，跨种子比较见下方批量实验。
+
 ### 多种子共用预算
 
 `make town-trial AI_STUDY=paired AI_TRIAL=before-11 AI_SEED=11 AI_STEPS=1440 AI_BUDGET_USD=10` 默认离线。增加 `AI_MODE=hybrid` 才会付费。每组每个种子使用独立的 `AI_TRIAL`，全组固定同一个 `AI_STUDY`。结果在 `build/town-ai/studies/<研究名>/<实验名>/`。
@@ -76,6 +94,12 @@ make town-audit AI_STUDY=demo01
 - **暂停**　`make town-stop AI_STUDY=demo01` 停止派发，正在运行的世界会继续完成并可能产生费用。若某场结束时发现预算不足或网络熔断导致咨询跳过，自动暂停派发。关闭终端会丢失内存中的模拟状态。
 - **恢复**　`make town-resume AI_STUDY=demo01` 只派发未启动场次。进程号与启动时间不符标为 `interrupted`，旧空锁标为 `locked`。已有目录不重用，未结算请求保留预留。
 - **阶段报告**　`make town-report town-audit AI_STUDY=crossday-v2 AI_PARTIAL=1` 写入并检查 `partial/`，跳过持锁场次，单列未匹配笔数和金额。全部退出后去掉 `AI_PARTIAL` 生成和核对正式报告。审计检查源文件摘要、请求用量、行动编号和配对统计。计划类别列使用 `focus_` 前缀，避免与即时行动回执重名。
+
+#### 从同场到第三句
+
+完整五日世界的 `seeds.csv` 为每个世界记录四个计数。`contacts` 是两名静止居民在同一地点、同一房间连续同场的段数，换日、跳帧、移动或分开会结束一段。`opened` 要求本段有带会话编号的定向发言，`answered` 要求对方在后续步同一会话回复，`third_turn` 还要求首位说话人再接一句。同一段各阶段最多各计一次，滚动窗口中的旧发言不重复计入。
+
+`report.json` 比较同场段数和相邻阶段转化率的配对差，分母为零时单列缺失种子。`outside_` 排除两栋住宅，适合跨分户版本比较。旧帧缺少房号时只能按当时的地点粒度统计。同场不保证居民看见对方或愿意交流。原有 `three_plus` 仍统计三句以上双向会话，与这里按同场段统计的交替发言口径不同。
 
 ## 人物生成前置条件
 

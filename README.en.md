@@ -33,6 +33,18 @@ In *The Truman Show*, the director is still trying to persuade Truman to stay as
 
 If one day Truman chose to stay, would you be as happy for him as you were when he walked out?
 
+## One invitation, three mornings
+
+Two residents agree to meet in the square. Start three copies of the same morning and change how long the square loses power. Do they remember the plan, renegotiate and actually show up?
+
+| No outage | 5-minute outage | 50-minute outage |
+|---|---|---|
+| 06:15 in the square | 06:20 in the square | 06:25 at the café |
+
+With Python 3.13, uv and GNU Make, run `make backend-install` and then `make town-benchmark` from the repository root. This fixed-seed, offline scenario checks each resident’s recall against public dialogue and arrival events. A separate test checks repeated reports from the same source and withdrawn evidence. No UE installation, PostgreSQL server or API key is required.
+
+[World branches](backend/app/experiments/checkpoint.py) · [Evidence tracking](backend/app/sim/knowledge.py) · [Benchmark](backend/scripts/town_benchmark.py) · [30-resident comparisons and limitations](docs/engineering/INTEGRATION_TESTING.md#跨日四组阶段结果)
+
 ## Your first visit
 
 The Windows demo uses Chinese menus and dialogue. Most linked guides are also in Chinese.

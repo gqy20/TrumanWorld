@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增 [离线社会行为基准](docs/engineering/UNREAL_AUTOMATION.md#离线社会行为基准)。`make town-benchmark` 复现隔夜赴约与停电改约，核对信息来源。五日对照增加同场、开口、回复、第三句的分段统计。
+
 - 测试固定计费时段、暂停计时、缓存过期和随机序列。常规 CI 隔离真实 SDK 与付费实验，单元测试拦截未模拟的外部请求。
 
 - [实验管理](docs/engineering/UNREAL_AUTOMATION.md#批量实验)支持 Make 批量调度、停止派发、续跑、查询预算和独立审计。阶段报告隔离持锁场次。修复计划休息次数覆盖即时休息回执的问题。

@@ -10,6 +10,12 @@ AI_PARTIAL ?= 0
 AI_PAID ?= 0
 TOWN := $(BACKEND_RUN) python -X utf8 -m
 
+.PHONY: town-benchmark
+town-benchmark: override export TRUMANWORLD_OFFLINE_TESTS := 1
+town-benchmark: override export TRUMANWORLD_LLM_API_KEY := test-key
+town-benchmark: ## 离线验证跨日记忆、信息传播和三组停电对照，输出 JSON
+	@$(TOWN) scripts.town_benchmark
+
 .PHONY: town-trial town-report town-plan town-batch town-status town-budget town-stop town-resume town-audit
 town-trial: ## 30 人单场实验，默认离线，AI_MODE=hybrid/full 付费
 	$(TOWN) scripts.town_trial --mode "$(AI_MODE)" --trial "$(AI_TRIAL)" --steps "$(AI_STEPS)" --seed "$(AI_SEED)" --budget-usd "$(AI_BUDGET_USD)" --study "$(AI_STUDY)" --focus "$(AI_FOCUS)"
