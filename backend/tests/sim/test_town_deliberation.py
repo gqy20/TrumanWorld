@@ -59,6 +59,7 @@ async def test_request_reserves_even_failures_and_does_not_record_untrusted_text
 async def test_decision_scope_and_negotiation():
     shop = dict(
         id="c",
+        closing_hour=22,
         price=150,
         stock=8,
         sales=300,
@@ -90,12 +91,15 @@ async def test_decision_scope_and_negotiation():
         assert town["negotiation"] == dict(hours=1, votes={"a": "support", "b": "support"})
         town.pop("negotiation")
         town["issues"][0]["status"] = "passed"
-        town["issues"].append(dict(id="review", status="open", proposer_id="b"))
+        town["issues"].append(
+            dict(id="review", status="open", proposer_id="b", support=3, oppose=1)
+        )
         advice["issue"] = "review"
         apply(ctx, 1)
         assert "negotiation" not in town
         follow_up = await consult(dict(town_society=town, tick=2, run=dict(id="r")), ask, set())
         assert not follow_up.get("issue") and not follow_up["votes"]
+        assert "review" not in follow_up
     finally:
         pending.reset(token)
 

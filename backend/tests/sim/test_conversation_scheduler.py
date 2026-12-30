@@ -243,3 +243,43 @@ def test_continued_talk_cannot_keep_listener_from_work():
         [ActionIntent("alice", "talk", target_agent_id="bob"), ActionIntent("bob", "work")], world
     )
     assert not sessions and assignments["bob"].role == "acting"
+
+
+def test_first_greeting_cannot_displace_a_staffed_closing_shift():
+    from app.sim.runner import SimulationRunner
+
+    for reverse in (False, True):
+        world = _build_collocated_world()
+        world.current_time = world.current_time.replace(hour=21)
+        world.agents["bob"].workplace_id = "plaza"
+        world.town_business = dict(
+            location_id="plaza", closing_hour=22, closing_shift=dict(day="2026-03-07")
+        )
+        intents = [
+            ActionIntent("alice", "talk", target_agent_id="bob", payload={"message": "忙吗？"}),
+            ActionIntent("bob", "work"),
+        ]
+        runner = SimulationRunner(world)
+        result = runner.tick(intents[::-1] if reverse else intents)
+        assert runner.resolutions["alice"].reason == "target_busy"
+        assert runner.resolutions["bob"].accepted
+        assert runner.resolutions["bob"].action_type == "work"
+        assert not any(r.action_type in ("talk", "listen") for r in result.accepted)
+        # Once the worker is free a new greeting is allowed, with no fabricated first turn.
+        result = runner.tick([intents[0], ActionIntent("bob", "rest")])
+        assert [r.action_type for r in result.accepted].count("talk") == 1
+
+
+def test_closing_protection_does_not_capture_daytime_or_other_jobs():
+    world = _build_collocated_world()
+    world.town_business = dict(
+        location_id="plaza", closing_hour=22, closing_shift=dict(day="2026-03-07")
+    )
+    for hour, job in ((8, "plaza"), (21, "office")):
+        world.current_time = world.current_time.replace(hour=hour)
+        world.agents["bob"].workplace_id = job
+        _, assignments = ConversationScheduler().schedule(
+            [ActionIntent("alice", "talk", target_agent_id="bob"), ActionIntent("bob", "work")],
+            world,
+        )
+        assert assignments["bob"].role == "listener"

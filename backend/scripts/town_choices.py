@@ -2,10 +2,29 @@
 
 from dataclasses import dataclass, field
 
-from app.agent.goals import eligible_peers
+from app.agent.goals import eligible_peers, invitation_blocker
 from app.cognition.types import AgentDecisionResult
 from app.sim.shared_topics import ANSWERS, QUESTIONS
-from app.sim.social import ACCEPT, CONFIRM, INVITE, TOMORROW, outing
+from app.sim.social import (
+    ACCEPT,
+    CONFIRM,
+    INVITE,
+    TOMORROW,
+    VERIFY,
+    WORK_ACCOUNT,
+    WORK_RELAY,
+    invite_skill,
+    outing,
+    plaza_id,
+    work_message,
+)
+
+REPORTS = {
+    WORK_ACCOUNT: "分享自己在这里工作的经验",
+    WORK_RELAY: "转述听来的工作线索",
+    VERIFY: "说明线索仍需向当事人核实",
+}
+SOCIAL_CHOICES = ("resume", "invite", "report")
 
 VENUES = {"cafe": "咖啡馆", "plaza": "广场", "shop": "商店"}
 ACTIVITIES = {
@@ -84,6 +103,13 @@ def protected(world, base, *, replying=False):
         or world.get("scene_goal")
         or base.payload.get("intent_source") == "social_pause"
         or base.action_type == "start_activity"
+        or (
+            base.action_type == "work"
+            and world.get("workplace_location_id")
+            and world["workplace_location_id"]
+            == world.get("current_location_id")
+            == (world.get("cafe_offer") or {}).get("location_id")
+        )
         or (world.get("conversation_state") and base.action_type != "talk")
         or (world.get("pending_reply") and not replying)
         or str(world.get("current_goal")).startswith("move:")
@@ -168,11 +194,33 @@ def options(world, allowed, base, *, can_walk, can_act, replying=False):
     peer = world.get("nearby_agent_id")
     people = {p["id"]: p.get("name", "邻居") for p in world.get("location_occupants", [])}
     topics = world.get("shared_topics", {})
+    free = (
+        goal in ("talk", "wander", "rest")
+        and 6 <= world.get("hour", 0) < 21
+        and not active
+        and not world.get("pending_reply")
+        and not world.get("encounter_opportunity")
+        and not any(
+            r.get("kind") in ("outing", "commitment") and r.get("state") == "open"
+            for r in world.get("growth", [])
+        )
+    )
     if peer and "talk" in allowed:
+        plaza = plaza_id(world.get("social_location_ids", []))
+        skill = invite_skill(world.get("growth", []))
+        can_invite = (
+            free
+            and world["hour"] >= 18
+            and skill
+            and skill["state"] in ("trial", "enabled")
+            and plaza
+            and plaza != here
+            and plaza not in world.get("unavailable_location_ids", [])
+        )
         peers = eligible_peers(world, peer)
         peers.sort(key=lambda other: (other not in topics, other != peer))
         for i, other in enumerate(peers[:3]):
-            if people and other not in people:
+            if other == world.get("self_id") or (people and other not in people):
                 continue
             topic = (topics.get(other) or {}).get("topic")
             label = people.get(other, "身边的人")
@@ -181,16 +229,32 @@ def options(world, allowed, base, *, can_walk, can_act, replying=False):
             if topic in QUESTIONS and not active:
                 choices[code] += f"，可接着聊昨天的{topic}"
             results[code] = AgentDecisionResult("talk", target_agent_id=other)
-    free = (
-        goal in ("talk", "wander", "rest")
-        and 6 <= world.get("hour", 0) < 21
-        and not active
-        and not world.get("encounter_opportunity")
-        and not any(
-            r.get("kind") in ("outing", "commitment") and r.get("state") == "open"
-            for r in world.get("growth", [])
-        )
-    )
+            if not free or other not in people:
+                continue
+            if topic in QUESTIONS:
+                choices[f"resume{i}"] = f"追问{label}昨天谈到的{topic}"
+                results[f"resume{i}"] = AgentDecisionResult(
+                    "talk",
+                    target_agent_id=other,
+                    message=QUESTIONS[topic],
+                    payload={"intent_source": "shared_topic"},
+                )
+            relation = (
+                (world.get("nearby_relationship") or {})
+                if other == peer
+                else world.get("peer_relationships", {}).get(other, {})
+            )
+            if can_invite and not invitation_blocker(relation):
+                choices[f"invite{i}"] = f"约{label}明早去广场散步，等对方确认"
+                results[f"invite{i}"] = AgentDecisionResult(
+                    "talk", target_agent_id=other, message=TOMORROW
+                )
+            tip = work_message(world, other)
+            if tip in REPORTS:
+                choices[f"report{i}"] = f"向{label}{REPORTS[tip]}"
+                results[f"report{i}"] = AgentDecisionResult(
+                    "talk", target_agent_id=other, message=tip
+                )
     if free and can_walk and "move" in allowed:
         blocked = world.get("unavailable_location_ids", [])
         for i, (target, kind) in enumerate(world.get("public_destinations", {}).items()):

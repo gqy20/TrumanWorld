@@ -4,7 +4,9 @@ from collections import Counter, defaultdict
 from datetime import date, timedelta
 from itertools import combinations
 
+from app.agent.replanning import CAFE_MEETING
 from app.sim.shared_topics import ANSWERS, FOLLOW_UP, QUESTIONS
+from app.sim.social import REUNION
 
 
 class Contacts:
@@ -97,6 +99,7 @@ class Contacts:
         """Count pair-days with a complete following day, without reading private memories."""
         sources = defaultdict(set)
         reviews = {}
+        mentions = Counter()
         for turns in self.dialogues.values():
             members = {person for _, _, a, b, *_ in turns for person in (a, b)}
             if None in members or len(members) != 2 or any(a == b for _, _, a, b, *_ in turns):
@@ -119,22 +122,25 @@ class Contacts:
                     and message not in FOLLOW_UP.values()
                 ):
                     sources[tomorrow, pair].update(word for word in QUESTIONS if word in message)
-                if message not in ANSWERS:
+                if "昨天" not in message or message in (REUNION, CAFE_MEETING):
                     continue
                 key = day, pair, message
                 stage = 1
-                answer = ANSWERS[message]
-                for turn, expected in zip(
-                    turns[i + 1 : i + 3],
-                    ((peer, actor, answer), (actor, peer, FOLLOW_UP[answer])),
-                    strict=False,
-                ):
-                    d, at, a, b, line, present = turn
-                    if d != day or not present or at <= tick or (a, b, line) != expected:
+                exact = int(message in ANSWERS)
+                answer = ANSWERS.get(message)
+                for d, at, a, b, line, present in turns[i + 1 : i + 3]:
+                    if d != day or not present or at <= tick or (a, b) != (peer, actor) or not line:
                         break
+                    if exact == stage and line == (answer if stage == 1 else FOLLOW_UP[answer]):
+                        exact += 1
                     stage += 1
                     tick = at
-                reviews[key] = max(reviews.get(key, 0), stage)
+                    actor, peer = peer, actor
+                if exact:
+                    reviews[key] = max(reviews.get(key, 0), exact)
+                for word in QUESTIONS:
+                    if word in message:
+                        mentions[day, pair, word] = max(mentions[day, pair, word], stage)
         counts = Counter()
         for (day, pair), words in sources.items():
             if not words:
@@ -146,6 +152,11 @@ class Contacts:
             counts["revisited"] += stage >= 1
             counts["topic_answers"] += stage >= 2
             counts["topic_completed"] += stage == 3
+            # Alternating turns after a keyword hit do not establish semantic agreement.
+            turns_seen = max(mentions[day, pair, w] for w in words)
+            counts["keyword_revisited"] += turns_seen >= 1
+            counts["keyword_replies"] += turns_seen >= 2
+            counts["keyword_third"] += turns_seen == 3
             if ordinary.issuperset(pair):
                 counts["ordinary_pairs"] += 1
                 counts["ordinary_reunited"] += met
@@ -158,6 +169,9 @@ class Contacts:
                 "revisited",
                 "topic_answers",
                 "topic_completed",
+                "keyword_revisited",
+                "keyword_replies",
+                "keyword_third",
                 "ordinary_pairs",
                 "ordinary_reunited",
                 "ordinary_revisited",

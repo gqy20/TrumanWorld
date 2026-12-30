@@ -194,3 +194,38 @@ def test_yesterday_topic_prefers_trusted_present_partner_and_ends_after_third_tu
     world.active_conversations.clear()
     world.current_time += timedelta(days=1, minutes=5)
     assert decide().payload.get("intent_source") != "shared_topic"
+
+
+def test_idle_regular_resident_can_answer_recent_question_after_session_ends():
+    from app.sim.shared_topics import ANSWERS, QUESTIONS
+
+    people = {k: AgentState(id=k, name=k, location_id="home") for k in "ab"}
+    world = WorldState(
+        current_time=datetime(2026, 3, 3, 7),
+        current_tick=9,
+        agents=people,
+    )
+    profile = dict(number=3, workplace_location_id=None, cafe="c", plaza="p", shop="s")
+    question = dict(
+        event_type="speech",
+        actor_agent_id="b",
+        target_agent_id="a",
+        tick_no=8,
+        message=QUESTIONS["工作"],
+    )
+
+    def choose(*history):
+        return routine(world, "a", profile, "home", recent_events=history)
+
+    answer = choose(question)
+    assert (
+        answer.target_agent_id == "b" and answer.payload["message"] == ANSWERS[question["message"]]
+    )
+    assert choose(dict(question, event_type="talk_rejected")).action_type == "rest"
+    assert choose(dict(question, tick_no=7)).action_type == "rest"
+    assert choose(dict(question, tick_no=10)).action_type == "rest"
+    assert choose(dict(question, message="随意输入")).action_type == "rest"
+    reply = dict(question, actor_agent_id="a", target_agent_id="b", tick_no=9)
+    assert choose(reply, question).action_type == choose(question, reply).action_type == "rest"
+    people["b"].location_id = "p"
+    assert choose(question).action_type == "rest"

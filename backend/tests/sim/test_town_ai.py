@@ -413,6 +413,75 @@ async def test_concrete_choices_are_local_and_verified_and_do_not_preempt_commit
 
 
 @pytest.mark.asyncio
+async def test_social_actions_need_visible_evidence_and_cannot_invent_a_report(monkeypatch):
+    from app.sim.shared_topics import QUESTIONS
+    from app.sim.social import INVITE_TOPIC, TOMORROW, VERIFY, WORK_ACCOUNT
+    from scripts.town_choices import protected
+
+    prompts, records = [], []
+    selections = iter(
+        [
+            dict(action="resume0"),
+            dict(action="report0"),
+            dict(action="invite0"),
+            dict(action="talk0", message=WORK_ACCOUNT),
+            dict(action="invite0"),
+            dict(action="report0"),
+            dict(action="resume0"),
+        ]
+    )
+
+    async def complete(tick, topic, role, prompt, parse):
+        prompts.append(prompt)
+        return parse(json.dumps(next(selections)))
+
+    async def rest(*args, **kwargs):
+        return AgentDecisionResult("rest")
+
+    brain = TownAI("full", SimpleNamespace(complete=complete, record=lambda **r: records.append(r)))
+    engine = brain.backend()
+    monkeypatch.setattr(engine._provider, "decide", rest)
+    world = dict(
+        self_id="me",
+        nearby_agent_id="private-id",
+        current_goal="talk",
+        hour=19,
+        current_location_id="cafe",
+        social_location_ids=["plaza"],
+        location_occupants=[dict(id="private-id", name="小林")],
+        growth=[dict(kind="skill", topic=INVITE_TOPIC, state="trial")],
+        nearby_relationship=dict(relationship_level="friend", trust=0.5),
+        shared_topics={"private-id": dict(topic="咖啡", venue="hidden")},
+        work_tips={"private-id": VERIFY},
+    )
+    invocation = AgentActionInvocation("bob", "", {"world": world}, 1, 1, ["talk", "rest"])
+
+    async def choose(tick):
+        return await engine.decide_action(invocation, SimpleNamespace(tick_no=tick))
+
+    for i, (kind, message) in enumerate(
+        [("resume", QUESTIONS["咖啡"]), ("report", VERIFY), ("invite", TOMORROW)]
+    ):
+        result = await choose(i)
+        assert result.message == message and result.target_agent_id == "private-id"
+        assert brain.action_changes[i][0].kind == kind
+        assert brain.offers[kind] == i + 1
+    assert (await choose(3)).action_type == "rest"
+    assert records[-1]["reason"] == "reserved_message"
+    world["nearby_relationship"]["trust"] = 0.3
+    world["work_tips"]["private-id"] = "不应转述"
+    assert (await choose(4)).action_type == "rest"
+    assert "invite0" not in prompts[-1] and "report0" not in prompts[-1]
+    assert (await choose(5)).action_type == "rest"
+    world["growth"].append(dict(kind="commitment", state="open"))
+    assert (await choose(6)).action_type == "rest"
+    assert "resume0" not in prompts[-1]
+    assert all(x not in str(prompts) for x in ("private-id", "hidden", "不应转述", VERIFY))
+    world.update(workplace_location_id="cafe", cafe_offer=dict(location_id="cafe"))
+    assert protected(world, AgentDecisionResult("work"))
+
+
+@pytest.mark.asyncio
 async def test_only_direct_public_questions_can_bypass_the_decision_interval(monkeypatch):
     from app.sim.shared_topics import QUESTIONS
 
