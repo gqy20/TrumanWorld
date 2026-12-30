@@ -95,6 +95,7 @@ make town-audit AI_STUDY=demo01
 研究名 `AI_STUDY` 决定存档和共享预算。方案名 `AI_PLAN` 对应 [experiments](../../experiments/) 下的 TOML，默认读上次保存的方案，首次使用时默认与研究同名。批次记录 Git 版本、模型、步数、种子、分组、并发和美元上限。续跑同一方案时校验版本和配置。每场的 `run.log` 与数据保存在同一目录。
 
 - **预览**　`make town-plan AI_STUDY=crossday-v2` 只读。含付费组的批次和续跑默认只预览，必须在命令行显式加 `AI_PAID=1` 才执行。批量预算从方案读取，显式传入 `AI_BUDGET_USD` 时必须与方案一致。单场 `town-trial` 仍由 `AI_MODE` 控制收费。
+- **五日小样本**　`make town-plan AI_STUDY=hybrid-baseline` 预览种子 211 和 223 的混合、离线四镇对照。两场混合共用 2 美元上限。复测时换用新研究名并保留 `AI_PLAN=hybrid-baseline`，先预览再决定是否付费。每个新研究有独立账本和上限。比较两个版本时分别核账，按种子和模式对齐。
 - **分组**　`before` 只读取历史记录。主组、`crossday-stress` 和 `crossday-replication` 应沿用同一个研究名，以 `town-resume AI_PLAN=方案名` 切换到不重叠的场次，共用原预算。新建研究会建立另一份预算。
 - **暂停**　`make town-stop AI_STUDY=demo01` 停止派发，正在运行的世界会继续完成并可能产生费用。若某场结束时发现预算不足或网络熔断导致咨询跳过，自动暂停派发。关闭终端会丢失内存中的模拟状态。
 - **恢复**　`make town-resume AI_STUDY=demo01` 只派发未启动场次。进程号与启动时间不符标为 `interrupted`，旧空锁标为 `locked`。已有目录不重用，未结算请求保留预留。
@@ -119,8 +120,11 @@ make town-audit AI_STUDY=continuity-v2
 
 未纳入原配对方案的五日 `offline-种子` 样本保留为 `separate`，审计按场展示，不参加配对均值。核对以下两组公开证据。
 
-- `topic_pairs → reunited → revisited → topic_answers → topic_completed` 以一对居民和一个日期为单位。同一会话只有这两人且双方都在同场时说过话，其中有公开话题，才计入分母。只取有完整次日的样本。次日先查同场，再查相同话题的固定问句、对应答复和回应。后两句须在同一会话按步交替。只看两名普通居民时，前三项对应 `ordinary_pairs`、`ordinary_reunited` 和 `ordinary_revisited`。自由措辞的续谈可能漏计，原有宽松指标 `continued` 和 `replied` 仍保留。
-- `late_windows` 统计延时后末小时有 12 帧的晚数。`late_staffed_slots` 是至少有一名在职店员实际工作的步数，`late_full_shifts` 是 12 步均有店员工作的晚数。`late_unstaffed` 为全程未见在职店员工作，`late_no_visitors` 为全程未见非店员静止在场，`late_stockout` 为至少一步开始时库存为零，三项可以重叠。`late_sales` 取已服务笔数增量。公开帧不显示未交付的预订，不能单靠这些计数判定哪晚满足复议资格。`reviews`、`shortened`、`retained` 按议题历史统计复议次数及通过、否决次数，进行中的复议只计入第一项。
+- `topic_pairs → reunited → revisited → topic_answers → topic_completed` 以一对居民和一个日期为单位。同一会话只有这两人且双方都在同场时说过话，其中有公开话题，才计入分母。只取有完整次日的样本。次日先查同场，再查相同话题的固定问句、对应答复和回应。后两句须在同一会话按步交替。只看两名普通居民时，前三项对应 `ordinary_pairs`、`ordinary_reunited` 和 `ordinary_revisited`。
+- `keyword_revisited → keyword_replies → keyword_third` 共用上述重逢分母，包含固定问答。次日发言同时提到“昨天”和昨日话题词才计入，排除两条固定赴约台词。随后两句只要求双方在同一会话、同场、同日按步交替，不能据此断言回应切题或记忆正确。原有 `continued` 和 `replied` 仍保留。
+- 行动菜单里，`resume` 可续谈双方昨天的共同话题，`invite` 可约可信熟人明早去广场，`report` 可转述有依据的工作线索或说明尚待核实。菜单不发送私人记忆。只有偏离默认决定且出现对应公开事件才产生回执，包含仅更换措辞。审计显示的每条回执成本为全场行动请求的时段估算总额除以回执数，包含未采纳的行动请求，不含规划、反思及公共议题。零回执或有未结算预留时不估算。
+- `late_windows` 统计延时后末小时有 12 帧的晚数。`late_staffed_slots` 是至少有一名在职店员实际工作的步数，`late_full_shifts` 是 12 步均有店员工作的晚数。`late_unstaffed` 为全程未见在职店员工作，`late_no_visitors` 为全程未见非店员静止在场，`late_stockout` 为至少一步开始时库存为零，三项可以重叠。`late_sales` 取已服务笔数增量。公开帧不显示未交付的预订，不能单靠这些计数判定哪晚满足复议资格。
+- `reviews`、`shortened`、`reviews_rejected` 分别统计复议次数、通过和否决次数，进行中的复议只计入第一项。`model_motions` 和 `model_review_votes` 只统计标记为模型来源的公开复议提案和投票，分别核对有效的 `petition`、`review_vote` 响应数。旧报告中否决次数与预算预留曾共用 `retained`。新报告将此列留给未结算金额，旧批次用 `make town-report town-audit AI_STUDY=研究名` 从原始数据重算。
 - `late_listening_slots` 是末小时没有店员工作、同时有在职店员在店内聆听的步数。多人同时听只计一步。公开事件不能证明店员当时原本打算做什么。
 
 `report.json` 比较同场段数和相邻阶段转化率的配对差，分母为零时单列缺失种子。`outside_` 排除两栋住宅，适合跨分户版本比较。旧帧缺少房号时只能按当时的地点粒度统计。同场不保证居民看见对方或愿意交流。原有 `three_plus` 仍统计三句以上双向会话，与这里按同场段统计的交替发言口径不同。
